@@ -15,7 +15,7 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
     <div class="finance">
       <div class="fin-head">
         <div>
-          <h1>Finance</h1>
+          <h1 class="page-title">Finance</h1>
           <p class="subtitle">Your household's money at a glance, with suggestions to improve it.</p>
         </div>
         <a class="btn-primary" routerLink="/finance/manage">Manage data</a>
@@ -24,16 +24,20 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
       @if (loading()) {
         <app-loading-state mode="cards" [count]="6" title="Loading financial overview…" />
       } @else if (errorMessage()) {
-        <div class="error-banner">⚠️ {{ errorMessage() }}</div>
+        <div class="banner" role="alert">
+          <span class="grow">⚠️ {{ errorMessage() }}</span>
+          <button type="button" class="btn-secondary btn-sm" (click)="loadOverview()">Retry</button>
+        </div>
       } @else if (metrics(); as m) {
         @if (!hasData()) {
           <div class="empty-card">
-            <div class="empty-icon">💰</div>
+            <div class="empty-icon" aria-hidden="true">💰</div>
             <h2>No finances yet</h2>
             <p>Add income, expenses, investments, debts and goals to see your net worth and tailored suggestions.</p>
             <a class="btn-primary" routerLink="/finance/manage">Add your data</a>
           </div>
         } @else {
+          <h2 class="sr-only">Key figures</h2>
           <div class="kpi-grid">
             <div class="kpi">
               <span class="kpi-label">Net worth</span>
@@ -69,13 +73,13 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
 
           <div class="fin-cols">
             <section class="card">
-              <div class="card-head"><h2>Suggestions</h2><span class="muted">{{ advisories().length }} total</span></div>
+              <div class="card-head"><h2>Suggestions</h2><span class="badge neutral">{{ advisories().length }} total</span></div>
               @if (advisories().length === 0) {
                 <p class="muted">✅ Nothing needs attention — nicely balanced.</p>
               } @else {
                 @for (a of advisories(); track a.category + $index) {
                   <div class="advis" [class]="'sev-' + a.severity.toLowerCase()">
-                    <span class="advis-icon">{{ icon(a.severity) }}</span>
+                    <span class="advis-icon" aria-hidden="true">{{ icon(a.severity) }}</span>
                     <div class="advis-body">
                       <div class="advis-top">
                         <strong>{{ a.title }}</strong>
@@ -110,7 +114,7 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
                     <ul class="legend">
                       @for (s of m.allocation; track s.assetClass) {
                         <li>
-                          <span class="dot" [class]="s.assetClass.toLowerCase()"></span>
+                          <span class="dot" [class]="s.assetClass.toLowerCase()" aria-hidden="true"></span>
                           <span class="legend-name">{{ s.assetClass }}</span>
                           <span class="muted">{{ s.pct }}% · {{ money(s.value) }}</span>
                         </li>
@@ -126,7 +130,8 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
                   @for (g of m.goals; track g.goalId) {
                     <div class="meter-row">
                       <div class="meter-top"><span>{{ g.name }}</span><span class="muted">{{ g.progressPct }}% · {{ g.monthsRemaining }} mo left</span></div>
-                      <div class="meter"><span class="meter-fill goal" [style.width.%]="clamp(g.progressPct)"></span></div>
+                      <div class="meter" role="progressbar" [attr.aria-label]="g.name + ' progress'" aria-valuemin="0" aria-valuemax="100"
+                           [attr.aria-valuenow]="clamp(g.progressPct)"><span class="meter-fill goal" [style.width.%]="clamp(g.progressPct)"></span></div>
                       @if (g.progressPct < 100) { <span class="meter-note muted">Needs {{ money(g.requiredMonthly) }}/mo to stay on track</span> }
                     </div>
                   }
@@ -151,10 +156,11 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
 
       <!-- Statement analysis: what the imported ledger says, and the records it implies. -->
       <section class="card statement">
-        <div class="card-head">
+        <div class="card-head wrap">
           <h2>From your bank statement</h2>
           <span class="head-tools">
-            <select class="mini-select" [value]="months()" (change)="onMonths($event)" aria-label="Period">
+            <select class="mini-select" [value]="months()" (change)="onMonths($event)" aria-label="Statement period"
+                    [disabled]="insightsLoading()">
               <option [value]="3">Last 3 months</option>
               <option [value]="6">Last 6 months</option>
               <option [value]="12">Last 12 months</option>
@@ -163,7 +169,7 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
           </span>
         </div>
 
-        @if (insightsLoading()) { <p class="muted">Analysing…</p> }
+        @if (insightsLoading()) { <app-loading-state mode="inline" [compact]="true" title="Analysing your statement…" /> }
         @else if (insights(); as a) {
           @if (!a.transactionCount) {
             <p class="muted">No transactions in this period. Import a statement (CSV or .xlsx) and this fills in
@@ -177,7 +183,8 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
             </div>
 
             @if (a.months.length) {
-              <div class="bars" role="img" aria-label="Money in and out per month">
+              <div class="bar-legend" aria-hidden="true"><span><i class="sw in"></i>Money in</span><span><i class="sw out"></i>Money out</span></div>
+              <div class="bars" aria-hidden="true">
                 @for (mo of a.months; track mo.label) {
                   <span class="bar-col" [title]="mo.label + ': in ' + money(mo.moneyIn) + ', out ' + money(mo.moneyOut)">
                     <span class="bar-pair">
@@ -188,6 +195,16 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
                   </span>
                 }
               </div>
+              <!-- The bars above are visual only; this is the same data for screen readers. -->
+              <table class="sr-only">
+                <caption>Money in and out per month</caption>
+                <thead><tr><th scope="col">Month</th><th scope="col">In</th><th scope="col">Out</th></tr></thead>
+                <tbody>
+                  @for (mo of a.months; track mo.label) {
+                    <tr><th scope="row">{{ mo.label }}</th><td>{{ money(mo.moneyIn) }}</td><td>{{ money(mo.moneyOut) }}</td></tr>
+                  }
+                </tbody>
+              </table>
             }
 
             @if (a.categories.length) {
@@ -195,8 +212,8 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
               <ul class="cat-list">
                 @for (c of a.categories.slice(0, 8); track c.kind) {
                   <li><span class="cat-name">{{ prettyKind(c.kind) }}</span>
-                    <span class="meter"><span class="meter-fill" [style.width.%]="categoryPct(c.total)"></span></span>
-                    <span class="muted">{{ money(c.total) }}</span></li>
+                    <span class="meter" aria-hidden="true"><span class="meter-fill" [style.width.%]="categoryPct(c.total)"></span></span>
+                    <span class="muted num">{{ money(c.total) }}</span></li>
                 }
               </ul>
             }
@@ -220,9 +237,9 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
                 }
               </ul>
               <div class="sugg-ops">
-                <button class="btn-primary sm" [disabled]="!picked().length || applying()" (click)="apply()">
+                <button type="button" class="btn-primary btn-sm" [class.btn-spin]="applying()" [disabled]="!picked().length || applying()" (click)="apply()">
                   Add {{ picked().length || '' }} selected</button>
-                @if (applyMsg()) { <span class="muted">{{ applyMsg() }}</span> }
+                <span class="muted" role="status">{{ applyMsg() }}</span>
               </div>
             } @else {
               <p class="muted small">Nothing recurring detected yet — a few months of statement data makes this
@@ -230,13 +247,16 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
             }
           }
         } @else if (insightsError()) {
-          <p class="muted">{{ insightsError() }}</p>
+          <div class="banner" role="alert">
+            <span class="grow">{{ insightsError() }}</span>
+            <button type="button" class="btn-secondary btn-sm" (click)="loadInsights()">Retry</button>
+          </div>
         }
       </section>
     </div>
   `,
   styles: [`
-    .finance { padding: 2rem;
+    .finance { padding: 2rem; max-width: var(--content-max); margin: 0 auto;
       /* Validated categorical hues (light defaults); dark steps applied below via the themed body. */
       --v-blue:#2a78d6; --v-aqua:#1baf7a; --v-yellow:#eda100; --v-orange:#eb6834;
       --v-green:#0a9d5a; --v-magenta:#e87ba4; --v-violet:#6d5ce0;
@@ -244,13 +264,9 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
     :host-context(body[data-theme='dark']) .finance {
       --v-blue:#3987e5; --v-aqua:#199e70; --v-yellow:var(--warning); --v-orange:#d95926;
       --v-green:#12a866; --v-magenta:#d55181; --v-violet:#9085e9; }
-    .fin-head { display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; margin-bottom:1.5rem; }
+    .fin-head { display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; margin-bottom:1.5rem; flex-wrap:wrap; }
     .subtitle { color:var(--muted); margin:0.25rem 0 0; }
-    .loading { color:var(--muted); }
-    .btn-primary { background:var(--brand); color:var(--brand-text); border:none; padding:0.55rem 1.1rem;
-      border-radius:6px; cursor:pointer; text-decoration:none; font-size:0.95rem; display:inline-block; font-weight:600; }
-    .error-banner { background:color-mix(in srgb, var(--st-critical) 14%, var(--surface)); color:var(--st-critical);
-      border:1px solid color-mix(in srgb, var(--st-critical) 40%, var(--surface)); border-radius:6px; padding:0.75rem 1rem; }
+    .btn-primary, .btn-secondary { text-decoration:none; }
     .empty-card { text-align:center; padding:3rem 1.5rem; border:1px solid var(--border); border-radius:12px;
       background:var(--surface); box-shadow:var(--shadow-sm); }
     .empty-icon { font-size:2.5rem; } .empty-card h2 { margin:0.75rem 0 0.4rem; color:var(--text); }
@@ -260,7 +276,7 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
     .kpi { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:1rem 1.1rem;
       display:flex; flex-direction:column; gap:0.25rem; box-shadow:var(--shadow-sm); }
     .kpi-label { font-size:0.75rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em; }
-    .kpi-value { font-size:1.55rem; font-weight:700; color:var(--text); line-height:1.1; }
+    .kpi-value { font-size:1.55rem; font-weight:700; color:var(--text); line-height:1.1; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
     .kpi-value.pos { color:var(--st-good); } .kpi-value.neg { color:var(--st-critical); }
     .kpi-sub { font-size:0.78rem; color:var(--muted); }
 
@@ -268,7 +284,8 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
     @media (max-width:900px){ .fin-cols{ grid-template-columns:1fr; } }
     .fin-side { display:flex; flex-direction:column; gap:1.25rem; }
     .card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:1.25rem; box-shadow:var(--shadow-sm); }
-    .card-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:0.9rem; }
+    .card-head { display:flex; justify-content:space-between; align-items:center; gap:.5rem; margin-bottom:0.9rem; }
+    .card-head.wrap { flex-wrap:wrap; }
     .card-head h2 { margin:0; font-size:1.05rem; color:var(--text); }
     .muted { color:var(--muted); font-size:0.88rem; }
 
@@ -309,7 +326,7 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
     .donut-sub { font-size:2.6px; fill:var(--muted); text-anchor:middle; text-transform:uppercase; letter-spacing:0.05em; }
     .legend { list-style:none; margin:0; padding:0; flex:1; min-width:150px; display:flex; flex-direction:column; gap:0.4rem; }
     .legend li { display:flex; align-items:center; gap:0.5rem; font-size:0.86rem; color:var(--text); }
-    .legend-name { flex:1; } .legend .muted { flex:none; }
+    .legend-name { flex:1; } .legend .muted { flex:none; font-variant-numeric:tabular-nums; }
     .donut-seg.equity{stroke:var(--v-blue);} .donut-seg.debt{stroke:var(--v-aqua);}
     .donut-seg.gold{stroke:var(--v-yellow);} .donut-seg.realestate{stroke:var(--v-orange);}
     .donut-seg.cash{stroke:var(--v-green);} .donut-seg.crypto{stroke:var(--v-magenta);}
@@ -317,21 +334,23 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
 
     /* ---- Statement analysis ---- */
     .statement { margin-top:1.25rem; }
-    .head-tools { display:flex; align-items:center; gap:.5rem; }
-    .mini-select { background:var(--bg); color:var(--text); border:1px solid var(--border);
-                   border-radius:6px; padding:.25rem .4rem; font-size:.8rem; }
-    .btn-secondary.sm { padding:.3rem .6rem; font-size:.8rem; }
+    .head-tools { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; }
+    .mini-select { width:auto; padding:.3rem .5rem; font-size:.8rem; }
+    .head-tools .btn-secondary { padding:.3rem .7rem; font-size:.8rem; }
     .stat-row { display:flex; flex-wrap:wrap; gap:1.25rem; margin:.5rem 0 1rem; }
     .stat { display:flex; flex-direction:column; }
     .stat small { color:var(--muted); font-size:.74rem; text-transform:uppercase; letter-spacing:.04em; }
-    .stat strong { font-size:1.05rem; }
+    .stat strong { font-size:1.05rem; font-variant-numeric:tabular-nums; }
     .stat .pos { color:var(--success); } .stat .neg { color:var(--danger); }
     .bars { display:flex; align-items:flex-end; gap:.6rem; height:120px; padding:.5rem 0 0;
             border-bottom:1px solid var(--border); }
     .bar-col { display:flex; flex-direction:column; align-items:center; gap:.25rem; flex:1; height:100%; }
     .bar-pair { display:flex; align-items:flex-end; gap:2px; flex:1; width:100%; justify-content:center; }
     .bar { width:40%; max-width:18px; border-radius:3px 3px 0 0; min-height:2px; }
-    .bar.in { background:#34a853; } .bar.out { background:#ea4335; }
+    .bar.in, .sw.in { background:var(--success); } .bar.out, .sw.out { background:var(--danger); }
+    .bar-legend { display:flex; gap:1rem; font-size:.76rem; color:var(--muted); }
+    .bar-legend span { display:inline-flex; align-items:center; gap:.35rem; }
+    .sw { width:10px; height:10px; border-radius:2px; }
     .bar-col small { color:var(--muted); font-size:.68rem; }
     .sub { font-size:.82rem; text-transform:uppercase; letter-spacing:.05em; color:var(--muted);
            margin:1.1rem 0 .4rem; }
@@ -339,7 +358,7 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
     .cat-list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:.35rem; }
     .cat-list li { display:grid; grid-template-columns:9rem 1fr 6rem; align-items:center; gap:.6rem;
                    font-size:.85rem; }
-    .cat-list .muted { text-align:right; }
+    .cat-list .num { text-align:right; font-variant-numeric:tabular-nums; }
     .sugg-list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:.35rem; }
     .sugg { display:flex; align-items:flex-start; justify-content:space-between; gap:.6rem;
             border:1px solid var(--border); border-radius:8px; padding:.5rem .6rem; }
@@ -350,9 +369,14 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
     .badge { align-self:flex-start; font-size:.68rem; text-transform:uppercase; letter-spacing:.04em;
              background:var(--bg); border:1px solid var(--border); border-radius:99px; padding:0 .4rem;
              color:var(--muted); }
-    .sugg-amt { white-space:nowrap; font-weight:600; font-size:.88rem; }
+    .sugg-amt { white-space:nowrap; font-weight:600; font-size:.88rem; font-variant-numeric:tabular-nums; }
     .sugg-ops { display:flex; align-items:center; gap:.6rem; margin-top:.6rem; }
-    @media (max-width:640px) { .cat-list li { grid-template-columns:7rem 1fr; } .cat-list .muted { display:none; } }
+    @media (max-width:640px) {
+      .finance { padding:1rem; }
+      .cat-list li { grid-template-columns:7rem 1fr auto; gap:.4rem; }
+      .sugg { flex-direction:column; } .sugg-amt { align-self:flex-end; }
+      .kpi-value { font-size:1.3rem; }
+    }
   `],
 })
 export class FinanceDashboardComponent implements OnInit {
@@ -392,23 +416,31 @@ export class FinanceDashboardComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    this.loadOverview();
+    this.loadInsights();
+  }
+
+  loadOverview(): void {
+    this.loading.set(true);
+    this.errorMessage.set(null);
     this.api.getOverview().subscribe({
       next: o => { this.overview.set(o); this.loading.set(false); },
-      error: () => { this.errorMessage.set('Failed to load your finances. Please try again.'); this.loading.set(false); },
+      error: () => { this.errorMessage.set('Failed to load your finances.'); this.loading.set(false); },
     });
-    this.loadInsights();
   }
 
   // ---- Statement analysis ----
 
   loadInsights(): void {
     this.insightsLoading.set(true);
+    this.insightsError.set(null);
     this.picked.set([]);
     this.applyMsg.set(null);
     this.api.insights(this.months()).subscribe({
       next: a => { this.insights.set(a); this.insightsLoading.set(false); },
       error: () => {
         this.insightsLoading.set(false);
+        this.insights.set(null);
         this.insightsError.set('Could not analyse your transactions.');
       },
     });
