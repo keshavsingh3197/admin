@@ -49,7 +49,8 @@ interface InboxTab {
             <span class="ico" aria-hidden="true">{{ tab.icon }}</span>
             <span class="label">{{ tab.label }}</span>
             @if (tab.count() > 0) {
-              <span class="badge" [attr.aria-label]="tab.count() + ' waiting'">{{ tab.count() }}</span>
+              <span class="badge" aria-hidden="true">{{ tab.count() > 99 ? '99+' : tab.count() }}</span>
+              <span class="sr-only">, {{ tab.count() }} waiting</span>
             }
           </a>
         }
@@ -61,17 +62,22 @@ interface InboxTab {
   styles: [`
     .inbox { display: block; }
     /* A segmented switch, not folder tabs: each tab body is a full page of its own underneath. */
-    .sources { display: flex; gap: .3rem; flex-wrap: wrap; align-items: center;
-      padding: 1.25rem 1.5rem .75rem; border-bottom: 1px solid var(--border); }
-    .source { display: inline-flex; align-items: center; gap: .45rem; text-decoration: none;
-      border: 1px solid var(--border); border-radius: 99px; padding: .35rem .85rem;
-      color: var(--muted); background: var(--bg); font-size: .86rem; }
-    .source:hover { color: var(--text); }
+    .sources { display: flex; gap: var(--space-1); flex-wrap: wrap; align-items: center;
+      padding: var(--space-5) var(--space-5) var(--space-3); border-bottom: 1px solid var(--border); }
+    .source { display: inline-flex; align-items: center; gap: .45rem; text-decoration: none; min-height: 2.25rem;
+      border: 1px solid var(--border); border-radius: var(--radius-pill); padding: .35rem .85rem;
+      color: var(--muted); background: var(--surface); font-size: var(--text-sm); font-weight: 500;
+      white-space: nowrap; transition: background var(--transition-fast), color var(--transition-fast); }
+    .source:hover { color: var(--text); background: var(--surface-2); }
+    .source:focus-visible { outline: none; box-shadow: var(--focus-ring); }
     .source.on { background: var(--brand); color: var(--brand-text); border-color: transparent; font-weight: 600; }
-    .badge { min-width: 1.2rem; text-align: center; background: var(--brand); color: var(--brand-text);
-      border-radius: 99px; padding: 0 .35rem; font-size: .72rem; font-weight: 700; }
+    .badge { min-width: 1.25rem; justify-content: center; background: var(--danger); color: var(--on-accent);
+      padding: 0 .4rem; font-weight: 700; font-variant-numeric: tabular-nums; }
     .source.on .badge { background: var(--brand-text); color: var(--brand); }
-    @media (max-width: 560px) { .sources { padding-inline: .75rem; } }
+    /* On a phone the pills scroll sideways in one row instead of stacking into a wall of buttons. */
+    @media (max-width: 560px) {
+      .sources { flex-wrap: nowrap; overflow-x: auto; padding-inline: var(--space-3); scrollbar-width: none; }
+    }
   `],
 })
 export class InboxComponent implements OnInit {

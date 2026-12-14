@@ -25,9 +25,10 @@ const SNOOZE_MINUTES = 5;
           <small>{{ r.minutesUntil <= 0 ? 'Starting now' : 'Starts in ' + r.minutesUntil + ' min' }}</small>
         </span>
         <span class="ops">
-          <button class="rbtn primary" type="button" [disabled]="calls.busy()" (click)="join(r.meetingId)">Join</button>
+          <button class="rbtn primary" type="button" [disabled]="calls.busy()" (click)="join(r.meetingId)"
+                  [attr.aria-label]="'Join ' + r.title">Join</button>
           <button class="rbtn" type="button" (click)="snooze()" [title]="'Remind me in ' + snoozeMinutes + ' minutes'">Snooze</button>
-          <button class="rbtn ghost" type="button" (click)="dismiss()" aria-label="Dismiss">✕</button>
+          <button class="rbtn ghost" type="button" (click)="dismiss()" [attr.aria-label]="'Dismiss reminder for ' + r.title">✕</button>
         </span>
       </div>
     }
@@ -38,15 +39,18 @@ const SNOOZE_MINUTES = 5;
       display: flex; align-items: center; gap: .7rem; max-width: min(520px, calc(100vw - 2rem));
       padding: .6rem .8rem; background: var(--surface); color: var(--text);
       border: 1px solid var(--border); border-left: 4px solid var(--brand);
-      border-radius: 10px; box-shadow: 0 10px 30px color-mix(in srgb, #0a1020 22%, transparent);
+      border-radius: var(--radius-md); box-shadow: var(--shadow-lg);
     }
     .ico { font-size: 1.1rem; }
     .text { display: flex; flex-direction: column; min-width: 0; }
     .text strong { font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .text small { color: var(--muted); font-size: .78rem; }
     .ops { display: flex; gap: .3rem; margin-left: auto; }
-    .rbtn { border: 1px solid var(--border); background: var(--bg); color: var(--text);
-            border-radius: 7px; padding: .3rem .6rem; font-size: .8rem; cursor: pointer; }
+    .rbtn { border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); min-height: 2rem;
+            border-radius: var(--radius-sm); padding: .3rem .7rem; font-size: var(--text-sm); cursor: pointer; }
+    .rbtn:hover:not(:disabled) { background: var(--surface-2); }
+    .rbtn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+    .rbtn.primary:hover:not(:disabled) { background: var(--brand-strong); }
     .rbtn.primary { background: var(--brand); color: var(--brand-text); border-color: transparent; }
     .rbtn.ghost { border-color: transparent; background: none; color: var(--muted); }
     .rbtn:disabled { opacity: .5; cursor: default; }
