@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, ElementRef, effect, inject, signal, viewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -28,120 +28,125 @@ import { AccountRequestsService } from '../../core/services/account-requests.ser
         </p>
 
         @if (sent()) {
-          <div class="info-banner">
-            <p><strong>Request sent.</strong></p>
-            <p>{{ sentMessage() }}</p>
+          <div class="banner ok sent" role="status" #sentBanner tabindex="-1">
+            <span class="sent-icon" aria-hidden="true">✓</span>
+            <div>
+              <p><strong>Request sent.</strong></p>
+              <p>{{ sentMessage() }}</p>
+            </div>
           </div>
-          <a class="linkish back" routerLink="/login">← Back to sign in</a>
+          <a class="back" routerLink="/login">← Back to sign in</a>
         } @else {
 
-          @if (errorMessage()) {
-            <div class="error-banner">{{ errorMessage() }}</div>
-          }
+          <div class="error-slot" role="alert">
+            @if (errorMessage()) {
+              <div class="banner"><span aria-hidden="true">⚠</span> {{ errorMessage() }}</div>
+            }
+          </div>
 
-          <form (ngSubmit)="submit()">
-            <label class="field">
-              <span class="field-label">Your name</span>
-              <input
-                type="text"
-                name="displayName"
-                autocomplete="name"
-                maxlength="120"
-                required
-                [(ngModel)]="displayName" />
-            </label>
+          <form #f="ngForm" (ngSubmit)="submit()" novalidate [attr.aria-busy]="loading()">
+            <div class="field">
+              <label class="field-label" for="ra-name">Your name <span class="req" aria-hidden="true">*</span></label>
+              <input id="ra-name" type="text" name="displayName" autocomplete="name" maxlength="120" required
+                     #nameCtl="ngModel" [(ngModel)]="displayName" [disabled]="loading()"
+                     [attr.aria-invalid]="showError(nameCtl.touched, !displayName.trim())"
+                     [attr.aria-describedby]="showError(nameCtl.touched, !displayName.trim()) ? 'ra-name-err' : null" />
+              @if (showError(nameCtl.touched, !displayName.trim())) {
+                <span class="field-error" id="ra-name-err">Please enter your name.</span>
+              }
+            </div>
 
-            <label class="field">
-              <span class="field-label">Email</span>
-              <input
-                type="email"
-                name="email"
-                autocomplete="email"
-                maxlength="256"
-                required
-                [(ngModel)]="email" />
-            </label>
+            <div class="field">
+              <label class="field-label" for="ra-email">Email <span class="req" aria-hidden="true">*</span></label>
+              <input id="ra-email" type="email" name="email" autocomplete="email" maxlength="256" required
+                     inputmode="email" autocapitalize="off" spellcheck="false"
+                     #emailCtl="ngModel" [(ngModel)]="email" [disabled]="loading()"
+                     [attr.aria-invalid]="showError(emailCtl.touched, !emailValid())"
+                     [attr.aria-describedby]="showError(emailCtl.touched, !emailValid()) ? 'ra-email-err' : null" />
+              @if (showError(emailCtl.touched, !emailValid())) {
+                <span class="field-error" id="ra-email-err">
+                  {{ email.trim() ? 'That doesn’t look like an email address.' : 'Please enter your email.' }}
+                </span>
+              }
+            </div>
 
-            <label class="field">
-              <span class="field-label">Choose a password</span>
-              <input
-                type="password"
-                name="password"
-                autocomplete="new-password"
-                minlength="12"
-                maxlength="256"
-                required
-                [(ngModel)]="password" />
-              <small class="field-hint">
-                At least 12 characters. You will use this to sign in once approved.
-              </small>
-            </label>
+            <div class="field">
+              <label class="field-label" for="ra-password">Choose a password <span class="req" aria-hidden="true">*</span></label>
+              <span class="input-affix">
+                <input id="ra-password" [type]="showPassword() ? 'text' : 'password'" name="password"
+                       autocomplete="new-password" minlength="12" maxlength="256" required
+                       #pwCtl="ngModel" [(ngModel)]="password" [disabled]="loading()"
+                       [attr.aria-invalid]="showError(pwCtl.touched, password.length < minPassword)"
+                       aria-describedby="ra-password-hint" />
+                <button type="button" class="affix-btn" (click)="showPassword.set(!showPassword())"
+                        [attr.aria-pressed]="showPassword()" aria-controls="ra-password"
+                        [attr.aria-label]="showPassword() ? 'Hide password' : 'Show password'">
+                  {{ showPassword() ? 'Hide' : 'Show' }}
+                </button>
+              </span>
+              <span class="field-hint pw-hint" id="ra-password-hint"
+                    [class.met]="password.length >= minPassword"
+                    [class.bad]="showError(pwCtl.touched, password.length < minPassword)">
+                <span aria-hidden="true">{{ password.length >= minPassword ? '✓' : '•' }}</span>
+                At least {{ minPassword }} characters ({{ password.length }}/{{ minPassword }}). You will use this to sign in once approved.
+              </span>
+            </div>
 
-            <label class="field">
-              <span class="field-label">Why do you want an account? <em>(optional)</em></span>
-              <textarea
-                name="reason"
-                rows="3"
-                maxlength="1000"
-                [(ngModel)]="reason"></textarea>
-            </label>
+            <div class="field">
+              <label class="field-label" for="ra-reason">Why do you want an account? <span class="optional">(optional)</span></label>
+              <textarea id="ra-reason" name="reason" rows="3" maxlength="1000" aria-describedby="ra-reason-count"
+                        [(ngModel)]="reason" [disabled]="loading()"></textarea>
+              <span class="field-hint counter" id="ra-reason-count">{{ reason.length }}/1000</span>
+            </div>
 
-            <button class="btn-primary" [class.btn-spin]="loading()" type="submit" [disabled]="loading() || !isValid()">
+            <button class="btn-primary btn-block submit" [class.btn-spin]="loading()" type="submit"
+                    [disabled]="loading()" [attr.aria-busy]="loading()">
               {{ loading() ? 'Sending…' : 'Send request' }}
             </button>
           </form>
 
-          <a class="linkish back" routerLink="/login">← Back to sign in</a>
+          <a class="back" routerLink="/login">← Back to sign in</a>
         }
       </div>
     </div>
   `,
   styles: [`
-    /* Tokens and the banner/button classes match login.component.ts — this is the same doorway. */
-    .request-wrap { display: flex; justify-content: center; padding: 3rem 1rem; }
+    /* Same doorway as login.component.ts: a centred card on the bare page background. */
+    .request-wrap { display: flex; justify-content: center; align-items: flex-start; min-height: 100vh; padding: var(--space-7) var(--space-4); }
     .request-card {
-      width: 100%; max-width: 420px; background: var(--surface); color: var(--text);
-      border: 1px solid var(--border); border-radius: 8px; padding: 2rem; box-shadow: var(--shadow-sm);
+      width: 100%; max-width: 440px; background: var(--surface); color: var(--text);
+      border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-6); box-shadow: var(--shadow-md);
     }
-    .request-title { margin: 0 0 0.25rem; font-size: 1.5rem; }
-    .request-sub { margin: 0 0 1.5rem; color: var(--muted); font-size: 0.9rem; line-height: 1.5; }
+    .request-title { margin: 0 0 var(--space-1); font-size: var(--text-xl); }
+    .request-sub { margin: 0 0 var(--space-5); color: var(--muted); font-size: var(--text-base); line-height: 1.5; }
 
-    .field { display: block; margin-bottom: 1rem; }
-    .field-label { display: block; margin-bottom: 0.35rem; font-size: 0.85rem; color: var(--muted); }
-    .field input, .field textarea {
-      width: 100%; padding: 0.6rem 0.75rem; border: 1px solid var(--border); border-radius: 6px;
-      font: inherit; font-size: 1rem; background: var(--surface); color: var(--text); resize: vertical;
-    }
-    .field input:focus, .field textarea:focus {
-      outline: none; border-color: var(--brand);
-      box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 20%, transparent);
-    }
-    .field-hint { display: block; margin-top: 0.3rem; color: var(--muted); font-size: 0.78rem; }
+    .field { margin-bottom: var(--space-4); }
+    .field input, .field textarea { font-size: var(--text-md); }
+    .field textarea { resize: vertical; min-height: 5rem; }
+    .counter { text-align: right; }
 
-    .btn-primary {
-      width: 100%; padding: 0.65rem 1rem; background: var(--brand); color: var(--brand-text); border: none;
-      border-radius: 6px; font-size: 1rem; cursor: pointer; transition: filter 0.2s;
-    }
-    .btn-primary:hover:not(:disabled) { filter: brightness(0.92); }
-    .btn-primary:disabled { opacity: 0.6; cursor: default; }
+    .pw-hint { display: flex; gap: var(--space-1); align-items: baseline; }
+    .pw-hint.met { color: var(--success); }
+    .pw-hint.bad { color: var(--danger); }
 
-    .error-banner {
-      background: var(--danger-soft); color: var(--danger); border: 1px solid var(--danger-border);
-      border-radius: 6px; padding: 0.6rem 0.75rem; margin-bottom: 1rem; font-size: 0.9rem;
-    }
-    .info-banner {
-      background: var(--success-soft); color: var(--success); border: 1px solid var(--success-border);
-      border-radius: 6px; padding: 0.75rem; margin-bottom: 1rem; font-size: 0.9rem;
-    }
-    .info-banner p { margin: 0 0 0.4rem; }
-    .info-banner p:last-child { margin-bottom: 0; }
+    .error-slot:empty { display: none; }
+    .error-slot { margin-bottom: var(--space-4); }
 
-    .linkish {
-      background: none; border: none; color: var(--brand); cursor: pointer; padding: 0;
-      font-size: 0.85rem; text-decoration: none;
+    .submit { padding-block: 0.65rem; font-size: var(--text-md); }
+
+    .sent { align-items: flex-start; }
+    .sent:focus { outline: none; }
+    .sent p { margin: 0 0 var(--space-1); }
+    .sent p:last-child { margin-bottom: 0; }
+    .sent-icon { font-weight: 700; }
+
+    .back { display: inline-block; margin-top: var(--space-5); color: var(--muted); font-size: var(--text-sm); }
+    .back:hover { color: var(--brand); }
+
+    @media (max-width: 480px) {
+      .request-wrap { padding: var(--space-4) var(--space-3); }
+      .request-card { padding: var(--space-5) var(--space-4); }
     }
-    .linkish:hover { text-decoration: underline; }
-    .back { display: inline-block; margin-top: 1.25rem; color: var(--muted); }
   `]
 })
 export class RequestAccountComponent {
@@ -154,18 +159,47 @@ export class RequestAccountComponent {
   readonly sent = signal(false);
   readonly sentMessage = signal('');
   readonly errorMessage = signal<string | null>(null);
+  readonly showPassword = signal(false);
+  /** Set by a submit attempt, so every field reports what is missing at once — not only touched ones. */
+  readonly submitted = signal(false);
+  readonly minPassword = 12;
 
   private readonly requests = inject(AccountRequestsService);
+  private readonly sentBanner = viewChild<ElementRef<HTMLElement>>('sentBanner');
+
+  constructor() {
+    // The form is replaced by the confirmation; move focus to it so a keyboard or screen-reader user
+    // is not left on a button that no longer exists.
+    effect(() => {
+      const banner = this.sentBanner();
+      if (banner) queueMicrotask(() => banner.nativeElement.focus());
+    });
+  }
+
+  emailValid(): boolean {
+    const e = this.email.trim();
+    return e.length > 3 && e.includes('@');
+  }
 
   isValid(): boolean {
     return this.displayName.trim().length > 0
-      && this.email.trim().length > 3
-      && this.email.includes('@')
-      && this.password.length >= 12;
+      && this.emailValid()
+      && this.password.length >= this.minPassword;
+  }
+
+  /** A field shows its error once it has been left, or once the user has tried to submit. */
+  showError(touched: boolean | null, invalid: boolean): boolean {
+    return invalid && (!!touched || this.submitted());
   }
 
   submit(): void {
-    if (!this.isValid() || this.loading()) return;
+    if (this.loading()) return;
+    this.submitted.set(true);
+    if (!this.isValid()) {
+      // Put the cursor on the first field that needs attention.
+      queueMicrotask(() => document.querySelector<HTMLElement>('.request-card [aria-invalid="true"]')?.focus());
+      return;
+    }
 
     this.loading.set(true);
     this.errorMessage.set(null);
