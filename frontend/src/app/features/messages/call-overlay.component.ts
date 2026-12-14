@@ -21,15 +21,18 @@ import { PeerView } from '../../core/models/call.models';
   imports: [FormsModule, SrcObjectDirective],
   template: `
     @if (call.busy()) {
-      <div class="call-card" [class.wide]="showVideo()" role="dialog" aria-label="Call">
+      <div class="call-card" [class.wide]="showVideo()" role="dialog" aria-labelledby="call-name" aria-describedby="call-status">
         <div class="who">
           <span class="avatar" aria-hidden="true">{{ initials() }}</span>
           <span class="meta">
-            <strong class="name">{{ call.title() || 'Call' }}</strong>
-            <span class="status" aria-live="polite">{{ status() }}</span>
+            <strong class="name" id="call-name">{{ call.title() || 'Call' }}</strong>
+            <span class="status" id="call-status">{{ status() }}</span>
+            <!-- The visible status ticks every second while connected; announce only phase changes. -->
+            <span class="sr-only" aria-live="polite">{{ announcement() }}</span>
           </span>
           @if (call.onCall()) {
             <button class="cbtn icon" type="button" (click)="rosterOpen.set(!rosterOpen())"
+                    [attr.aria-expanded]="rosterOpen()" [attr.aria-label]="'Participants and add people (' + call.joinedCount() + ' on the call)'"
                     [title]="'Participants: ' + call.joinedCount()">👥 {{ call.joinedCount() }}</button>
           }
         </div>
@@ -38,7 +41,7 @@ import { PeerView } from '../../core/models/call.models';
           <ul class="roster">
             @for (p of call.roster(); track p.userId) {
               <li>
-                <span class="dot" [class.on]="p.state === 'joined'" [class.ring]="p.state === 'invited'"></span>
+                <span class="dot" [class.on]="p.state === 'joined'" [class.ring]="p.state === 'invited'" aria-hidden="true"></span>
                 {{ p.displayName }}
                 @if (p.isOwner) { <em class="tag">host</em> }
                 <span class="pstate">{{ p.state === 'invited' ? 'ringing…' : p.state }}</span>
@@ -52,7 +55,8 @@ import { PeerView } from '../../core/models/call.models';
               <ul class="results">
                 @for (u of matches(); track u.id) {
                   <li><button type="button" (click)="add(u)">
-                    <span class="dot" [class.on]="u.presence === 'online'"></span>{{ u.displayName }}</button></li>
+                    <span class="dot" [class.on]="u.presence === 'online'" aria-hidden="true"></span>{{ u.displayName }}
+                    <span class="sr-only">— add to call</span></button></li>
                 }
               </ul>
             }
@@ -91,11 +95,11 @@ import { PeerView } from '../../core/models/call.models';
           <!-- Level meters make the usual culprits obvious: no mic bar = we're sending silence, no
                "them" bar = nothing is arriving, bar but no sound = wrong output device. -->
           <div class="meters">
-            <span class="meter" title="Your microphone level">🎙️
-              <i class="bar"><b [style.width.%]="micPercent()"></b></i>
+            <span class="meter" title="Your microphone level"><span aria-hidden="true">🎙️</span>
+              <i class="bar" role="meter" aria-label="Your microphone level" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="micPercent()"><b [style.width.%]="micPercent()"></b></i>
             </span>
-            <span class="meter" title="Loudest incoming audio">🔊
-              <i class="bar"><b [style.width.%]="loudestPeerPercent()"></b></i>
+            <span class="meter" title="Loudest incoming audio"><span aria-hidden="true">🔊</span>
+              <i class="bar" role="meter" aria-label="Incoming audio level" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="loudestPeerPercent()"><b [style.width.%]="loudestPeerPercent()"></b></i>
             </span>
             @if (silentPeers().length) {
               <span class="flags"><span class="bad" [title]="silentPeers().join(', ')">
@@ -118,7 +122,7 @@ import { PeerView } from '../../core/models/call.models';
           @if (call.canSelectSpeaker() || call.microphones().length > 1 || call.cameras().length > 1) {
             <div class="devices">
               @if (call.cameras().length > 1) {
-                <label>📷
+                <label><span aria-hidden="true">📷</span><span class="sr-only">Camera</span>
                   <select [value]="call.cameraId()" (change)="onCamera($event)">
                     <option value="">Default camera</option>
                     @for (d of call.cameras(); track d.deviceId) {
@@ -128,7 +132,7 @@ import { PeerView } from '../../core/models/call.models';
                 </label>
               }
               @if (call.canSelectSpeaker()) {
-                <label>🔊
+                <label><span aria-hidden="true">🔊</span><span class="sr-only">Audio output</span>
                   <select [value]="call.speakerId()" (change)="onSpeaker($event)">
                     <option value="">Default output</option>
                     @for (d of call.speakers(); track d.deviceId) {
@@ -138,7 +142,7 @@ import { PeerView } from '../../core/models/call.models';
                 </label>
               }
               @if (call.microphones().length > 1) {
-                <label>🎙️
+                <label><span aria-hidden="true">🎙️</span><span class="sr-only">Microphone</span>
                   <select [value]="call.micId()" (change)="onMic($event)">
                     <option value="">Default microphone</option>
                     @for (d of call.microphones(); track d.deviceId) {
@@ -164,15 +168,18 @@ import { PeerView } from '../../core/models/call.models';
             @default {
               @if (call.onCall()) {
                 <button class="cbtn plain" type="button" [class.on]="call.muted()" (click)="call.toggleMute()"
+                        [attr.aria-pressed]="call.muted()" aria-label="Mute microphone"
                         [title]="call.muted() ? 'Unmute' : 'Mute'">{{ call.muted() ? '🔇' : '🎙️' }}</button>
                 <button class="cbtn plain" type="button" [class.on]="call.cameraOn()" (click)="call.toggleCamera()"
+                        [attr.aria-pressed]="call.cameraOn()" aria-label="Camera"
                         [title]="call.cameraOn() ? 'Turn camera off' : 'Turn camera on'">📹</button>
                 @if (call.cameraOn() && call.cameras().length > 1) {
                   <button class="cbtn plain" type="button" (click)="call.flipCamera()"
-                          title="Switch camera">🔄</button>
+                          title="Switch camera" aria-label="Switch camera">🔄</button>
                 }
                 @if (showVideo()) {
                   <button class="cbtn plain" type="button" (click)="call.toggleLayout()"
+                          [attr.aria-label]="call.layout() === 'pip' ? 'Switch to gallery view' : 'Switch to spotlight view'"
                           [title]="call.layout() === 'pip' ? 'Gallery view' : 'Spotlight view'">
                     {{ call.layout() === 'pip' ? '▦' : '◲' }}</button>
                 }
@@ -189,7 +196,7 @@ import { PeerView } from '../../core/models/call.models';
       position: fixed; right: 1rem; bottom: 1rem; z-index: 60; width: min(340px, calc(100vw - 2rem));
       display: flex; flex-direction: column; gap: .7rem; padding: .9rem 1rem;
       background: var(--surface); color: var(--text); border: 1px solid var(--border);
-      border-radius: 14px; box-shadow: 0 10px 30px color-mix(in srgb, #0a1020 25%, transparent);
+      border-radius: var(--radius-lg); box-shadow: var(--shadow-lg);
       max-height: calc(100vh - 2rem); overflow: auto;
     }
     .call-card.wide { width: min(680px, calc(100vw - 2rem)); }
@@ -210,7 +217,7 @@ import { PeerView } from '../../core/models/call.models';
     .tag { font-size: .68rem; background: var(--surface); border: 1px solid var(--border);
            border-radius: 99px; padding: 0 .35rem; font-style: normal; color: var(--muted); }
     .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--faint); }
-    .dot.on { background: #2ecc71; } .dot.ring { background: #f1c40f; }
+    .dot.on { background: var(--success); } .dot.ring { background: var(--warning); }
 
     .add { position: relative; }
     .search { width: 100%; box-sizing: border-box; padding: .35rem .5rem; font-size: .82rem;
@@ -242,11 +249,11 @@ import { PeerView } from '../../core/models/call.models';
     .meters { display: flex; align-items: center; gap: .6rem; font-size: .78rem; color: var(--muted); }
     .meter { display: inline-flex; align-items: center; gap: .3rem; }
     .bar { display: inline-block; width: 54px; height: 6px; border-radius: 99px; background: var(--border); overflow: hidden; }
-    .bar b { display: block; height: 100%; background: #2ecc71; transition: width .2s linear; }
+    .bar b { display: block; height: 100%; background: var(--success); transition: width .2s linear; }
     .flags { margin-left: auto; }
     .flags .bad { color: var(--danger); font-weight: 600; }
 
-    .unlock { background: var(--warning-soft); color: var(--warning); border: 1px solid #f5d98a; border-radius: 8px;
+    .unlock { background: var(--warning-soft); color: var(--warning); border: 1px solid var(--warning-border); border-radius: 8px;
               padding: .35rem .6rem; font-size: .8rem; cursor: pointer; }
 
     .vol { display: flex; align-items: center; gap: .4rem; }
@@ -265,6 +272,9 @@ import { PeerView } from '../../core/models/call.models';
     .cbtn.accept { background: var(--success); border-color: transparent; color: var(--on-accent); }
     .cbtn.end { background: transparent; color: var(--danger); border-color: color-mix(in srgb, var(--danger-border) 40%, transparent); }
     .cbtn.plain.on { background: var(--brand); color: var(--brand-text); border-color: transparent; }
+    .cbtn:hover { border-color: var(--border-strong); }
+    .cbtn.end:hover { background: var(--danger-soft); }
+    .cbtn:focus-visible, .results button:focus-visible, .unlock:focus-visible { outline: none; box-shadow: var(--focus-ring); }
     @media (prefers-reduced-motion: no-preference) {
       .call-card { animation: rise .18s ease-out; }
       @keyframes rise { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -307,6 +317,10 @@ export class CallOverlayComponent {
       default: return '';
     }
   });
+
+  /** What a screen reader hears: the phase, not the running clock. */
+  readonly announcement = computed(() =>
+    this.call.phase() === 'active' ? `Connected, ${this.call.joinedCount()} on call` : this.status());
 
   readonly volumePercent = computed(() => Math.round(this.call.volume() * 100));
   readonly micPercent = computed(() => levelToPercent(this.call.micLevel()));

@@ -28,139 +28,251 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
   template: `
     <div class="page">
       <header class="head">
-        <div>
-          <h1>Ecosystem Hub & Websites</h1>
+        <div class="head-copy">
+          <h1 class="page-title">Ecosystem Hub &amp; Websites</h1>
           <p class="subtitle">Manage registered applications, central creator channels, and published content.</p>
         </div>
         <div class="ops">
           @if (tab() === 'content') {
-            <label class="inline">
+            <label class="field site-pick">
               <span>Site</span>
-              <select class="input" [ngModel]="site()" (ngModelChange)="selectSite($event)">
+              <select [ngModel]="site()" (ngModelChange)="selectSite($event)">
                 <option value="">All sites</option>
                 @for (s of sites(); track s.id) { <option [value]="s.key">{{ s.name }} ({{ s.key }})</option> }
                 @for (k of extraSiteKeys(); track k) { <option [value]="k">{{ k }}</option> }
               </select>
             </label>
-            <button class="btn primary sm" (click)="openNew()">+ New content</button>
+            <button type="button" class="btn-primary" (click)="openNew()">+ New content</button>
+          } @else if (tab() === 'applications') {
+            <button type="button" class="btn-primary" (click)="newApplication()">+ New application</button>
           }
         </div>
       </header>
 
-      <div class="tabs"><button [class.active]="tab() === 'applications'" (click)="tab.set('applications')">Applications</button><button [class.active]="tab() === 'channels'" (click)="tab.set('channels')">Creator Channels & Socials</button><button [class.active]="tab() === 'content'" (click)="tab.set('content')">Content</button></div>
+      @if (error()) {
+        <div class="banner" role="alert">
+          <span class="grow">{{ error() }}</span>
+          <button type="button" class="icon-btn dismiss" aria-label="Dismiss error" (click)="error.set(null)">×</button>
+        </div>
+      }
+      <p class="sr-only" role="status" aria-live="polite">{{ message() }}</p>
 
+      <div class="tabs" role="tablist" aria-label="Hub sections" (keydown)="onTabKey($event)">
+        @for (t of tabs; track t.id) {
+          <button type="button" role="tab" [id]="'wm-tab-' + t.id" aria-controls="wm-panel"
+                  [attr.aria-selected]="tab() === t.id" [attr.tabindex]="tab() === t.id ? 0 : -1"
+                  [class.active]="tab() === t.id" (click)="tab.set(t.id)">{{ t.label }}</button>
+        }
+      </div>
+
+      <div id="wm-panel" role="tabpanel" [attr.aria-labelledby]="'wm-tab-' + tab()">
       @if (tab() === 'channels') {
         <app-channels-manager />
       } @else if (tab() === 'content') {
       <div class="grid">
-        <div class="col list">
-          @for (c of entries(); track c.id) {
-            <button class="row" [class.on]="c.id === active()?.id" (click)="open(c)">
-              <span class="row-top">
-                <span class="key">{{ c.siteKey }} / {{ c.contentKey }}</span>
-                <span class="tag" [class.live]="c.isPublished">{{ c.isPublished ? 'published' : 'draft' }}</span>
-              </span>
-              <span class="when">
-                <span class="tag">{{ c.locale }}</span>
-                v{{ c.version }} · {{ c.updatedAt | date:'d MMM yyyy, HH:mm' }}
-              </span>
-            </button>
-          }
-          @if (!entries().length && !loading()) { <p class="muted pad">Nothing here yet.</p> }
+        <section class="col list" aria-label="Content entries">
           @if (loading()) {
             <div class="pad">
               <app-loading-state mode="list" [count]="4" [compact]="true" title="Loading content…" />
             </div>
+          } @else if (contentFailed()) {
+            <div class="empty-box" role="alert">
+              <span>Could not load website content.</span>
+              <button type="button" class="btn-secondary btn-sm" (click)="load()">Try again</button>
+            </div>
+          } @else if (!entries().length) {
+            <div class="empty-box">
+              <strong>No content yet</strong>
+              <span>{{ site() ? 'This site has no entries.' : 'Create the first entry a site can fetch.' }}</span>
+              <button type="button" class="btn-secondary btn-sm" (click)="openNew()">+ New content</button>
+            </div>
+          } @else {
+            <ul class="plain">
+              @for (c of entries(); track c.id) {
+                <li>
+                  <button type="button" class="row" [class.on]="c.id === active()?.id"
+                          [attr.aria-current]="c.id === active()?.id ? 'true' : null" (click)="open(c)">
+                    <span class="row-top">
+                      <span class="key">{{ c.siteKey }} / {{ c.contentKey }}</span>
+                      <span class="status" [class.ok]="c.isPublished" [class.neutral]="!c.isPublished">{{ c.isPublished ? 'Published' : 'Draft' }}</span>
+                    </span>
+                    <span class="when">
+                      <span class="badge neutral">{{ c.locale }}</span>
+                      v{{ c.version }} · {{ c.updatedAt | date:'d MMM yyyy, HH:mm' }}
+                    </span>
+                  </button>
+                </li>
+              }
+            </ul>
           }
-        </div>
+        </section>
 
-        <div class="col detail">
+        <section class="col detail" aria-label="Content editor">
           @if (editing()) {
-            <div class="form">
+            <form class="form" (ngSubmit)="save()" novalidate [attr.aria-busy]="busy()">
+              <h2 class="form-title">{{ isNew() ? 'New content entry' : 'Edit ' + draft.siteKey + ' / ' + draft.contentKey }}</h2>
               <div class="grid-2">
-                <label class="field"><span>Site key</span>
-                  <input class="input" [(ngModel)]="draft.siteKey" [readonly]="!isNew()" placeholder="portfolio"></label>
-                <label class="field"><span>Content key</span>
-                  <input class="input" [(ngModel)]="draft.contentKey" [readonly]="!isNew()" placeholder="about"></label>
+                <label class="field"><span>Site key <abbr class="req" title="required">*</abbr></span>
+                  <input type="text" class="mono" [(ngModel)]="draft.siteKey" name="siteKey" [readonly]="!isNew()" placeholder="portfolio"
+                         required aria-required="true" [attr.aria-invalid]="!!keyError(draft.siteKey)"
+                         [attr.aria-describedby]="keyError(draft.siteKey) ? 'wm-site-err' : 'wm-key-help'">
+                  @if (keyError(draft.siteKey); as e) { <small id="wm-site-err" class="err">{{ e }}</small> }
+                </label>
+                <label class="field"><span>Content key <abbr class="req" title="required">*</abbr></span>
+                  <input type="text" class="mono" [(ngModel)]="draft.contentKey" name="contentKey" [readonly]="!isNew()" placeholder="about"
+                         required aria-required="true" [attr.aria-invalid]="!!keyError(draft.contentKey)"
+                         [attr.aria-describedby]="keyError(draft.contentKey) ? 'wm-content-err' : 'wm-key-help'">
+                  @if (keyError(draft.contentKey); as e) { <small id="wm-content-err" class="err">{{ e }}</small> }
+                </label>
               </div>
               <label class="field"><span>Language</span>
-                <select class="input" [(ngModel)]="draft.locale" [disabled]="!isNew()">
+                <select [(ngModel)]="draft.locale" name="locale" [disabled]="!isNew()">
                   <option value="">(default language)</option>
                   @for (l of locales(); track l.code) {
                     <option [value]="l.code">{{ l.code }} — {{ l.englishName }}</option>
                   }
                 </select></label>
-              <p class="muted small">Keys are lower case letters, numbers, <code>-</code> and <code>_</code>,
+              <p id="wm-key-help" class="hint">Keys are lower case letters, numbers, <code>-</code> and <code>_</code>,
                 2–64 characters. They cannot be changed once created — the key plus the language is the
                 address a site fetches. A site asking for a language with no entry here falls back to
                 the language's fallback chain, so a page never renders empty.</p>
 
               <label class="field"><span>Payload (JSON)</span>
-                <textarea class="input mono" rows="18" [(ngModel)]="draft.payloadJson" spellcheck="false"></textarea></label>
+                <textarea class="mono" rows="18" [(ngModel)]="draft.payloadJson" name="payloadJson" spellcheck="false"
+                          (ngModelChange)="checkJson($event)" [attr.aria-invalid]="!!jsonError()"
+                          [attr.aria-describedby]="jsonError() ? 'wm-json-err' : null"></textarea>
+                @if (jsonError()) { <small id="wm-json-err" class="err" aria-live="polite">Not valid JSON yet: {{ jsonError() }}</small> }
+              </label>
 
               <div class="row-actions">
-                <label class="check">
-                  <input type="checkbox" [(ngModel)]="draft.isPublished"> Published (visible to the site)
+                <label class="chk">
+                  <input type="checkbox" [(ngModel)]="draft.isPublished" name="isPublished"> Published (visible to the site)
                 </label>
-                <span class="spacer"></span>
-                <button class="btn ghost sm" (click)="format()">Format JSON</button>
-                <button class="btn primary sm" (click)="save()" [disabled]="busy()">Save</button>
-                <button class="btn secondary sm" (click)="cancel()">Cancel</button>
+                <span class="grow"></span>
+                <button type="button" class="btn-ghost btn-sm" (click)="format()">Format JSON</button>
+                <button type="button" class="btn-secondary btn-sm" (click)="cancel()">Cancel</button>
+                <button type="submit" class="btn-primary btn-sm" [class.btn-spin]="busy()" [disabled]="busy()">{{ busy() ? 'Saving…' : 'Save' }}</button>
               </div>
+              @if (message()) { <p class="saved" aria-hidden="true">{{ message() }}</p> }
 
               @if (!isNew() && active(); as c) {
-                <p class="muted small">Read by the site at
-                  <code>{{ publicUrl(c) }}</code>
-                  @if (!c.isPublished) { — <strong>not while it is a draft</strong> }
-                </p>
-                @if (missingLocalesFor(c).length) {
-                  <p class="muted small">Not yet available in:
-                    @for (l of missingLocalesFor(c); track l.code) {
-                      <button class="btn ghost sm" (click)="translateFrom(c, l.code)"
-                              [title]="'Start a ' + l.englishName + ' version from this one'">
-                        + {{ l.englishName }}
-                      </button>
-                    }
+                <div class="meta">
+                  <p class="hint">Read by the site at
+                    <code class="url">{{ publicUrl(c) }}</code>
+                    @if (!c.isPublished) { — <strong>not while it is a draft</strong> }
                   </p>
-                }
-                <button class="btn danger sm" (click)="remove(c)">Delete this entry</button>
+                  @if (missingLocalesFor(c).length) {
+                    <div class="hint translate">Not yet available in:
+                      @for (l of missingLocalesFor(c); track l.code) {
+                        <button type="button" class="btn-ghost btn-sm" (click)="translateFrom(c, l.code)"
+                                [title]="'Start a ' + l.englishName + ' version from this one'">
+                          + {{ l.englishName }}
+                        </button>
+                      }
+                    </div>
+                  }
+                  <div class="danger-zone">
+                    <span class="hint">Deleting stops the site receiving this entry.</span>
+                    <button type="button" class="btn-secondary btn-sm danger-btn" (click)="remove(c)"
+                            [attr.aria-label]="'Delete ' + c.siteKey + '/' + c.contentKey + ' (' + c.locale + ')'">Delete this entry</button>
+                  </div>
+                </div>
               }
-            </div>
+            </form>
           } @else {
-            <p class="muted pad">Select an entry to edit it, or create a new one.</p>
+            <div class="empty-box">
+              <strong>No entry selected</strong>
+              <span>Select an entry to edit it, or create a new one.</span>
+            </div>
           }
-        </div>
+        </section>
       </div>
       } @else {
         <div class="app-layout">
-          <section class="col app-list">
-            @for (app of sites(); track app.id) {
-              <button class="app-row" [class.on]="selectedApp()?.id === app.id" (click)="selectApp(app)"><span><strong>{{ app.name }}</strong><small>{{ app.key }} · {{ app.isEnabled ? 'Enabled' : 'Disabled' }}</small></span><span aria-hidden="true">›</span></button>
-            }
-            <button class="btn primary new-app" (click)="newApplication()">+ New application</button>
-          </section>
-          <section class="col app-detail">
-            @if (selectedApp() && appMetrics(); as metrics) {
-              <div class="metric-grid">
-                <a class="metric-tile" [routerLink]="['/users']" [queryParams]="{ app: selectedApp()!.key }"><span>Users</span><strong>{{ metrics.userCount }}</strong></a>
-                <a class="metric-tile" [routerLink]="['/roles']" [queryParams]="{ app: selectedApp()!.key }"><span>Roles</span><strong>{{ metrics.roleCount }}</strong></a>
-                <a class="metric-tile" [routerLink]="['/groups']" [queryParams]="{ app: selectedApp()!.key }"><span>Groups</span><strong>{{ metrics.groupCount }}</strong></a>
-                <!-- Not a link: there is no "every user's sessions for this app" screen, and linking to
-                     /profile/sessions (yours alone) was misleading — a plain stat until that page exists. -->
-                <article><span>Active sessions</span><strong>{{ metrics.activeSessionCount }}</strong></article>
-                <a class="metric-tile" [routerLink]="['/analytics']" [queryParams]="{ app: selectedApp()!.key }"><span>Analytics</span><strong>→</strong></a>
-                <a class="metric-tile" [routerLink]="['/health']"><span>Health</span><strong>→</strong></a>
+          <section class="col app-list" aria-label="Applications">
+            @if (sitesLoading()) {
+              <div class="pad"><app-loading-state mode="list" [count]="4" [compact]="true" title="Loading applications…" /></div>
+            } @else if (sitesFailed()) {
+              <div class="empty-box" role="alert">
+                <span>Could not load the website registry.</span>
+                <button type="button" class="btn-secondary btn-sm" (click)="loadSites()">Try again</button>
               </div>
+            } @else if (!sites().length) {
+              <div class="empty-box"><strong>No applications yet</strong><span>Create one with the form.</span></div>
+            } @else {
+              <ul class="plain">
+                @for (app of sites(); track app.id) {
+                  <li>
+                    <button type="button" class="app-row" [class.on]="selectedApp()?.id === app.id"
+                            [attr.aria-current]="selectedApp()?.id === app.id ? 'true' : null" (click)="selectApp(app)">
+                      <span class="app-ico" aria-hidden="true">{{ app.icon || '🌐' }}</span>
+                      <span class="app-txt"><strong class="truncate">{{ app.name }}</strong><small class="mono">{{ app.key }}</small></span>
+                      <span class="status" [class.ok]="app.isEnabled" [class.neutral]="!app.isEnabled">{{ app.isEnabled ? 'Enabled' : 'Disabled' }}</span>
+                    </button>
+                  </li>
+                }
+              </ul>
             }
-            <div class="app-form">
-              <div class="grid-2"><label class="field"><span>Application key</span><input class="input" [(ngModel)]="appDraft.key" [readonly]="!!editingAppId" placeholder="portfolio"></label><label class="field"><span>Name</span><input class="input" [(ngModel)]="appDraft.name" placeholder="Portfolio"></label></div>
-              <div class="grid-2"><label class="field"><span>Icon / Emoji</span><input class="input" [(ngModel)]="appDraft.icon" placeholder="🌐"></label><label class="field"><span>URL</span><input class="input" type="url" [(ngModel)]="appDraft.url" placeholder="https://example.keshavsingh.in"></label></div>
-              <label class="field"><span>Description</span><input class="input" [(ngModel)]="appDraft.description" placeholder="Short description for ecosystem cards and funnels"></label>
-              <div class="grid-2"><label class="field"><span>Sort order</span><input class="input" type="number" [(ngModel)]="appDraft.sortOrder"></label><div class="check app-enabled" style="display:flex;gap:1rem;flex-wrap:wrap"><label class="check"><input type="checkbox" [(ngModel)]="appDraft.isEnabled"> Enabled</label><label class="check"><input type="checkbox" [(ngModel)]="appDraft.showInEcosystemBar"> Show in ecosystem bar</label></div></div>
-              <div class="grid-2" style="margin-top:.25rem">
+          </section>
+          <section class="col app-detail" aria-label="Application details">
+            <h2 class="form-title">{{ editingAppId ? 'Edit ' + appDraft.name : 'New application' }}</h2>
+            @if (selectedApp(); as sel) {
+              @if (appMetrics(); as metrics) {
+                <div class="metric-grid">
+                  <a class="metric-tile" [routerLink]="['/users']" [queryParams]="{ app: sel.key }"><span>Users</span><strong>{{ metrics.userCount | number }}</strong></a>
+                  <a class="metric-tile" [routerLink]="['/roles']" [queryParams]="{ app: sel.key }"><span>Roles</span><strong>{{ metrics.roleCount | number }}</strong></a>
+                  <a class="metric-tile" [routerLink]="['/groups']" [queryParams]="{ app: sel.key }"><span>Groups</span><strong>{{ metrics.groupCount | number }}</strong></a>
+                  <!-- Not a link: there is no "every user's sessions for this app" screen, and linking to
+                       /profile/sessions (yours alone) was misleading — a plain stat until that page exists. -->
+                  <article class="metric-tile static"><span>Active sessions</span><strong>{{ metrics.activeSessionCount | number }}</strong></article>
+                  <a class="metric-tile" [routerLink]="['/analytics']" [queryParams]="{ app: sel.key }"><span>Analytics</span><strong aria-hidden="true">→</strong><span class="sr-only">Open analytics for {{ sel.name }}</span></a>
+                  <a class="metric-tile" [routerLink]="['/health']"><span>Health</span><strong aria-hidden="true">→</strong><span class="sr-only">Open health checks</span></a>
+                </div>
+              } @else if (metricsFailed()) {
+                <div class="banner warn metrics-msg">
+                  <span class="grow">Could not load metrics for {{ sel.name }}.</span>
+                  <button type="button" class="btn-secondary btn-sm" (click)="loadMetrics(sel.key)">Try again</button>
+                </div>
+              } @else {
+                <div class="metric-grid" aria-hidden="true">
+                  @for (i of [1, 2, 3]; track i) { <div class="metric-tile skeleton sk"></div> }
+                </div>
+              }
+            }
+            <form class="app-form" (ngSubmit)="saveApplication()" novalidate [attr.aria-busy]="busy()">
+              <div class="grid-2">
+                <label class="field"><span>Application key <abbr class="req" title="required">*</abbr></span>
+                  <input type="text" class="mono" [(ngModel)]="appDraft.key" name="appKey" [readonly]="!!editingAppId" placeholder="portfolio"
+                         required aria-required="true" [attr.aria-invalid]="appErr('key')" [attr.aria-describedby]="appErr('key') ? 'wm-ak-err' : null">
+                  @if (appErr('key')) { <small id="wm-ak-err" class="err">Key is required.</small> }
+                </label>
+                <label class="field"><span>Name <abbr class="req" title="required">*</abbr></span>
+                  <input type="text" [(ngModel)]="appDraft.name" name="appName" placeholder="Portfolio"
+                         required aria-required="true" [attr.aria-invalid]="appErr('name')" [attr.aria-describedby]="appErr('name') ? 'wm-an-err' : null">
+                  @if (appErr('name')) { <small id="wm-an-err" class="err">Name is required.</small> }
+                </label>
+              </div>
+              <div class="grid-2">
+                <label class="field"><span>Icon / emoji</span><input type="text" [(ngModel)]="appDraft.icon" name="appIcon" placeholder="🌐"></label>
+                <label class="field"><span>URL <abbr class="req" title="required">*</abbr></span>
+                  <input type="url" [(ngModel)]="appDraft.url" name="appUrl" placeholder="https://example.keshavsingh.in"
+                         required aria-required="true" [attr.aria-invalid]="appErr('url')" [attr.aria-describedby]="appErr('url') ? 'wm-au-err' : null">
+                  @if (appErr('url')) { <small id="wm-au-err" class="err">URL is required.</small> }
+                </label>
+              </div>
+              <label class="field"><span>Description</span><input type="text" [(ngModel)]="appDraft.description" name="appDesc" placeholder="Short description for ecosystem cards and funnels"></label>
+              <div class="grid-2">
+                <label class="field"><span>Sort order</span><input type="number" [(ngModel)]="appDraft.sortOrder" name="appSort"></label>
+                <fieldset class="checks">
+                  <legend class="field-label">Visibility</legend>
+                  <label class="chk"><input type="checkbox" [(ngModel)]="appDraft.isEnabled" name="appEnabled"> Enabled</label>
+                  <label class="chk"><input type="checkbox" [(ngModel)]="appDraft.showInEcosystemBar" name="appBar"> Show in ecosystem bar</label>
+                </fieldset>
+              </div>
+              <div class="grid-2">
                 <label class="field">
-                  <span>Default Language</span>
-                  <select class="input" [(ngModel)]="appDraft.defaultLocale">
+                  <span>Default language</span>
+                  <select [(ngModel)]="appDraft.defaultLocale" name="appLocale">
                     <option value="en">English (en)</option>
                     <option value="hi">हिन्दी (hi)</option>
                     @for (l of locales(); track l.code) {
@@ -170,78 +282,105 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
                     }
                   </select>
                 </label>
-                <div class="field">
-                  <span>Enabled Languages</span>
-                  <div style="display:flex;gap:.85rem;flex-wrap:wrap;padding:.45rem 0">
-                    @for (code of availableLocaleCodes(); track code) {
-                      <label class="check">
-                        <input type="checkbox" [checked]="isLocaleEnabledForApp(code)" (change)="toggleAppLocale(code)">
-                        {{ code === 'hi' ? 'हिन्दी (hi)' : code === 'en' ? 'English (en)' : code }}
-                      </label>
-                    }
-                  </div>
-                </div>
+                <fieldset class="checks">
+                  <legend class="field-label">Enabled languages</legend>
+                  @for (code of availableLocaleCodes(); track code) {
+                    <label class="chk" [title]="code === appDraft.defaultLocale ? 'The default language is always enabled' : ''">
+                      <input type="checkbox" [checked]="isLocaleEnabledForApp(code)" (change)="toggleAppLocale(code, $event)">
+                      {{ code === 'hi' ? 'हिन्दी (hi)' : code === 'en' ? 'English (en)' : code }}
+                    </label>
+                  }
+                </fieldset>
               </div>
-              <div class="check" style="display:flex;gap:1.1rem;flex-wrap:wrap;margin-bottom:.75rem">
-                <label class="check"><input type="checkbox" [(ngModel)]="appDraft.showLanguagePicker"> Show language switcher</label>
-                <label class="check"><input type="checkbox" [(ngModel)]="appDraft.allowVisitorLanguageSwitch"> Allow visitor language switch</label>
-                <label class="check"><input type="checkbox" [(ngModel)]="appDraft.forceLocale"> Force default language (lock)</label>
+              <fieldset class="checks">
+                <legend class="field-label">Language switching</legend>
+                <label class="chk"><input type="checkbox" [(ngModel)]="appDraft.showLanguagePicker" name="appPicker"> Show language switcher</label>
+                <label class="chk"><input type="checkbox" [(ngModel)]="appDraft.allowVisitorLanguageSwitch" name="appSwitch"> Allow visitor language switch</label>
+                <label class="chk"><input type="checkbox" [(ngModel)]="appDraft.forceLocale" name="appForce"> Force default language (lock)</label>
+              </fieldset>
+              <div class="row-actions">
+                <button type="submit" class="btn-primary" [class.btn-spin]="busy()" [disabled]="busy()">{{ editingAppId ? 'Update application' : 'Create application' }}</button>
+                <span class="grow"></span>
+                @if (editingAppId) {
+                  <button type="button" class="btn-secondary danger-btn" [disabled]="busy()" (click)="deleteApplication()"
+                          [attr.aria-label]="'Delete application ' + appDraft.name">Delete</button>
+                }
               </div>
-              <div class="row-actions"><button class="btn primary" [disabled]="busy()" (click)="saveApplication()">{{ editingAppId ? 'Update application' : 'Create application' }}</button>@if (editingAppId) { <button class="btn danger" [disabled]="busy()" (click)="deleteApplication()">Delete</button> }</div>
-            </div>
+              @if (message()) { <p class="saved" aria-hidden="true">{{ message() }}</p> }
+            </form>
           </section>
         </div>
       }
-
-      @if (message()) { <p class="message">{{ message() }}</p> }
-      @if (error()) { <div class="toast" (click)="error.set(null)">{{ error() }}</div> }
+      </div>
     </div>
   `,
   styles: [`
-    .page { padding:1.5rem; max-width:1150px; margin:0 auto; }
-    .head { display:flex; align-items:flex-start; justify-content:space-between; gap:1rem; flex-wrap:wrap; }
-    h1 { margin:0; }
-    .subtitle { color:var(--muted); font-size:.88rem; margin:.2rem 0 0; }
-    .ops { display:flex; gap:.5rem; align-items:flex-end; flex-wrap:wrap; }
-    .tabs{display:flex;gap:1rem;border-bottom:1px solid var(--border);margin-top:1rem}.tabs button{border:0;border-bottom:2px solid transparent;background:transparent;color:var(--muted);padding:.65rem .1rem;cursor:pointer;font-weight:600}.tabs button.active{color:var(--text);border-color:var(--brand)}
-    .inline { display:flex; flex-direction:column; gap:.15rem; font-size:.78rem; color:var(--muted); }
-    .grid { display:grid; grid-template-columns:320px 1fr; gap:1rem; margin-top:1rem; align-items:start; }
-    .col { border:1px solid var(--border); border-radius:12px; background:var(--surface); overflow:hidden; }
-    .list { max-height:76vh; overflow-y:auto; }
-    .row { display:flex; flex-direction:column; gap:.2rem; width:100%; text-align:left; background:none; border:none;
-      border-bottom:1px solid var(--border); padding:.55rem .8rem; cursor:pointer; color:var(--text); }
-    .row:hover { background:var(--bg); }
-    .row.on { background:color-mix(in srgb, var(--brand) 10%, var(--surface)); }
-    .row-top { display:flex; justify-content:space-between; gap:.5rem; align-items:center; }
-    .key { font-size:.86rem; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .when { color:var(--muted); font-size:.72rem; }
-    .tag { font-size:.68rem; background:var(--bg); border:1px solid var(--border); border-radius:99px;
-      padding:0 .45rem; color:var(--muted); white-space:nowrap; }
-    .tag.live { background:color-mix(in srgb, var(--success) 16%, var(--surface)); color:var(--success); border-color:transparent; }
-    .detail .form { padding:.9rem; }
-    .field { display:block; margin-bottom:.6rem; }
-    .field span { display:block; font-size:.78rem; color:var(--muted); margin-bottom:.2rem; }
-    .input { display:block; width:100%; box-sizing:border-box; padding:.45rem .6rem; border:1px solid var(--border);
-      border-radius:7px; background:var(--bg); color:var(--text); font-size:.88rem; font-family:inherit; }
-    .input[readonly] { opacity:.7; }
-    .mono { font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:.8rem; }
-    .grid-2 { display:grid; grid-template-columns:1fr 1fr; gap:.6rem; }
-    .row-actions { display:flex; gap:.4rem; align-items:center; flex-wrap:wrap; margin:.5rem 0; }
-    .row-actions .spacer { flex:1; }
-    .check { display:flex; align-items:center; gap:.35rem; font-size:.85rem; }
-    .btn { display:inline-flex; align-items:center; gap:.3rem; border:1px solid transparent; border-radius:7px;
-      padding:.45rem .8rem; font-size:.85rem; cursor:pointer; }
-    .btn.sm { padding:.35rem .7rem; font-size:.82rem; }
-    .btn.primary { background:var(--brand); color:var(--brand-text); }
-    .btn.secondary { background:var(--bg); color:var(--text); border-color:var(--border); }
-    .btn.ghost { background:transparent; color:var(--text); border-color:var(--border); }
-    .btn.danger { background:transparent; color:var(--danger); border-color:color-mix(in srgb, var(--danger-border) 40%, transparent); }
-    .btn:disabled { opacity:.5; cursor:default; }
-    .muted { color:var(--muted); } .small { font-size:.78rem; } .pad { padding:1rem; }
-    .message { color:var(--muted); font-size:.82rem; margin-top:.5rem; }
-    .toast { position:fixed; bottom:1rem; left:50%; transform:translateX(-50%); background:var(--danger-soft); color:var(--danger);
-      border:1px solid var(--danger-border); border-radius:8px; padding:.6rem 1rem; z-index:50; cursor:pointer; }
-    .app-layout{display:grid;grid-template-columns:300px 1fr;gap:1rem;margin-top:1rem;align-items:start}.app-list{padding:.4rem}.app-row{display:flex;align-items:center;justify-content:space-between;width:100%;padding:.7rem;border:0;border-bottom:1px solid var(--border);background:transparent;color:var(--text);cursor:pointer;text-align:left}.app-row span:first-child{display:flex;flex-direction:column;gap:.15rem}.app-row small{color:var(--muted)}.app-row.on{background:color-mix(in srgb,var(--brand) 10%,var(--surface))}.new-app{margin:.7rem}.app-detail{padding:1rem}.metric-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:.6rem;margin-bottom:1rem}.metric-grid article,.metric-grid .metric-tile{border:1px solid var(--border);padding:.7rem;border-radius:7px}.metric-tile{display:block;text-decoration:none;color:inherit;transition:border-color .15s,background .15s}.metric-tile:hover{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 6%,var(--surface))}.metric-grid span{display:block;color:var(--muted);font-size:.72rem}.metric-grid strong{font-size:1.2rem}.app-form{border-top:1px solid var(--border);padding-top:1rem}.app-enabled{align-self:end;padding:.55rem 0}@media (max-width: 900px) { .grid,.app-layout { grid-template-columns:1fr; }.metric-grid{grid-template-columns:repeat(2,1fr)} }
+    .page { padding: var(--space-5); max-width: 1150px; margin: 0 auto; display: grid; gap: var(--space-4); }
+    .head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; }
+    .head-copy { display: grid; gap: var(--space-1); }
+    .subtitle { margin: 0; }
+    .ops { display: flex; gap: var(--space-2); align-items: flex-end; flex-wrap: wrap; }
+    .site-pick { min-width: 220px; }
+    .dismiss { width: 1.75rem; height: 1.75rem; border-color: transparent; background: transparent; color: inherit; }
+    .tabs { display: flex; gap: var(--space-4); border-bottom: 1px solid var(--border); overflow-x: auto; }
+    .tabs button { border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); padding: 0.65rem 0.1rem; cursor: pointer; font: inherit; font-weight: 600; white-space: nowrap; }
+    .tabs button:hover { color: var(--text); }
+    .tabs button.active { color: var(--text-strong); border-color: var(--brand); }
+    .grid, .app-layout { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: var(--space-4); align-items: start; }
+    .app-layout { grid-template-columns: 300px minmax(0, 1fr); }
+    .col { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; }
+    .list { max-height: 76vh; overflow-y: auto; }
+    .plain { list-style: none; margin: 0; padding: 0; }
+    .row, .app-row { display: flex; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--border); border-left: 3px solid transparent; padding: 0.6rem 0.8rem; cursor: pointer; color: var(--text); font: inherit; }
+    .row { flex-direction: column; gap: 0.2rem; }
+    .row:hover, .app-row:hover { background: var(--surface-2); }
+    .row.on, .app-row.on { background: var(--brand-soft); border-left-color: var(--brand); }
+    .row-top { display: flex; justify-content: space-between; gap: var(--space-2); align-items: center; min-width: 0; }
+    .key { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .when { display: flex; align-items: center; gap: var(--space-1); color: var(--muted); font-size: var(--text-xs); }
+    .empty-box { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-6) var(--space-4); text-align: center; color: var(--muted); }
+    .form, .app-detail { padding: var(--space-4); display: grid; gap: var(--space-3); }
+    .app-form { display: grid; gap: var(--space-3); border-top: 1px solid var(--border); padding-top: var(--space-4); }
+    .form-title { font-size: var(--text-lg); overflow-wrap: anywhere; }
+    .hint { margin: 0; }
+    .mono { font-family: var(--font-mono); font-size: var(--text-sm); }
+    input[readonly] { background: var(--surface-2); color: var(--muted); }
+    .req { color: var(--danger); text-decoration: none; }
+    .err { display: block; margin-top: var(--space-1); color: var(--danger); font-size: var(--text-sm); }
+    [aria-invalid='true'] { border-color: var(--danger); }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+    .row-actions { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+    .saved { margin: 0; color: var(--success); font-size: var(--text-sm); }
+    fieldset.checks { display: flex; gap: var(--space-2) var(--space-4); flex-wrap: wrap; align-items: center; border: 0; margin: 0; padding: 0; min-width: 0; }
+    fieldset.checks legend { padding: 0; width: 100%; }
+    .meta { display: grid; gap: var(--space-2); border-top: 1px solid var(--border); padding-top: var(--space-3); }
+    .url { overflow-wrap: anywhere; }
+    .translate { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; }
+    .danger-zone { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; padding: var(--space-3); border: 1px solid var(--danger-border); border-radius: var(--radius-md); background: var(--danger-soft); }
+    .danger-btn { color: var(--danger); border-color: var(--danger-border); }
+    .pad { padding: var(--space-3); }
+    .app-row { align-items: center; gap: var(--space-2); padding: 0.7rem; }
+    .app-ico { font-size: 1.15rem; width: 1.5rem; text-align: center; }
+    .app-txt { display: grid; gap: 0.1rem; flex: 1; min-width: 0; }
+    .app-txt small { color: var(--muted); }
+    .metric-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); }
+    .metric-tile { display: block; border: 1px solid var(--border); border-radius: var(--radius-md); padding: 0.7rem; color: inherit; text-decoration: none; transition: border-color var(--transition-fast), background var(--transition-fast); }
+    a.metric-tile:hover { border-color: var(--brand); background: var(--brand-soft); text-decoration: none; }
+    .metric-tile.static { background: var(--surface-2); }
+    .metric-tile span { display: block; color: var(--muted); font-size: var(--text-xs); }
+    .metric-tile strong { font-size: var(--text-lg); font-variant-numeric: tabular-nums; }
+    .sk { height: 3.6rem; border: 0; }
+    .metrics-msg { margin: 0; }
+    @media (max-width: 900px) {
+      .page { padding: var(--space-3); }
+      .grid, .app-layout { grid-template-columns: 1fr; }
+      .list { max-height: 320px; }
+      .metric-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 560px) {
+      .grid-2 { grid-template-columns: 1fr; }
+      .ops, .site-pick { width: 100%; }
+    }
   `],
 })
 export class WebsiteManageComponent implements OnInit {
@@ -264,6 +403,23 @@ export class WebsiteManageComponent implements OnInit {
   busy = signal(false);
   message = signal<string | null>(null);
   error = signal<string | null>(null);
+  /** Per-request failure flags, so each panel can offer its own retry instead of a blank list. */
+  contentFailed = signal(false);
+  sitesLoading = signal(false);
+  sitesFailed = signal(false);
+  metricsFailed = signal(false);
+  /** Set by a save attempt; inline required-field errors stay hidden until then. */
+  submitted = signal(false);
+  appSubmitted = signal(false);
+  /** Live JSON parse error for the payload textarea, '' when it parses. */
+  jsonError = signal('');
+
+  readonly tabs: ReadonlyArray<{ id: 'applications' | 'channels' | 'content'; label: string }> = [
+    { id: 'applications', label: 'Applications' },
+    { id: 'channels', label: 'Creator Channels & Socials' },
+    { id: 'content', label: 'Content' },
+  ];
+  private static readonly KEY_PATTERN = /^[a-z0-9_-]{2,64}$/;
 
   draft = this.blank();
   editingAppId: string | null = null;
@@ -295,10 +451,14 @@ export class WebsiteManageComponent implements OnInit {
     return this.appDraft.enabledLocales.includes(code);
   }
 
-  toggleAppLocale(code: string): void {
+  toggleAppLocale(code: string, event?: Event): void {
     const next = new Set(this.appDraft.enabledLocales);
     if (next.has(code)) {
-      if (code === this.appDraft.defaultLocale || next.size <= 1) return;
+      if (code === this.appDraft.defaultLocale || next.size <= 1) {
+        // Refused: put the checkbox back so it doesn't show a state the draft doesn't have.
+        if (event?.target instanceof HTMLInputElement) event.target.checked = true;
+        return;
+      }
       next.delete(code);
     } else {
       next.add(code);
@@ -307,16 +467,68 @@ export class WebsiteManageComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    this.settings.listWebsites().subscribe({
-      next: list => { this.sites.set(list); if (list.length) this.selectApp(list[0]); },
-      error: () => this.error.set('Could not load the website registry.'),
-    });
+    this.loadSites();
     this.localization.listLocales().subscribe({
       // Non-fatal: without the list the editor falls back to the default language server-side.
       next: list => this.locales.set(list),
       error: () => {},
     });
     this.load();
+  }
+
+  loadSites(): void {
+    this.sitesLoading.set(true);
+    this.sitesFailed.set(false);
+    this.settings.listWebsites().subscribe({
+      next: list => {
+        this.sitesLoading.set(false);
+        this.sites.set(list);
+        if (list.length) this.selectApp(list[0]);
+      },
+      error: () => { this.sitesLoading.set(false); this.sitesFailed.set(true); },
+    });
+  }
+
+  loadMetrics(key: string): void {
+    this.appMetrics.set(null);
+    this.metricsFailed.set(false);
+    this.settings.websiteMetrics(key).subscribe({
+      // Ignore a late answer for an app the user has already clicked away from.
+      next: metrics => { if (this.selectedApp()?.key === key) this.appMetrics.set(metrics); },
+      error: () => { if (this.selectedApp()?.key === key) this.metricsFailed.set(true); },
+    });
+  }
+
+  /** WAI-ARIA tabs pattern: arrows/Home/End move between tabs and move focus with the selection. */
+  onTabKey(event: KeyboardEvent): void {
+    const ids = this.tabs.map(t => t.id);
+    const i = ids.indexOf(this.tab());
+    let next = -1;
+    if (event.key === 'ArrowRight') next = (i + 1) % ids.length;
+    else if (event.key === 'ArrowLeft') next = (i - 1 + ids.length) % ids.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = ids.length - 1;
+    if (next < 0) return;
+    event.preventDefault();
+    this.tab.set(ids[next]);
+    document.getElementById('wm-tab-' + ids[next])?.focus();
+  }
+
+  /** Inline message for a new entry's key field; existing keys are read-only and never flagged. */
+  keyError(value: string): string {
+    if (!this.isNew()) return '';
+    const v = value.trim();
+    if (!v) return this.submitted() ? 'Required.' : '';
+    return WebsiteManageComponent.KEY_PATTERN.test(v) ? '' : 'Use 2–64 lower case letters, numbers, - or _.';
+  }
+
+  appErr(field: 'key' | 'name' | 'url'): boolean {
+    return this.appSubmitted() && !this.appDraft[field].trim();
+  }
+
+  checkJson(value: string): void {
+    try { JSON.parse(value); this.jsonError.set(''); }
+    catch (e) { this.jsonError.set(e instanceof Error ? e.message : 'parse error'); }
   }
 
   /** Sites that have content but aren't in the registry, so their entries stay reachable. */
@@ -352,14 +564,16 @@ export class WebsiteManageComponent implements OnInit {
       showLanguagePicker: app.showLanguagePicker ?? true,
       forceLocale: app.forceLocale ?? false,
     };
-    this.appMetrics.set(null);
-    this.settings.websiteMetrics(app.key).subscribe({ next: metrics => this.appMetrics.set(metrics), error: () => this.error.set('Could not load application metrics.') });
+    this.appSubmitted.set(false);
+    this.loadMetrics(app.key);
   }
 
   newApplication(): void {
     this.selectedApp.set(null);
     this.appMetrics.set(null);
     this.editingAppId = null;
+    this.appSubmitted.set(false);
+    this.metricsFailed.set(false);
     this.appDraft = {
       key: '',
       name: '',
@@ -378,6 +592,7 @@ export class WebsiteManageComponent implements OnInit {
   }
 
   saveApplication(): void {
+    this.appSubmitted.set(true);
     if (!this.appDraft.key.trim() || !this.appDraft.name.trim() || !this.appDraft.url.trim()) { this.error.set('Key, name, and URL are required.'); return; }
     this.busy.set(true);
     const defaultLocale = this.appDraft.defaultLocale || 'en';
@@ -407,6 +622,7 @@ export class WebsiteManageComponent implements OnInit {
 
   load(): void {
     this.loading.set(true);
+    this.contentFailed.set(false);
     this.api.list(this.site() || undefined).subscribe({
       next: list => {
         this.entries.set(list);
@@ -414,7 +630,7 @@ export class WebsiteManageComponent implements OnInit {
         const open = this.active();
         if (open) this.active.set(list.find(e => e.id === open.id) ?? null);
       },
-      error: () => { this.loading.set(false); this.error.set('Could not load website content.'); },
+      error: () => { this.loading.set(false); this.contentFailed.set(true); },
     });
   }
 
@@ -423,6 +639,8 @@ export class WebsiteManageComponent implements OnInit {
     this.isNew.set(false);
     this.editing.set(true);
     this.message.set(null);
+    this.submitted.set(false);
+    this.jsonError.set('');
     this.draft = {
       siteKey: entry.siteKey,
       contentKey: entry.contentKey,
@@ -441,6 +659,8 @@ export class WebsiteManageComponent implements OnInit {
     this.isNew.set(true);
     this.editing.set(true);
     this.message.set(null);
+    this.submitted.set(false);
+    this.jsonError.set('');
     this.draft = {
       siteKey: entry.siteKey,
       contentKey: entry.contentKey,
@@ -465,6 +685,8 @@ export class WebsiteManageComponent implements OnInit {
     this.isNew.set(true);
     this.editing.set(true);
     this.message.set(null);
+    this.submitted.set(false);
+    this.jsonError.set('');
     this.draft = { ...this.blank(), siteKey: this.site() };
   }
 
@@ -479,16 +701,19 @@ export class WebsiteManageComponent implements OnInit {
     try {
       this.draft.payloadJson = JSON.stringify(JSON.parse(this.draft.payloadJson), null, 2);
       this.message.set(null);
+      this.jsonError.set('');
     } catch {
       this.error.set('That payload is not valid JSON.');
     }
   }
 
   save(): void {
+    this.submitted.set(true);
     if (!this.draft.siteKey.trim() || !this.draft.contentKey.trim()) {
       this.error.set('A site key and a content key are both required.');
       return;
     }
+    if (this.keyError(this.draft.siteKey) || this.keyError(this.draft.contentKey)) return;
     try {
       JSON.parse(this.draft.payloadJson);
     } catch {
@@ -509,9 +734,10 @@ export class WebsiteManageComponent implements OnInit {
     }).subscribe({
       next: saved => {
         this.busy.set(false);
-        this.message.set(`Saved ${saved.siteKey}/${saved.contentKey} [${saved.locale}] (v${saved.version}).`);
         this.load();
         this.open(saved);
+        // After open(), which clears the message for a freshly opened entry.
+        this.message.set(`Saved ${saved.siteKey}/${saved.contentKey} [${saved.locale}] (v${saved.version}).`);
       },
       error: (e: HttpErrorResponse) => {
         this.busy.set(false);

@@ -1,4 +1,4 @@
-import { Component, DestroyRef, HostListener, computed, effect, inject, signal } from '@angular/core';
+import { Component, DestroyRef, ElementRef, HostListener, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { RouterOutlet, RouterLink, RouterLinkActive, Router } from '@angular/router';
 import { NavigationCancel, NavigationEnd, NavigationError } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -107,6 +107,12 @@ export class App {
   readonly sidebarCollapsed = signal(localStorage.getItem('admin.sidebar') === 'collapsed');
   readonly theme = signal<'light' | 'dark' | 'brand'>(this.detectInitialTheme());
 
+  /** Focus-return targets: closing a popup with Esc puts focus back on the control that opened it,
+   *  instead of dropping it on <body> where a keyboard user has to Tab from the top again. */
+  private readonly navToggleRef = viewChild<ElementRef<HTMLButtonElement>>('navToggle');
+  private readonly accountTriggerRef = viewChild<ElementRef<HTMLButtonElement>>('accountTrigger');
+  private readonly brandLinkRef = viewChild<ElementRef<HTMLAnchorElement>>('brandLink');
+
   constructor() {
     // Central config first (it holds the i18n persistence key and poll interval), then the strings.
     // Both fail soft: a config outage leaves the shell rendering its fallback glyphs and key names
@@ -117,6 +123,14 @@ export class App {
       const nextTheme = this.theme();
       document.body.dataset['theme'] = nextTheme;
       localStorage.setItem('admin.theme', nextTheme);
+    });
+
+    // The browser tab names the page. Screen readers announce the title on navigation, and a row of
+    // identical "Admin" tabs is useless — so the title follows the same label the topbar shows.
+    effect(() => {
+      const page = this.currentPageLabel();
+      const brand = this.brandName();
+      document.title = page && page !== brand ? `${page} · ${brand}` : brand;
     });
 
     effect(() => {
@@ -218,10 +232,17 @@ export class App {
 
   toggleNav(): void {
     this.navOpen.update((open) => !open);
+    // Opening the drawer moves focus into it, so the next Tab walks the nav rather than the page
+    // hidden behind the backdrop. Deferred one tick: the drawer is `visibility: hidden` until the
+    // class lands, and a hidden element cannot take focus.
+    if (this.navOpen()) setTimeout(() => this.brandLinkRef()?.nativeElement.focus());
   }
 
-  closeNav(): void {
+  /** @param returnFocus true when the drawer was dismissed (backdrop/Esc) rather than navigated from. */
+  closeNav(returnFocus = false): void {
+    const wasOpen = this.navOpen();
     this.navOpen.set(false);
+    if (returnFocus && wasOpen) this.navToggleRef()?.nativeElement.focus();
   }
 
   toggleSidebar(): void {
@@ -230,6 +251,24 @@ export class App {
 
   toggleAccount(): void {
     this.accountOpen.update((open) => !open);
+  }
+
+  /**
+   * Arrow keys walk the account menu's items (wrapping), Home/End jump to the ends — the keyboard
+   * contract people expect from a dropdown. Tab still leaves the menu normally.
+   */
+  onAccountKeydown(event: KeyboardEvent): void {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const panel = event.currentTarget as HTMLElement;
+    const items = Array.from(panel.querySelectorAll<HTMLElement>('a, button'));
+    if (!items.length) return;
+    event.preventDefault();
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    let next = 0;
+    if (event.key === 'End') next = items.length - 1;
+    else if (event.key === 'ArrowDown') next = current < 0 ? 0 : (current + 1) % items.length;
+    else if (event.key === 'ArrowUp') next = current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length;
+    items[next].focus();
   }
 
   /**
@@ -266,8 +305,11 @@ export class App {
 
   @HostListener('document:keydown.escape')
   onEscape(): void {
-    this.accountOpen.set(false);
-    this.navOpen.set(false);
+    if (this.accountOpen()) {
+      this.accountOpen.set(false);
+      this.accountTriggerRef()?.nativeElement.focus();
+    }
+    this.closeNav(true);
   }
 
   toggleTheme(): void {

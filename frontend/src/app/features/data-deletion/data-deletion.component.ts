@@ -1,27 +1,33 @@
-import { Component } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import { Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { environment } from '../../../environments/environment';
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 @Component({
   selector: 'app-data-deletion',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [FormsModule],
   templateUrl: './data-deletion.component.html',
   styleUrls: ['./data-deletion.component.css']
 })
 export class DataDeletionComponent {
+  private http = inject(HttpClient);
+
   email = '';
   reason = '';
   isSubmitting = false;
   successMessage: string | null = null;
   errorMessage: string | null = null;
 
-  constructor(private http: HttpClient) {}
+  emailValid(): boolean {
+    return EMAIL_PATTERN.test(this.email.trim());
+  }
 
   onSubmit() {
-    if (!this.email || !this.email.includes('@')) {
+    if (this.isSubmitting) return;
+    if (!this.emailValid()) {
       this.errorMessage = 'Please enter a valid email address.';
       return;
     }
@@ -40,6 +46,8 @@ export class DataDeletionComponent {
         this.successMessage = res.message || 'Your data deletion request has been submitted successfully.';
         this.email = '';
         this.reason = '';
+        // The form disappears on success; move focus to the confirmation so it isn't lost.
+        setTimeout(() => document.getElementById('dd-success')?.focus());
       },
       error: (err) => {
         this.isSubmitting = false;
@@ -48,4 +56,3 @@ export class DataDeletionComponent {
     });
   }
 }
-

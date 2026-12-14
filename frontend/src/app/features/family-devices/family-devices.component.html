@@ -1,30 +1,38 @@
 <div class="family-devices-page">
   <!-- Header Bar -->
-  <div class="page-header">
+  <header class="page-header">
     <div class="header-titles">
-      <h1>Family Hub &amp; Device Management</h1>
+      <h1 class="page-title">Family Hub &amp; Device Management</h1>
       <p class="subtitle">Monitor connected mobile devices, view contacts, chat, and manage app versions.</p>
     </div>
     <div class="header-actions">
-      <button class="btn btn-secondary" [class.btn-spin]="loading()" (click)="refreshAll()" [disabled]="loading()">
-        @if (!loading()) { <span>⟳</span> } Refresh
+      <button type="button" class="btn btn-secondary" [class.btn-spin]="loading()" (click)="refreshAll()" [disabled]="loading()">
+        @if (!loading()) { <span aria-hidden="true">⟳</span> } Refresh
       </button>
-      <button class="btn btn-primary" (click)="generateQr()">
-        <span>📷</span> Generate Pairing QR
+      <button type="button" class="btn btn-primary" [class.btn-spin]="generatingQr()" [disabled]="generatingQr()" (click)="generateQr()">
+        @if (!generatingQr()) { <span aria-hidden="true">📷</span> } Generate Pairing QR
       </button>
     </div>
-  </div>
+  </header>
 
   <!-- Notifications -->
-  @if (successMessage()) {
-    <div class="alert alert-success">{{ successMessage() }}</div>
-  }
+  <div class="status-slot" role="status" aria-live="polite">
+    @if (successMessage()) {
+      <div class="alert alert-success">
+        <span class="grow">{{ successMessage() }}</span>
+        <button type="button" class="alert-close" aria-label="Dismiss message" (click)="successMessage.set(null)">✕</button>
+      </div>
+    }
+  </div>
   @if (error()) {
-    <div class="alert alert-danger">{{ error() }}</div>
+    <div class="alert alert-danger" role="alert">
+      <span class="grow">{{ error() }}</span>
+      <button type="button" class="alert-close" aria-label="Dismiss error" (click)="error.set(null)">✕</button>
+    </div>
   }
 
   <!-- Stats Strip -->
-  <div class="stats-strip">
+  <section class="stats-strip" aria-label="Device summary">
     <div class="stat-card">
       <div class="stat-label">Total Devices</div>
       <div class="stat-value">{{ totalDevicesCount() }}</div>
@@ -40,125 +48,122 @@
       <div class="stat-value" [class.danger-text]="lostDevicesCount() > 0">{{ lostDevicesCount() }}</div>
       <div class="stat-sub">{{ lostDevicesCount() > 0 ? 'Urgent Recovery Mode' : 'All devices secure' }}</div>
     </div>
-  </div>
+  </section>
 
   <!-- Navigation Tabs -->
-  <div class="tabs-bar">
-    <button class="tab-btn" [class.active]="activeTab() === 'fleet'" (click)="setTab('fleet')">
-      📱 Device Fleet ({{ totalDevicesCount() }})
-    </button>
-    <button class="tab-btn" [class.active]="activeTab() === 'history'" (click)="setTab('history')">
-      🗺️ Location Breadcrumbs
-    </button>
-    <button class="tab-btn" [class.active]="activeTab() === 'logs'" (click)="setTab('logs')">
-      🛡️ Security Audit Logs ({{ auditLogs().length }})
-    </button>
-    <button class="tab-btn" [class.active]="activeTab() === 'accounts'" (click)="setTab('accounts')">
-      👥 Mobile App Accounts ({{ mobileUsers().length }})
-    </button>
-    <button class="tab-btn" [class.active]="activeTab() === 'contacts'" (click)="setTab('contacts')">
-      📇 Family Contacts ({{ contacts().length }})
-    </button>
-    <button class="tab-btn" [class.active]="activeTab() === 'comms'" (click)="setTab('comms')">
-      📞 Calls & Chat ({{ calls().length }})
-    </button>
-    <button class="tab-btn" [class.active]="activeTab() === 'version'" (click)="setTab('version')">
-      🚀 App Updates & Release
-    </button>
-    @if (generatedQr()) {
-      <button class="tab-btn" [class.active]="activeTab() === 'qr'" (click)="setTab('qr')">
-        📷 QR Pairing Session
+  <div class="tabs-bar" role="tablist" aria-label="Family hub sections" (keydown)="onTabKey($event)">
+    @for (t of visibleTabs(); track t.id) {
+      <button type="button" role="tab" class="tab-btn" [id]="'fd-tab-' + t.id" aria-controls="fd-panel"
+              [class.active]="activeTab() === t.id" [attr.aria-selected]="activeTab() === t.id"
+              [attr.tabindex]="activeTab() === t.id ? 0 : -1" (click)="setTab(t.id)">
+        <span aria-hidden="true">{{ t.icon }}</span> {{ t.label }}
+        @if (t.count !== null) { <span class="tab-count">{{ t.count }}</span> }
       </button>
     }
   </div>
 
+  <div id="fd-panel" role="tabpanel" [attr.aria-labelledby]="'fd-tab-' + activeTab()">
   <!-- Tab 1: Device Fleet -->
   @if (activeTab() === 'fleet') {
     <div class="fleet-grid">
       @if (loading() && devices().length === 0) {
         <app-loading-state mode="cards" [count]="3" title="Loading family devices…" />
+      } @else if (devicesFailed() && devices().length === 0) {
+        <div class="empty-state span-all" role="alert">
+          <div class="empty-icon" aria-hidden="true">⚠️</div>
+          <h2>Could not load devices</h2>
+          <button type="button" class="btn btn-secondary" (click)="refreshAll()">Try again</button>
+        </div>
       } @else if (devices().length === 0) {
-        <div class="empty-state">
-          <div class="empty-icon">📱</div>
-          <h3>No Family Devices Enrolled Yet</h3>
+        <div class="empty-state span-all">
+          <div class="empty-icon" aria-hidden="true">📱</div>
+          <h2>No Family Devices Enrolled Yet</h2>
           <p>Install FamSphere on mobile and log in to register your device automatically, or generate a pairing QR code.</p>
-          <button class="btn btn-primary" (click)="generateQr()">Generate Pairing QR</button>
+          <button type="button" class="btn btn-primary" (click)="generateQr()">Generate Pairing QR</button>
         </div>
       }
 
       @for (dev of devices(); track dev.deviceId) {
-        <div class="device-card" [class.lost-card]="dev.isLost">
+        <article class="device-card" [class.lost-card]="dev.isLost" [attr.aria-label]="dev.deviceName || dev.model">
           @if (dev.isLost) {
-            <div class="lost-badge">⚠️ LOST MODE ACTIVE</div>
+            <div class="lost-badge"><span aria-hidden="true">⚠️</span> LOST MODE ACTIVE</div>
           }
           <div class="card-top">
-            <div class="device-avatar">
+            <div class="device-avatar" aria-hidden="true">
               {{ dev.osName === 'iOS' ? '🍏' : '🤖' }}
             </div>
             <div class="device-meta">
               <div class="device-name-row">
-                <h3 class="device-name">{{ dev.deviceName || dev.model }}</h3>
-                <span class="status-dot" [class.online]="isRecentlyActive(dev.lastActiveAt)"></span>
+                <h2 class="device-name">{{ dev.deviceName || dev.model }}</h2>
+                <span class="status-dot" [class.online]="isRecentlyActive(dev.lastActiveAt)"
+                      [title]="isRecentlyActive(dev.lastActiveAt) ? 'Online' : 'Offline'"></span>
+                <span class="sr-only">{{ isRecentlyActive(dev.lastActiveAt) ? 'Online' : 'Offline' }}</span>
               </div>
               <p class="device-spec">{{ dev.brand }} {{ dev.model }} · {{ dev.osName }} {{ dev.osVersion }}</p>
             </div>
           </div>
 
           <!-- Battery & Activity Details -->
-          <div class="device-details">
+          <dl class="device-details">
             <div class="detail-item">
-              <span class="detail-label">Battery</span>
-              <div class="battery-meter">
-                <span class="battery-icon">
+              <dt class="detail-label">Battery</dt>
+              <dd class="battery-meter" [class.low]="dev.batteryLevel <= 20 && !dev.isCharging">
+                <span class="battery-icon" aria-hidden="true">
                   {{ dev.isCharging ? '⚡' : (dev.batteryLevel <= 20 ? '🪫' : '🔋') }}
                 </span>
                 <span class="battery-pct">{{ dev.batteryLevel }}%</span>
-              </div>
+                @if (dev.isCharging) { <span class="sr-only">(charging)</span> }
+              </dd>
             </div>
 
             <div class="detail-item">
-              <span class="detail-label">Last Active</span>
-              <span class="detail-val">{{ dev.lastActiveAt | date:'short' }}</span>
+              <dt class="detail-label">Last Active</dt>
+              <dd class="detail-val">{{ dev.lastActiveAt | date:'short' }}</dd>
             </div>
 
             <div class="detail-item full-width">
-              <span class="detail-label">Last Known Location</span>
+              <dt class="detail-label">Last Known Location</dt>
+              <dd>
               @if (dev.lastLocation; as loc) {
                 <div class="location-snapshot">
-                  <span class="loc-coords">📍 {{ loc.latitude | number:'1.4-4' }}, {{ loc.longitude | number:'1.4-4' }}</span>
+                  <span class="loc-coords"><span aria-hidden="true">📍</span> {{ loc.latitude | number:'1.4-4' }}, {{ loc.longitude | number:'1.4-4' }}</span>
                   @if (loc.address) {
                     <span class="loc-addr">{{ loc.address }}</span>
                   }
                   <a [href]="getGoogleMapsUrl(loc.latitude, loc.longitude)" target="_blank" rel="noopener noreferrer" class="map-link">
-                    Open Map ↗
+                    Open Map <span aria-hidden="true">↗</span><span class="sr-only">for {{ dev.deviceName || dev.model }} (opens in a new tab)</span>
                   </a>
                 </div>
               } @else {
                 <span class="text-muted">No GPS coordinates reported yet</span>
               }
+              </dd>
             </div>
 
             @if (dev.isLost && dev.lostMessage) {
               <div class="detail-item full-width lost-msg-box">
-                <span class="lost-msg-label">Lost Note:</span>
-                <p class="lost-msg-content">{{ dev.lostMessage }}</p>
+                <dt class="lost-msg-label">Lost Note:</dt>
+                <dd class="lost-msg-content">{{ dev.lostMessage }}</dd>
               </div>
             }
-          </div>
+          </dl>
 
           <!-- Card Actions -->
           <div class="card-footer">
-            <button class="btn btn-sm btn-outline" (click)="openSettingsModal(dev)">
+            <button type="button" class="btn btn-sm btn-outline" (click)="openSettingsModal(dev)"
+                    [attr.aria-label]="'Settings for ' + (dev.deviceName || dev.model)">
               Settings
             </button>
-            <button class="btn btn-sm btn-outline" (click)="selectDevice(dev); activeTab.set('history')">
+            <button type="button" class="btn btn-sm btn-outline" (click)="showHistory(dev)"
+                    [attr.aria-label]="'Location history for ' + (dev.deviceName || dev.model)">
               History
             </button>
-            <button class="btn btn-sm" [class.btn-danger]="!dev.isLost" [class.btn-success]="dev.isLost" (click)="openLostModal(dev)">
-              {{ dev.isLost ? '✓ Mark Found' : '⚠️ Mark Lost' }}
+            <button type="button" class="btn btn-sm" [class.btn-danger]="!dev.isLost" [class.btn-success]="dev.isLost" (click)="openLostModal(dev)"
+                    [attr.aria-label]="(dev.isLost ? 'Mark found: ' : 'Mark lost: ') + (dev.deviceName || dev.model)">
+              <span aria-hidden="true">{{ dev.isLost ? '✓' : '⚠️' }}</span> {{ dev.isLost ? 'Mark Found' : 'Mark Lost' }}
             </button>
           </div>
-        </div>
+        </article>
       }
     </div>
   }
@@ -166,14 +171,20 @@
   <!-- Tab 2: Location Breadcrumb History -->
   @if (activeTab() === 'history') {
     <div class="history-view">
+      @if (!devices().length) {
+        <div class="empty-state card-box">
+          <p>No devices to show history for yet.</p>
+        </div>
+      } @else {
       <div class="history-selector-bar">
-        <label>Select Device:</label>
-        <select [ngModel]="selectedDevice()?.deviceId" (ngModelChange)="selectDevice($event)">
+        <label for="fd-history-device">Device</label>
+        <select id="fd-history-device" [ngModel]="selectedDevice()?.deviceId" (ngModelChange)="selectDeviceById($event)">
           @for (d of devices(); track d.deviceId) {
-            <option [value]="d.deviceId">{{ d.deviceName }} ({{ d.brand }} {{ d.model }})</option>
+            <option [value]="d.deviceId">{{ d.deviceName || d.model }} ({{ d.brand }} {{ d.model }})</option>
           }
         </select>
-        <button class="btn btn-sm btn-secondary" (click)="selectedDevice() && loadHistory(selectedDevice()!.deviceId)">
+        <button type="button" class="btn btn-sm btn-secondary" [class.btn-spin]="historyLoading()"
+                [disabled]="!selectedDevice() || historyLoading()" (click)="loadHistory(selectedDevice()!.deviceId)">
           Refresh History
         </button>
       </div>
@@ -182,8 +193,8 @@
         <div class="history-content">
           <!-- Latest GPS Card -->
           @if (dev.lastLocation; as latest) {
-            <div class="latest-loc-banner">
-              <div class="banner-title">Current / Last Known Position</div>
+            <section class="latest-loc-banner" aria-labelledby="fd-latest-title">
+              <h2 id="fd-latest-title" class="banner-title">Current / Last Known Position</h2>
               <div class="coords-row">
                 <span class="coord-tag">Lat: {{ latest.latitude | number:'1.6-6' }}</span>
                 <span class="coord-tag">Lng: {{ latest.longitude | number:'1.6-6' }}</span>
@@ -196,30 +207,37 @@
               </div>
               <div class="map-actions-row">
                 <a [href]="getGoogleMapsUrl(latest.latitude, latest.longitude)" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary">
-                  Open Google Maps
+                  Open Google Maps<span class="sr-only"> (opens in a new tab)</span>
                 </a>
                 <a [href]="getOpenStreetMapUrl(latest.latitude, latest.longitude)" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary">
-                  Open OpenStreetMap
+                  Open OpenStreetMap<span class="sr-only"> (opens in a new tab)</span>
                 </a>
               </div>
-            </div>
+            </section>
           }
 
           <!-- Breadcrumb Timeline List -->
-          <h3>Location Movement Breadcrumbs (Last 48 Hours)</h3>
-          @if (locationHistory().length === 0) {
+          <h2 class="section-h">Location Movement Breadcrumbs <small class="text-muted">(last 48 hours)</small></h2>
+          @if (historyLoading() && locationHistory().length === 0) {
+            <app-loading-state mode="list" [count]="3" [compact]="true" title="Loading location history…" />
+          } @else if (historyFailed()) {
+            <div class="empty-state card-box" role="alert">
+              <p>Could not load location history.</p>
+              <button type="button" class="btn btn-sm btn-secondary" (click)="loadHistory(dev.deviceId)">Try again</button>
+            </div>
+          } @else if (locationHistory().length === 0) {
             <p class="text-muted">No location records captured in the selected window.</p>
           } @else {
-            <div class="timeline">
+            <ol class="timeline">
               @for (point of locationHistory(); track point.id) {
-                <div class="timeline-item" [class.timeline-lost]="point.isLostPing">
-                  <div class="timeline-time">{{ point.recordedAt | date:'medium' }}</div>
-                  <div class="timeline-dot"></div>
+                <li class="timeline-item" [class.timeline-lost]="point.isLostPing">
+                  <time class="timeline-time" [attr.datetime]="point.recordedAt">{{ point.recordedAt | date:'medium' }}</time>
+                  <div class="timeline-dot" aria-hidden="true"></div>
                   <div class="timeline-card">
                     <div class="timeline-coords">
-                      📍 <strong>{{ point.latitude | number:'1.5-5' }}, {{ point.longitude | number:'1.5-5' }}</strong>
+                      <span aria-hidden="true">📍</span> <strong>{{ point.latitude | number:'1.5-5' }}, {{ point.longitude | number:'1.5-5' }}</strong>
                       @if (point.batteryLevel !== null && point.batteryLevel !== undefined) {
-                        <span class="battery-pill">🔋 {{ point.batteryLevel }}%</span>
+                        <span class="battery-pill"><span aria-hidden="true">🔋</span> {{ point.batteryLevel }}%<span class="sr-only"> battery</span></span>
                       }
                       @if (point.isLostPing) {
                         <span class="badge-lost-ping">Lost Mode Ping</span>
@@ -229,29 +247,41 @@
                       <div class="timeline-address">{{ point.address }}</div>
                     }
                     <a [href]="getGoogleMapsUrl(point.latitude, point.longitude)" target="_blank" rel="noopener noreferrer" class="timeline-link">
-                      View on Map ↗
+                      View on Map <span aria-hidden="true">↗</span><span class="sr-only"> (opens in a new tab)</span>
                     </a>
                   </div>
-                </div>
+                </li>
               }
-            </div>
+            </ol>
           }
         </div>
+      }
       }
     </div>
   }
 
   <!-- Tab 3: Security & Activity Logs -->
   @if (activeTab() === 'logs') {
-    <div class="logs-container">
+    @if (auditLogs().length === 0) {
+      <div class="empty-state card-box" [attr.role]="logsFailed() ? 'alert' : null">
+        @if (logsFailed()) {
+          <p>Could not load the security audit log.</p>
+          <button type="button" class="btn btn-sm btn-secondary" (click)="loadAuditLogs()">Try again</button>
+        } @else {
+          <p>No security events recorded yet.</p>
+        }
+      </div>
+    } @else {
+    <div class="logs-container scroll-y">
       <table class="logs-table">
+        <caption class="sr-only">Security audit log, newest first</caption>
         <thead>
           <tr>
-            <th>Timestamp</th>
-            <th>Event</th>
-            <th>Severity</th>
-            <th>Device</th>
-            <th>Details</th>
+            <th scope="col">Timestamp</th>
+            <th scope="col">Event</th>
+            <th scope="col">Severity</th>
+            <th scope="col">Device</th>
+            <th scope="col">Details</th>
           </tr>
         </thead>
         <tbody>
@@ -267,19 +297,20 @@
         </tbody>
       </table>
     </div>
+    }
   }
 
   <!-- Tab 4: QR Pairing Code Session -->
   @if (activeTab() === 'qr' && generatedQr(); as qr) {
-    <div class="qr-display-card">
+    <section class="qr-display-card" aria-labelledby="fd-qr-title">
       <div class="qr-header">
-        <h3>Family Pairing QR Code</h3>
+        <h2 id="fd-qr-title">Family Pairing QR Code</h2>
         <p>Scan this QR code with the FamSphere mobile camera to quickly pair and sync this device.</p>
       </div>
 
       <div class="qr-visual-box">
         <!-- Text Fallback & Session Code -->
-        <div class="qr-code-code">{{ qr.sessionCode }}</div>
+        <div class="qr-code-code" aria-label="Session code">{{ qr.sessionCode }}</div>
         <div class="qr-payload-meta">
           <span>Type: <strong>{{ qr.payloadType }}</strong></span> ·
           <span>Expires: <strong>{{ qr.expiresAt | date:'shortTime' }}</strong></span>
@@ -287,11 +318,11 @@
       </div>
 
       <div class="qr-instructions">
-        <p>Open <strong>FamSphere</strong> on mobile -> Tap the <strong>📷 QR Scanner</strong> icon in the top navigation bar -> Point camera at this code to automatically authenticate and register device tracking.</p>
+        <p>Open <strong>FamSphere</strong> on mobile → Tap the <strong>QR Scanner</strong> icon in the top navigation bar → Point camera at this code to automatically authenticate and register device tracking.</p>
       </div>
 
-      <button class="btn btn-secondary" (click)="activeTab.set('fleet')">Back to Fleet</button>
-    </div>
+      <button type="button" class="btn btn-secondary" (click)="setTab('fleet')">Back to Fleet</button>
+    </section>
   }
 
   <!-- Tab 5: Mobile App Accounts -->
@@ -300,9 +331,9 @@
       <!-- Security Notice Card -->
       <div class="security-card">
         <div class="security-card-header">
-          <span class="security-shield">🛡️</span>
+          <span class="security-shield" aria-hidden="true">🛡️</span>
           <div>
-            <h3>Mobile-Only Security Isolation</h3>
+            <h2>Mobile-Only Security Isolation</h2>
             <p class="security-desc">
               Accounts provisioned here are saved directly in MongoDB with role <strong>MobileUser</strong>. They are strictly blocked from logging into the Admin web console or any web SSO services, ensuring Google Play Reviewers and test accounts only receive access to mobile app features without exposing web infrastructure.
             </p>
@@ -311,71 +342,83 @@
       </div>
 
       <!-- Provisioning Card -->
-      <div class="provision-card">
+      <section class="provision-card" aria-labelledby="fd-provision-title">
         <div class="provision-card-header">
-          <h4>➕ Provision Mobile / Reviewer Account</h4>
+          <h2 id="fd-provision-title"><span aria-hidden="true">➕</span> Provision Mobile / Reviewer Account</h2>
           <p class="provision-sub">Credentials are stored directly in MongoDB (PBKDF2 hashed) and never committed to source code or git.</p>
         </div>
 
-        <form (ngSubmit)="provisionUser()" class="provision-form">
-          <div class="form-group mb-4">
-            <label>Map Existing Admin User (Optional) [Found: {{adminUsers().length}}]</label>
-              <select class="form-control" (change)="onSelectAdminUser($event)" [disabled]="provisioningUser()">
-                <option value="">-- Select an Admin User to map --</option>
-                @for (u of adminUsers(); track u.id) {
-                  <option [value]="u.id">
-                    {{ u.displayName || u.email }} ({{ u.email }})
-                  </option>
-                }
-              </select>
-            <small class="text-muted">Selecting a user will auto-fill the fields below. A new password must be set for their mobile-only access.</small>
+        <form (ngSubmit)="provisionUser()" class="provision-form" novalidate [attr.aria-busy]="provisioningUser()">
+          <div class="form-group">
+            <label for="fd-map-user">Map existing admin user <span class="text-muted">(optional)</span></label>
+            <select id="fd-map-user" class="form-control" (change)="onSelectAdminUser($event)" [disabled]="provisioningUser()"
+                    aria-describedby="fd-map-help">
+              <option value="">— Select an admin user to map —</option>
+              @for (u of adminUsers(); track u.id) {
+                <option [value]="u.id">
+                  {{ u.displayName || u.email }} ({{ u.email }})
+                </option>
+              }
+            </select>
+            <small id="fd-map-help" class="text-muted">{{ adminUsers().length }} users available. Selecting one auto-fills the fields below; a new password must still be set for their mobile-only access.</small>
           </div>
 
           <div class="form-row">
             <div class="form-group flex-1">
-              <label>Email Address <span class="required">*</span></label>
-              <input type="email" class="form-control" [(ngModel)]="newEmail" name="newEmail"
-                     placeholder="e.g. play-review@famsphere.internal" required [disabled]="provisioningUser()">
+              <label for="fd-new-email">Email Address <span class="required" aria-hidden="true">*</span></label>
+              <input id="fd-new-email" type="email" class="form-control" [(ngModel)]="newEmail" name="newEmail" autocomplete="off"
+                     placeholder="e.g. play-review@famsphere.internal" required aria-required="true" [disabled]="provisioningUser()"
+                     [attr.aria-invalid]="emailError() ? true : null" [attr.aria-describedby]="emailError() ? 'fd-email-err' : null">
+              @if (emailError(); as e) { <small id="fd-email-err" class="field-err">{{ e }}</small> }
             </div>
             <div class="form-group flex-1">
-              <label>Username (Optional)</label>
-              <input type="text" class="form-control" [(ngModel)]="newUsername" name="newUsername"
+              <label for="fd-new-username">Username <span class="text-muted">(optional)</span></label>
+              <input id="fd-new-username" type="text" class="form-control" [(ngModel)]="newUsername" name="newUsername" autocomplete="off"
                      placeholder="e.g. reviewer2026" [disabled]="provisioningUser()">
             </div>
           </div>
 
           <div class="form-row">
             <div class="form-group flex-1">
-              <label>Display Name</label>
-              <input type="text" class="form-control" [(ngModel)]="newDisplayName" name="newDisplayName"
+              <label for="fd-new-display">Display Name</label>
+              <input id="fd-new-display" type="text" class="form-control" [(ngModel)]="newDisplayName" name="newDisplayName"
                      placeholder="e.g. Google Play Reviewer" [disabled]="provisioningUser()">
             </div>
             <div class="form-group flex-1">
-              <label>Password <span class="required">*</span> (min 8 chars)</label>
-              <input type="password" class="form-control" [(ngModel)]="newPassword" name="newPassword"
-                     placeholder="Secure password" required minlength="8" [disabled]="provisioningUser()">
+              <label for="fd-new-password">Password <span class="required" aria-hidden="true">*</span></label>
+              <input id="fd-new-password" type="password" class="form-control" [(ngModel)]="newPassword" name="newPassword"
+                     autocomplete="new-password" placeholder="At least 8 characters" required aria-required="true" minlength="8"
+                     [disabled]="provisioningUser()" [attr.aria-invalid]="passwordError() ? true : null"
+                     [attr.aria-describedby]="passwordError() ? 'fd-pw-err' : 'fd-pw-help'">
+              @if (passwordError(); as e) { <small id="fd-pw-err" class="field-err">{{ e }}</small> }
+              @else { <small id="fd-pw-help" class="text-muted">Minimum 8 characters.</small> }
             </div>
           </div>
 
           <div class="form-actions">
-            <button type="submit" class="btn btn-primary" [disabled]="provisioningUser() || !newEmail || !newPassword">
-              {{ provisioningUser() ? 'Provisioning in DB…' : 'Create Mobile Account' }}
+            <button type="submit" class="btn btn-primary" [class.btn-spin]="provisioningUser()" [disabled]="provisioningUser()">
+              {{ provisioningUser() ? 'Provisioning…' : 'Create Mobile Account' }}
             </button>
           </div>
         </form>
-      </div>
+      </section>
 
       <!-- Active Mobile Accounts Table -->
-      <div class="accounts-table-card">
+      <section class="accounts-table-card" aria-labelledby="fd-accounts-title">
         <div class="table-card-header">
-          <h4>Active Mobile Accounts ({{ mobileUsers().length }})</h4>
-          <button class="btn btn-secondary btn-sm" [class.btn-spin]="mobileUsersLoading()" (click)="loadMobileUsers()" [disabled]="mobileUsersLoading()">
-            ⟳ Refresh
+          <h2 id="fd-accounts-title">Active Mobile Accounts ({{ mobileUsers().length }})</h2>
+          <button type="button" class="btn btn-secondary btn-sm" [class.btn-spin]="mobileUsersLoading()" (click)="loadMobileUsers()" [disabled]="mobileUsersLoading()">
+            Refresh
           </button>
         </div>
 
         @if (mobileUsersLoading()) {
           <app-loading-state mode="table" [count]="4" [compact]="true" title="Loading accounts from database…" />
+        } @else if (mobileUsersFailed()) {
+          <div class="empty-state" role="alert">
+            <p>Could not load mobile accounts.</p>
+            <button type="button" class="btn btn-sm btn-secondary" (click)="loadMobileUsers()">Try again</button>
+          </div>
         } @else if (mobileUsers().length === 0) {
           <div class="empty-state">
             <p>No dedicated mobile accounts currently provisioned.</p>
@@ -386,11 +429,11 @@
             <table class="logs-table">
               <thead>
                 <tr>
-                  <th>Display Name</th>
-                  <th>Email & Username</th>
-                  <th>Role & Access Level</th>
-                  <th>Created Date</th>
-                  <th style="text-align: right;">Action</th>
+                  <th scope="col">Display Name</th>
+                  <th scope="col">Email &amp; Username</th>
+                  <th scope="col">Role &amp; Access Level</th>
+                  <th scope="col">Created Date</th>
+                  <th scope="col" class="num">Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -406,11 +449,13 @@
                       }
                     </td>
                     <td>
-                      <span class="role-badge mobile-only">📱 MobileUser (Mobile Only)</span>
+                      <span class="role-badge mobile-only"><span aria-hidden="true">📱</span> MobileUser (Mobile Only)</span>
                     </td>
-                    <td>{{ u.createdAt | date:'mediumDate' }}</td>
-                    <td style="text-align: right;">
-                      <button class="btn btn-danger btn-sm" (click)="deleteUser(u)">
+                    <td class="nowrap">{{ u.createdAt | date:'mediumDate' }}</td>
+                    <td class="num">
+                      <button type="button" class="btn btn-danger btn-sm" [disabled]="deletingUserId() === u.id"
+                              [class.btn-spin]="deletingUserId() === u.id" (click)="deleteUser(u)"
+                              [attr.aria-label]="'Delete mobile account ' + u.email">
                         Delete
                       </button>
                     </td>
@@ -420,98 +465,121 @@
             </table>
           </div>
         }
-      </div>
+      </section>
     </div>
   }
 
-  <!-- Tab 5: Family Contacts -->
+  <!-- Tab 6: Family Contacts -->
   @if (activeTab() === 'contacts') {
     <div class="accounts-section">
-      <div class="accounts-table-card">
+      <section class="accounts-table-card" aria-labelledby="fd-contacts-title">
         <div class="table-card-header">
           <div>
-            <h4>Family Contacts Cloud Sync</h4>
+            <h2 id="fd-contacts-title">Family Contacts Cloud Sync</h2>
             <p class="subtitle">Contacts synced from connected family phones and reviewer devices.</p>
           </div>
-          <div style="display: flex; gap: 10px; align-items: center;">
+          <div class="toolbar">
+            <label for="fd-contacts-q" class="sr-only">Search contacts</label>
             <input
-              type="text"
+              id="fd-contacts-q"
+              type="search"
               class="search-input"
               placeholder="Search contacts..."
               [ngModel]="contactsSearch()"
               (ngModelChange)="contactsSearch.set($event)"
             />
-            <button class="btn btn-secondary btn-sm" [class.btn-spin]="contactsLoading()" (click)="loadContacts()" [disabled]="contactsLoading()">
-              ⟳ Refresh
+            <button type="button" class="btn btn-secondary btn-sm" [class.btn-spin]="contactsLoading()" (click)="loadContacts()" [disabled]="contactsLoading()">
+              Refresh
             </button>
           </div>
         </div>
+        @if (contacts().length && contactsSearch()) {
+          <p class="text-muted result-count" aria-live="polite">{{ filteredContacts().length }} of {{ contacts().length }} contacts</p>
+        }
 
         @if (contactsLoading()) {
           <app-loading-state mode="table" [count]="4" [compact]="true" title="Loading contacts from FamSphere database…" />
+        } @else if (contactsFailed()) {
+          <div class="empty-state" role="alert">
+            <p>Could not load contacts.</p>
+            <button type="button" class="btn btn-sm btn-secondary" (click)="loadContacts()">Try again</button>
+          </div>
         } @else if (filteredContacts().length === 0) {
           <div class="empty-state">
-            <p>No contacts found.</p>
-            <p class="empty-hint">Open FamSphere on mobile and tap "Sync Contacts" to push phone contacts to the family cloud.</p>
+            @if (contacts().length) {
+              <p>No contacts match “{{ contactsSearch() }}”.</p>
+              <button type="button" class="btn btn-sm btn-outline" (click)="contactsSearch.set('')">Clear search</button>
+            } @else {
+              <p>No contacts found.</p>
+              <p class="empty-hint">Open FamSphere on mobile and tap "Sync Contacts" to push phone contacts to the family cloud.</p>
+            }
           </div>
         } @else {
-          <div class="logs-container">
+          <div class="logs-container scroll-y">
             <table class="logs-table">
               <thead>
                 <tr>
-                  <th>Contact Name</th>
-                  <th>Phone Number</th>
-                  <th>Email</th>
-                  <th>Notes</th>
-                  <th>Favorite</th>
-                  <th>Synced Date</th>
+                  <th scope="col">Contact Name</th>
+                  <th scope="col">Phone Number</th>
+                  <th scope="col">Email</th>
+                  <th scope="col">Notes</th>
+                  <th scope="col">Favorite</th>
+                  <th scope="col">Synced Date</th>
                 </tr>
               </thead>
               <tbody>
                 @for (c of filteredContacts(); track c.id) {
                   <tr>
                     <td><strong>{{ c.name }}</strong></td>
-                    <td><code>{{ c.phoneNumber }}</code></td>
+                    <td class="nowrap"><code>{{ c.phoneNumber }}</code></td>
                     <td>{{ c.email || '—' }}</td>
                     <td>{{ c.notes || '—' }}</td>
-                    <td>{{ c.isFavorite ? '⭐' : '—' }}</td>
-                    <td>{{ c.syncedAt | date:'medium' }}</td>
+                    <td>
+                      @if (c.isFavorite) { <span aria-hidden="true">⭐</span><span class="sr-only">Yes</span> }
+                      @else { <span aria-hidden="true">—</span><span class="sr-only">No</span> }
+                    </td>
+                    <td class="nowrap">{{ c.syncedAt | date:'medium' }}</td>
                   </tr>
                 }
               </tbody>
             </table>
           </div>
         }
-      </div>
+      </section>
     </div>
   }
 
-  <!-- Tab 6: Calls & Chat Logs -->
+  <!-- Tab 7: Calls & Chat Logs -->
   @if (activeTab() === 'comms') {
     <div class="comms-split">
       <!-- Left: Call History -->
-      <div class="comms-column">
+      <section class="comms-column" aria-labelledby="fd-calls-title">
         <div class="table-card-header">
-          <h4>📞 Voice & Video Calls</h4>
-          <button class="btn btn-secondary btn-sm" (click)="loadComms()">⟳ Refresh</button>
+          <h2 id="fd-calls-title"><span aria-hidden="true">📞</span> Voice &amp; Video Calls</h2>
+          <button type="button" class="btn btn-secondary btn-sm" [class.btn-spin]="commsLoading()" [disabled]="commsLoading()" (click)="loadComms()">Refresh</button>
         </div>
         @if (commsLoading()) {
           <app-loading-state mode="table" [count]="4" [compact]="true" title="Loading calls…" />
+        } @else if (callsFailed()) {
+          <div class="empty-state" role="alert">
+            <p>Could not load call history.</p>
+            <button type="button" class="btn btn-sm btn-secondary" (click)="loadComms()">Try again</button>
+          </div>
         } @else if (calls().length === 0) {
           <div class="empty-state">
             <p>No call history recorded yet.</p>
             <p class="empty-hint">In-app audio and video calls initiated on mobile will be logged here.</p>
           </div>
         } @else {
-          <div class="logs-container">
+          <div class="logs-container scroll-y">
             <table class="logs-table">
               <thead>
                 <tr>
-                  <th>Participant</th>
-                  <th>Type</th>
-                  <th>Direction</th>
-                  <th>Duration</th>
-                  <th>Time</th>
+                  <th scope="col">Participant</th>
+                  <th scope="col">Type</th>
+                  <th scope="col">Direction</th>
+                  <th scope="col" class="num">Duration</th>
+                  <th scope="col">Time</th>
                 </tr>
               </thead>
               <tbody>
@@ -521,80 +589,106 @@
                       <strong>{{ call.participantName }}</strong>
                       <div><small class="text-muted">{{ call.participantNumber }}</small></div>
                     </td>
-                    <td>{{ call.callType === 'Video' ? '📹 Video' : '🎙️ Audio' }}</td>
+                    <td class="nowrap"><span aria-hidden="true">{{ call.callType === 'Video' ? '📹' : '🎙️' }}</span> {{ call.callType === 'Video' ? 'Video' : 'Audio' }}</td>
                     <td>
                       <span class="call-badge" [class.incoming]="call.direction === 'Incoming'" [class.outgoing]="call.direction === 'Outgoing'" [class.missed]="call.direction === 'Missed'">
                         {{ call.direction }}
                       </span>
                     </td>
-                    <td>{{ call.durationSeconds }}s</td>
-                    <td>{{ call.startedAt | date:'short' }}</td>
+                    <td class="num">{{ formatDuration(call.durationSeconds) }}</td>
+                    <td class="nowrap">{{ call.startedAt | date:'short' }}</td>
                   </tr>
                 }
               </tbody>
             </table>
           </div>
         }
-      </div>
+      </section>
 
       <!-- Right: Family Chat Messages -->
-      <div class="comms-column">
+      <section class="comms-column" aria-labelledby="fd-chat-title">
         <div class="table-card-header">
-          <h4>💬 Family Chat Messages</h4>
+          <h2 id="fd-chat-title"><span aria-hidden="true">💬</span> Family Chat Messages</h2>
         </div>
         @if (commsLoading()) {
           <app-loading-state mode="list" [count]="4" [compact]="true" title="Loading chat messages…" />
+        } @else if (messagesFailed()) {
+          <div class="empty-state" role="alert">
+            <p>Could not load chat messages.</p>
+            <button type="button" class="btn btn-sm btn-secondary" (click)="loadComms()">Try again</button>
+          </div>
         } @else if (messages().length === 0) {
           <div class="empty-state">
             <p>No chat messages yet.</p>
             <p class="empty-hint">Messages exchanged inside the mobile app will be displayed here in real time.</p>
           </div>
         } @else {
-          <div class="chat-stream">
+          <ol class="chat-stream">
             @for (msg of messages(); track msg.id) {
-              <div class="chat-bubble">
+              <li class="chat-bubble">
                 <div class="chat-meta">
                   <span class="chat-sender">{{ msg.senderName }}</span>
-                  <span>{{ msg.sentAt | date:'shortTime' }}</span>
+                  <time [attr.datetime]="msg.sentAt">{{ msg.sentAt | date:'shortTime' }}</time>
                 </div>
                 <p class="chat-text">{{ msg.content }}</p>
-              </div>
+              </li>
             }
-          </div>
+          </ol>
         }
-      </div>
+      </section>
     </div>
   }
 
-  <!-- Tab 7: App Updates & Release -->
+  <!-- Tab 8: App Updates & Release -->
   @if (activeTab() === 'version') {
-    <div class="version-card">
+    <section class="version-card" aria-labelledby="fd-version-title">
       <div class="version-header">
-        <h3>🚀 FamSphere Mobile Version & Google Play Updates</h3>
+        <h2 id="fd-version-title"><span aria-hidden="true">🚀</span> FamSphere Mobile Version &amp; Google Play Updates</h2>
         <p class="subtitle">Control in-app update prompts for Android devices. When an update is published here, the mobile app automatically notifies users with a 1-tap install link to the Google Play Store.</p>
       </div>
 
-      <form class="version-form" (ngSubmit)="saveAppVersionConfig()">
+      @if (appVersionLoading()) {
+        <app-loading-state mode="inline" title="Loading current version policy…" />
+      } @else if (appVersionFailed()) {
+        <div class="alert alert-danger" role="alert">
+          <span class="grow">Could not load the current version policy; the form shows defaults.</span>
+          <button type="button" class="btn btn-sm btn-secondary" (click)="loadAppVersionConfig()">Try again</button>
+        </div>
+      }
+
+      <form class="version-form" (ngSubmit)="saveAppVersionConfig()" novalidate [attr.aria-busy]="savingVersion()">
         <div class="form-row">
           <div class="form-group flex-1">
-            <label>Latest App Version Name <span class="required">*</span></label>
-            <input type="text" [(ngModel)]="versionLatest" name="versionLatest" class="form-control" placeholder="1.0.0" required />
+            <label for="fd-v-latest">Latest App Version Name <span class="required" aria-hidden="true">*</span></label>
+            <input id="fd-v-latest" type="text" [(ngModel)]="versionLatest" name="versionLatest" class="form-control mono" placeholder="1.0.0"
+                   required aria-required="true" [attr.aria-invalid]="versionErrors().latest ? true : null"
+                   [attr.aria-describedby]="versionErrors().latest ? 'fd-v-latest-err' : null" />
+            @if (versionErrors().latest; as e) { <small id="fd-v-latest-err" class="field-err">{{ e }}</small> }
           </div>
           <div class="form-group flex-1">
-            <label>Latest Version Code (Android) <span class="required">*</span></label>
-            <input type="number" [(ngModel)]="versionCode" name="versionCode" class="form-control" placeholder="1" required />
+            <label for="fd-v-code">Latest Version Code (Android) <span class="required" aria-hidden="true">*</span></label>
+            <input id="fd-v-code" type="number" min="1" step="1" [(ngModel)]="versionCode" name="versionCode" class="form-control" placeholder="1"
+                   required aria-required="true" [attr.aria-invalid]="versionErrors().code ? true : null"
+                   [attr.aria-describedby]="versionErrors().code ? 'fd-v-code-err' : null" />
+            @if (versionErrors().code; as e) { <small id="fd-v-code-err" class="field-err">{{ e }}</small> }
           </div>
         </div>
 
         <div class="form-row">
           <div class="form-group flex-1">
-            <label>Minimum Supported Version Code <span class="required">*</span></label>
-            <input type="number" [(ngModel)]="minSupportedVersionCode" name="minSupportedVersionCode" class="form-control" placeholder="1" required />
-            <small class="text-muted">Devices running older versions than this will be blocked until updated.</small>
+            <label for="fd-v-min">Minimum Supported Version Code <span class="required" aria-hidden="true">*</span></label>
+            <input id="fd-v-min" type="number" min="1" step="1" [(ngModel)]="minSupportedVersionCode" name="minSupportedVersionCode" class="form-control" placeholder="1"
+                   required aria-required="true" [attr.aria-invalid]="versionErrors().min ? true : null"
+                   [attr.aria-describedby]="versionErrors().min ? 'fd-v-min-err fd-v-min-help' : 'fd-v-min-help'" />
+            @if (versionErrors().min; as e) { <small id="fd-v-min-err" class="field-err">{{ e }}</small> }
+            <small id="fd-v-min-help" class="text-muted">Devices running older versions than this will be blocked until updated.</small>
           </div>
           <div class="form-group flex-1">
-            <label>Google Play Store / Market URI <span class="required">*</span></label>
-            <input type="text" [(ngModel)]="playStoreUrl" name="playStoreUrl" class="form-control" placeholder="market://details?id=in.keshavsingh.famsphere" required />
+            <label for="fd-v-url">Google Play Store / Market URI <span class="required" aria-hidden="true">*</span></label>
+            <input id="fd-v-url" type="text" [(ngModel)]="playStoreUrl" name="playStoreUrl" class="form-control mono" placeholder="market://details?id=in.keshavsingh.famsphere"
+                   required aria-required="true" [attr.aria-invalid]="versionErrors().url ? true : null"
+                   [attr.aria-describedby]="versionErrors().url ? 'fd-v-url-err' : null" />
+            @if (versionErrors().url; as e) { <small id="fd-v-url-err" class="field-err">{{ e }}</small> }
           </div>
         </div>
 
@@ -606,85 +700,79 @@
         </div>
 
         <div class="form-group">
-          <label>Release Notes / What's New</label>
-          <textarea [(ngModel)]="releaseNotes" name="releaseNotes" class="form-control" rows="4" placeholder="Highlight key features and bug fixes..."></textarea>
+          <label for="fd-v-notes">Release Notes / What's New</label>
+          <textarea id="fd-v-notes" [(ngModel)]="releaseNotes" name="releaseNotes" class="form-control" rows="4" placeholder="Highlight key features and bug fixes..."></textarea>
         </div>
 
         <div class="form-actions">
-          <button type="submit" class="btn btn-primary" [disabled]="savingVersion()">
-            {{ savingVersion() ? 'Publishing Updates…' : '🚀 Publish Version Config' }}
+          <button type="submit" class="btn btn-primary" [class.btn-spin]="savingVersion()" [disabled]="savingVersion() || appVersionLoading()">
+            {{ savingVersion() ? 'Publishing…' : 'Publish Version Config' }}
           </button>
         </div>
       </form>
-    </div>
+    </section>
   }
+  </div>
 
   <!-- Lost Mode Modal -->
   @if (lostModalOpen() && targetDeviceForLost(); as dev) {
     <div class="modal-backdrop" (click)="closeLostModal()">
-      <div class="modal-card" (click)="$event.stopPropagation()">
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="fd-lost-title"
+           (click)="$event.stopPropagation()" (keydown)="trapFocus($event)">
         <div class="modal-header">
-          <h3>{{ dev.isLost ? 'Deactivate Lost Mode' : 'Activate Lost Mode' }}</h3>
-          <button class="close-btn" (click)="closeLostModal()">✕</button>
+          <h2 id="fd-lost-title">{{ dev.isLost ? 'Deactivate Lost Mode' : 'Activate Lost Mode' }}</h2>
+          <button type="button" class="close-btn" aria-label="Close" (click)="closeLostModal()">✕</button>
         </div>
         <div class="modal-body">
           @if (!dev.isLost) {
             <p class="modal-warning">
-              ⚠️ Marking <strong>{{ dev.deviceName }}</strong> as lost will alert all family members, display emergency recovery details on the phone's lock screen, and elevate GPS reporting frequency.
+              <span aria-hidden="true">⚠️</span> Marking <strong>{{ dev.deviceName }}</strong> as lost will alert all family members, display emergency recovery details on the phone's lock screen, and elevate GPS reporting frequency.
             </p>
             <div class="form-group">
-              <label>Emergency Message shown on Phone:</label>
-              <textarea [(ngModel)]="lostMessageInput" rows="3" class="form-control"></textarea>
+              <label for="fd-lost-msg">Emergency message shown on phone</label>
+              <textarea id="fd-lost-msg" [(ngModel)]="lostMessageInput" rows="3" class="form-control" data-autofocus></textarea>
             </div>
           } @else {
             <p>Are you sure you want to mark <strong>{{ dev.deviceName }}</strong> as recovered? This will restore standard background polling.</p>
           }
         </div>
         <div class="modal-footer">
-          <button class="btn btn-secondary" (click)="closeLostModal()">Cancel</button>
-          <button class="btn" [class.btn-danger]="!dev.isLost" [class.btn-success]="dev.isLost" (click)="confirmLostMode(!dev.isLost)">
+          <button type="button" class="btn btn-secondary" (click)="closeLostModal()" [attr.data-autofocus]="dev.isLost ? '' : null">Cancel</button>
+          <button type="button" class="btn" [class.btn-danger]="!dev.isLost" [class.btn-success]="dev.isLost"
+                  [class.btn-spin]="lostBusy()" [disabled]="lostBusy()" (click)="confirmLostMode(!dev.isLost)">
             {{ dev.isLost ? 'Confirm Found' : 'Confirm Lost Mode' }}
           </button>
         </div>
       </div>
     </div>
   }
+
+  <!-- Settings / Capabilities Modal -->
+  @if (showSettingsModal() && settingsDevice(); as sdev) {
+    <div class="modal-backdrop" (click)="closeSettingsModal()">
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="fd-settings-title"
+           (click)="$event.stopPropagation()" (keydown)="trapFocus($event)">
+        <div class="modal-header">
+          <h2 id="fd-settings-title"><span aria-hidden="true">⚙️</span> Device Settings &amp; Capabilities</h2>
+          <button type="button" class="close-btn" aria-label="Close" (click)="closeSettingsModal()">✕</button>
+        </div>
+        <div class="modal-body">
+          <p>Configure remote capabilities for <strong>{{ sdev.deviceName || sdev.model }}</strong>.</p>
+          <fieldset class="cap-list">
+            <legend class="sr-only">Capabilities</legend>
+            <label class="checkbox-row"><input type="checkbox" data-autofocus [checked]="capabilitiesForm().locationTrackingEnabled" (change)="toggleCapability('locationTrackingEnabled', $event)"> Location Tracking</label>
+            <label class="checkbox-row"><input type="checkbox" [checked]="capabilitiesForm().callShieldEnabled" (change)="toggleCapability('callShieldEnabled', $event)"> Truecaller-style Call Shield</label>
+            <label class="checkbox-row"><input type="checkbox" [checked]="capabilitiesForm().smsSyncEnabled" (change)="toggleCapability('smsSyncEnabled', $event)"> SMS History Sync</label>
+            <label class="checkbox-row"><input type="checkbox" [checked]="capabilitiesForm().contactsSyncEnabled" (change)="toggleCapability('contactsSyncEnabled', $event)"> Contacts Upload Sync</label>
+          </fieldset>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" (click)="closeSettingsModal()">Cancel</button>
+          <button type="button" class="btn btn-primary" [class.btn-spin]="savingCapabilities()" (click)="saveCapabilities()" [disabled]="savingCapabilities()">
+            {{ savingCapabilities() ? 'Saving…' : 'Save Settings' }}
+          </button>
+        </div>
+      </div>
+    </div>
+  }
 </div>
-
-
-
-
-<!-- Settings / Capabilities Modal -->
-@if (showSettingsModal()) {
-<div class="modal-backdrop">
-  <div class="modal-content" style="max-width: 500px;">
-    <div class="modal-header">
-      <h3>?? Device Settings & Capabilities</h3>
-      <button class="close-btn" (click)="closeSettingsModal()">&times;</button>
-    </div>
-    <div class="modal-body">
-      <p>Configure remote capabilities for <strong>{{ selectedDevice()?.deviceName }}</strong>.</p>
-      <div class="form-group">
-        <label><input type="checkbox" [checked]="capabilitiesForm().locationTrackingEnabled" (change)="toggleCapability('locationTrackingEnabled', $event)"> Location Tracking</label>
-      </div>
-      <div class="form-group">
-        <label><input type="checkbox" [checked]="capabilitiesForm().callShieldEnabled" (change)="toggleCapability('callShieldEnabled', $event)"> Truecaller-style Call Shield</label>
-      </div>
-      <div class="form-group">
-        <label><input type="checkbox" [checked]="capabilitiesForm().smsSyncEnabled" (change)="toggleCapability('smsSyncEnabled', $event)"> SMS History Sync</label>
-      </div>
-      <div class="form-group">
-        <label><input type="checkbox" [checked]="capabilitiesForm().contactsSyncEnabled" (change)="toggleCapability('contactsSyncEnabled', $event)"> Contacts Upload Sync</label>
-      </div>
-    </div>
-    <div class="modal-footer">
-      <button class="btn btn-outline" (click)="closeSettingsModal()">Cancel</button>
-      <button class="btn btn-primary" (click)="saveCapabilities()" [disabled]="savingCapabilities()">
-        {{ savingCapabilities() ? 'Saving...' : 'Save Settings' }}
-      </button>
-    </div>
-  </div>
-</div>
-
-
-}

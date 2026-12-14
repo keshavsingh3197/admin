@@ -17,31 +17,44 @@ import { AvatarComponent } from '../../shared/avatar.component';
     <div class="profile">
       <header class="head">
         @if (auth.user(); as user) {
-          <app-avatar [userId]="user.id" [displayName]="user.displayName" [hasAvatar]="!!user.hasAvatar" [size]="52" />
-          <div><h1>{{ user.displayName }}</h1><p class="muted">{{ user.email }}</p></div>
+          <app-avatar [userId]="user.id" [displayName]="user.displayName" [hasAvatar]="!!user.hasAvatar" [size]="56" />
+          <div class="who">
+            <h1>{{ user.displayName }}</h1>
+            <p class="muted truncate">{{ user.email }}</p>
+          </div>
+        } @else {
+          <span class="skeleton avatar-ph" aria-hidden="true"></span>
+          <div class="who">
+            <h1>Profile</h1>
+          </div>
         }
       </header>
 
+      <!-- Route-backed tabs: real links (so each section has a URL and survives reload), marked with
+           aria-current rather than a tablist, because activating one navigates. -->
       <nav class="tabs" aria-label="Profile sections">
-        <a routerLink="info" routerLinkActive="on"><span aria-hidden="true">🙂</span> Profile info</a>
-        <a routerLink="security" routerLinkActive="on"><span aria-hidden="true">🔐</span> Security &amp; 2FA</a>
-        <a routerLink="sessions" routerLinkActive="on"><span aria-hidden="true">▣</span> Active sessions</a>
+        <div class="segmented">
+          <a routerLink="info" routerLinkActive="on" ariaCurrentWhenActive="page"><span aria-hidden="true">🙂</span> Profile info</a>
+          <a routerLink="security" routerLinkActive="on" ariaCurrentWhenActive="page"><span aria-hidden="true">🔐</span> Security &amp; 2FA</a>
+          <a routerLink="sessions" routerLinkActive="on" ariaCurrentWhenActive="page"><span aria-hidden="true">▣</span> Active sessions</a>
+        </div>
       </nav>
 
       <div class="body"><router-outlet /></div>
     </div>
   `,
   styles: [`
-    .profile { padding: 1.25rem 1.5rem; max-width: 900px; margin: 0 auto; }
-    .head { display: flex; align-items: center; gap: .9rem; margin-bottom: 1rem; }
-    .head h1 { margin: 0; font-size: 1.4rem; }
-    .muted { color: var(--muted); margin: .15rem 0 0; font-size: .88rem; }
-    .tabs { display: flex; gap: .3rem; flex-wrap: wrap; border-bottom: 1px solid var(--border); padding-bottom: .75rem; margin-bottom: 1.25rem; }
-    .tabs a { display: inline-flex; align-items: center; gap: .4rem; text-decoration: none; border: 1px solid var(--border);
-      border-radius: 99px; padding: .35rem .85rem; color: var(--muted); background: var(--bg); font-size: .86rem; }
-    .tabs a:hover { color: var(--text); }
-    .tabs a.on { background: var(--brand); color: var(--brand-text); border-color: transparent; font-weight: 600; }
-    @media (max-width: 560px) { .profile { padding: 1rem; } }
+    .profile { max-width: 900px; margin: 0 auto; }
+    .head { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-4); min-width: 0; }
+    .who { min-width: 0; }
+    .head h1 { margin: 0; font-size: var(--text-xl); }
+    .muted { color: var(--muted); margin: var(--space-1) 0 0; font-size: var(--text-base); }
+    .avatar-ph { width: 56px; height: 56px; border-radius: 50%; flex: none; }
+    .tabs { padding-bottom: var(--space-4); margin-bottom: var(--space-5); border-bottom: 1px solid var(--border); }
+    @media (max-width: 560px) {
+      .tabs .segmented { display: flex; width: 100%; }
+      .tabs .segmented > a { flex: 1 1 auto; justify-content: center; }
+    }
   `],
 })
 export class ProfileComponent {

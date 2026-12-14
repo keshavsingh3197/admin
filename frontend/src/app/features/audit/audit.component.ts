@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { AuditService } from '../../core/services/audit.service';
@@ -59,98 +59,118 @@ const PAGE_SIZE = 50;
   selector: 'app-audit',
   imports: [FormsModule, DatePipe],
   template: `
-    <div class="stack">
-      <header class="spread">
+    <div class="stack page">
+      <header class="page-head">
         <div>
           <h1 class="page-title">Audit log</h1>
-          <p class="subtitle">Who did what, and when. Read-only.</p>
+          <p class="subtitle">Sign-ins, second factors, token reuse and administrative actions — newest first. Read-only.</p>
         </div>
         <button class="btn-secondary" [class.btn-spin]="loading()" type="button" (click)="reload()" [disabled]="loading()">
           {{ loading() ? 'Loading…' : 'Refresh' }}
         </button>
       </header>
 
-      <div class="card filters">
-        <label class="field grow">
-          <span>Search</span>
-          <input class="input" type="search" placeholder="Email, target, or IP address"
+      <form class="card filters" role="search" aria-label="Filter the audit log" (submit)="$event.preventDefault()">
+        <div class="field grow">
+          <label class="field-label" for="audit-q">Search</label>
+          <input id="audit-q" class="input" type="search" placeholder="Email, target, or IP address" name="q"
                  [ngModel]="search()" (ngModelChange)="onSearch($event)" />
-        </label>
+        </div>
 
-        <label class="field">
-          <span>Event</span>
-          <select class="input" [ngModel]="eventFilter()" (ngModelChange)="setEvent($event)">
+        <div class="field">
+          <label class="field-label" for="audit-event">Event</label>
+          <select id="audit-event" class="input" name="event" [ngModel]="eventFilter()" (ngModelChange)="setEvent($event)">
             <option value="">All events</option>
             <option value="admin.">— Administrative actions only —</option>
             @for (name of knownEvents(); track name) {
               <option [value]="name">{{ styleFor(name).label }}</option>
             }
           </select>
-        </label>
+        </div>
 
-        <label class="field">
-          <span>Outcome</span>
-          <select class="input" [ngModel]="outcome()" (ngModelChange)="setOutcome($event)">
+        <div class="field">
+          <label class="field-label" for="audit-outcome">Outcome</label>
+          <select id="audit-outcome" class="input" name="outcome" [ngModel]="outcome()" (ngModelChange)="setOutcome($event)">
             <option value="">Any</option>
             <option value="true">Succeeded</option>
             <option value="false">Failed</option>
           </select>
-        </label>
+        </div>
 
-        <label class="field">
-          <span>From</span>
-          <input class="input" type="date" [ngModel]="from()" (ngModelChange)="setFrom($event)" />
-        </label>
+        <div class="field">
+          <label class="field-label" for="audit-from">From</label>
+          <input id="audit-from" class="input" type="date" name="from" [max]="to() || null" [ngModel]="from()" (ngModelChange)="setFrom($event)" />
+        </div>
 
-        <label class="field">
-          <span>To</span>
-          <input class="input" type="date" [ngModel]="to()" (ngModelChange)="setTo($event)" />
-        </label>
+        <div class="field">
+          <label class="field-label" for="audit-to">To</label>
+          <input id="audit-to" class="input" type="date" name="to" [min]="from() || null" [ngModel]="to()" (ngModelChange)="setTo($event)" />
+        </div>
 
         @if (hasFilters()) {
-          <button class="btn-link" type="button" (click)="clearFilters()">Clear</button>
+          <button class="btn-ghost clear" type="button" (click)="clearFilters()">Clear filters</button>
         }
-      </div>
+      </form>
 
       @if (error(); as message) {
-        <div class="banner" role="alert">{{ message }}</div>
+        <div class="banner" role="alert">
+          <span class="grow">{{ message }}</span>
+          <button class="btn-secondary btn-sm" type="button" (click)="reload()" [disabled]="loading()">Try again</button>
+        </div>
       }
 
+      <p class="sr-only" aria-live="polite">{{ loading() ? 'Loading audit entries…' : (total() ? 'Showing ' + rangeLabel() + ' entries.' : '') }}</p>
+
       <div class="card card-flush">
-        <div class="table-scroll">
-          <table class="tbl">
+        <div class="table-scroll" tabindex="0" aria-label="Audit entries">
+          <table class="tbl" [attr.aria-busy]="loading()" [class.refreshing]="loading() && entries().length">
             <thead>
               <tr>
-                <th>When</th>
-                <th>Event</th>
-                <th>Actor</th>
-                <th>Target</th>
-                <th>Details</th>
-                <th>IP</th>
+                <th scope="col">When</th>
+                <th scope="col">Event</th>
+                <th scope="col">Actor</th>
+                <th scope="col">Target</th>
+                <th scope="col">Details</th>
+                <th scope="col">IP</th>
               </tr>
             </thead>
             <tbody>
               @for (row of entries(); track row.id) {
-                <tr>
+                <tr [class.failed]="!row.success">
                   <td class="when" [title]="row.timestamp">{{ row.timestamp | date: 'medium' }}</td>
                   <td>
-                    <span class="status" [class]="toneClass(row)">
+                    <span class="status" [class]="toneClass(row)" [title]="row.event">
                       {{ styleFor(row.event).label }}
                     </span>
+                    @if (!row.success) { <span class="sr-only"> (failed)</span> }
                   </td>
-                  <td class="truncate">{{ row.actor }}</td>
-                  <td class="truncate faint">{{ row.target || '—' }}</td>
+                  <td class="truncate actor" [title]="row.actor">{{ row.actor }}</td>
+                  <td class="truncate faint target" [title]="row.target || ''">{{ row.target || '—' }}</td>
                   <td class="details">{{ row.details || '—' }}</td>
                   <td class="faint mono">{{ row.ipAddress || '—' }}</td>
                 </tr>
               } @empty {
-                <tr>
-                  <td colspan="6">
-                    <p class="empty">
-                      {{ loading() ? 'Loading…' : (hasFilters() ? 'Nothing matches these filters.' : 'Nothing recorded yet.') }}
-                    </p>
-                  </td>
-                </tr>
+                @if (loading()) {
+                  @for (i of skeletonRows; track i) {
+                    <tr aria-hidden="true">
+                      <td><span class="skeleton bar w70"></span></td>
+                      <td><span class="skeleton bar w60"></span></td>
+                      <td><span class="skeleton bar w80"></span></td>
+                      <td><span class="skeleton bar w50"></span></td>
+                      <td><span class="skeleton bar w90"></span></td>
+                      <td><span class="skeleton bar w60"></span></td>
+                    </tr>
+                  }
+                } @else {
+                  <tr>
+                    <td colspan="6">
+                      <div class="empty">
+                        <strong>{{ error() ? 'No entries to show.' : (hasFilters() ? 'Nothing matches these filters.' : 'Nothing recorded yet.') }}</strong>
+                        @if (hasFilters()) { <button class="btn-secondary btn-sm" type="button" (click)="clearFilters()">Clear filters</button> }
+                      </div>
+                    </td>
+                  </tr>
+                }
               }
             </tbody>
           </table>
@@ -158,8 +178,8 @@ const PAGE_SIZE = 50;
       </div>
 
       @if (total() > 0) {
-        <div class="spread pager">
-          <span class="hint">{{ rangeLabel() }}</span>
+        <nav class="pager" aria-label="Audit log pages">
+          <span class="hint">{{ rangeLabel() }} · Page {{ pageNumber() }} of {{ pageCount() }}</span>
           <span class="row">
             <button class="btn-secondary btn-sm" type="button" (click)="page(-1)" [disabled]="skip() === 0 || loading()">
               ← Newer
@@ -168,20 +188,33 @@ const PAGE_SIZE = 50;
               Older →
             </button>
           </span>
-        </div>
+        </nav>
       }
     </div>
   `,
   styles: [`
     :host { display: block; }
+    .page { gap: var(--space-4); }
+    .page-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
+    .subtitle { margin: var(--space-1) 0 0; max-width: 70ch; }
     .filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); }
-    .filters .field { min-width: 9rem; }
-    .filters .field.grow { flex: 1; min-width: 14rem; }
+    .filters .field { min-width: 9rem; flex: 1 1 9rem; }
+    .filters .field.grow { flex: 2 1 14rem; min-width: 14rem; }
+    .filters .clear { flex: none; }
+    .table-scroll { max-height: min(70vh, 48rem); overflow: auto; }
+    .table-scroll:focus-visible { outline-offset: -2px; }
+    .tbl th { position: sticky; top: 0; z-index: 1; }
+    .tbl.refreshing tbody { opacity: 0.55; transition: opacity var(--transition); }
     .when { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
-    .details { max-width: 26rem; }
-    .mono { font-family: var(--font-mono); font-size: var(--text-xs); }
-    .pager { padding: 0 var(--space-1); }
-    td .status { font-weight: 600; }
+    .actor, .target { max-width: 14rem; }
+    .details { max-width: 26rem; min-width: 12rem; }
+    .mono { font-family: var(--font-mono); font-size: var(--text-xs); white-space: nowrap; }
+    tr.failed td:first-child { box-shadow: inset 3px 0 0 var(--danger); }
+    td .status { font-weight: 600; white-space: nowrap; }
+    .skeleton.bar { display: block; height: 0.8rem; }
+    .w50 { width: 50%; } .w60 { width: 60%; } .w70 { width: 70%; } .w80 { width: 80%; } .w90 { width: 90%; }
+    .pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: 0 var(--space-1); }
+    @media (max-width: 560px) { .filters .field, .filters .field.grow { flex: 1 1 100%; min-width: 0; } }
   `],
 })
 export class AuditComponent {
@@ -204,6 +237,10 @@ export class AuditComponent {
     !!(this.search() || this.eventFilter() || this.outcome() || this.from() || this.to()));
 
   readonly hasMore = computed(() => this.skip() + PAGE_SIZE < this.total());
+  readonly pageNumber = computed(() => Math.floor(this.skip() / PAGE_SIZE) + 1);
+  readonly pageCount = computed(() => Math.max(1, Math.ceil(this.total() / PAGE_SIZE)));
+  /** Placeholder rows shown in the table body during the first load, so the layout doesn't jump. */
+  readonly skeletonRows = [1, 2, 3, 4, 5, 6];
 
   readonly rangeLabel = computed(() => {
     const first = this.total() === 0 ? 0 : this.skip() + 1;
@@ -214,6 +251,7 @@ export class AuditComponent {
   private searchTimer?: ReturnType<typeof setTimeout>;
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.searchTimer));
     this.reload();
     this.api.events().subscribe({
       next: names => this.knownEvents.set(names),
