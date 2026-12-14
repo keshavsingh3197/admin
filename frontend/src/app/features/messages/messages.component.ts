@@ -43,7 +43,7 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
           <div class="reqs">
             <div class="reqs-title">Chat requests</div>
             @for (c of requests(); track c.id) {
-              <div class="req">
+              <div class="chat-req">
                 <span class="who"><span class="dot" [class]="presenceOf(c)" aria-hidden="true"></span>{{ c.partnerName }}</span>
                 <div class="req-actions">
                   <button type="button" class="btn primary xs" (click)="accept(c)" [attr.aria-label]="'Accept chat from ' + c.partnerName">Accept</button>
@@ -326,7 +326,7 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
     .vis-btn.active { background: var(--brand); color: var(--brand-text); }
     .reqs { padding: .5rem; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--brand) 6%, var(--surface)); }
     .reqs-title { font-size: .75rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: .1rem .25rem .4rem; }
-    .req { display: flex; flex-direction: column; gap: .35rem; padding: .4rem; }
+    .chat-req { display: flex; flex-direction: column; gap: .35rem; padding: .4rem; }
     .req-actions { display: flex; gap: .3rem; }
     .list { flex: 1; overflow: auto; }
     .conv { display: flex; align-items: center; gap: .6rem; width: 100%; text-align: left; background: none; border: none; border-bottom: 1px solid var(--border); padding: .65rem .8rem; cursor: pointer; color: var(--text); }

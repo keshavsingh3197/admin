@@ -41,7 +41,7 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
             <button type="button" [attr.aria-pressed]="filter() === tab.value" (click)="setFilter(tab.value)">
               {{ tab.label }}
               @if (tab.value === 'Pending' && pendingCount() > 0) {
-                <span class="count" [attr.aria-label]="pendingCount() + ' pending'">{{ pendingCount() }}</span>
+                <span class="count-pill" [attr.aria-label]="pendingCount() + ' pending'">{{ pendingCount() }}</span>
               }
             </button>
           }

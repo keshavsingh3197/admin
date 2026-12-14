@@ -1,5 +1,5 @@
 /**
- * Keyboard focus bookkeeping for the people/admin pages' dialogs.
+ * Keyboard focus bookkeeping for dialogs.
  *
  * `brand-modal` closes on Esc and backdrop click but does not move focus in or hand it back, so a
  * keyboard user who opened "Edit" lands at the top of the document when the dialog closes. Each

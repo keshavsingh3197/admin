@@ -622,7 +622,7 @@ kbd {
 @media (pointer: coarse) { .segmented > :is(button, a) { min-height: 2.25rem; } }
 
 /* Small count bubble inside a button or tab. */
-.count {
+.count-pill {
   display: inline-grid;
   place-items: center;
   min-width: 1.25rem;

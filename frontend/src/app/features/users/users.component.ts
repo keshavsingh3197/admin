@@ -12,7 +12,7 @@ import { Role } from '../../core/models/auth.models';
 import { CustomRoleView, GroupView } from '../../core/models/rbac.models';
 import { CreateUserRequest, UpdateUserRequest, UserListItem } from '../../core/models/user.models';
 import { LoadingStateComponent } from '../../shared/loading-state.component';
-import { FocusReturn, focusById } from './focus-return';
+import { FocusReturn, focusById } from '../../shared/focus-return';
 
 const MIN_PASSWORD = 12;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

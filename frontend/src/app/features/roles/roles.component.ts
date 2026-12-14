@@ -14,7 +14,7 @@ import {
   WebsiteGrant,
 } from '../../core/models/rbac.models';
 import { LoadingStateComponent } from '../../shared/loading-state.component';
-import { FocusReturn, focusById } from '../users/focus-return';
+import { FocusReturn, focusById } from '../../shared/focus-return';
 
 const ALL_WEBSITES_KEY = '*';
 const ADMIN_WEBSITE_KEY = 'admin';

@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } 
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
-import { FocusReturn, focusById } from '../users/focus-return';
+import { FocusReturn, focusById } from '../../shared/focus-return';
 import { DbConsoleService } from '../../core/services/db-console.service';
 import {
   DbConsoleCapabilities, MongoCollectionSummary, MongoConsolePage,

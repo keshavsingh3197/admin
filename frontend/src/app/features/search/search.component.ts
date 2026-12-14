@@ -85,7 +85,7 @@ type SearchOutcome = { query: string; results: SearchResult[]; error: string | n
         @for (group of grouped(); track group.type; let g = $index) {
           <section class="group" [attr.aria-labelledby]="'search-grp-' + g">
             <h2 class="group-title" [id]="'search-grp-' + g">
-              {{ group.type }} <span class="count">{{ group.items.length }}</span>
+              {{ group.type }} <span class="count-pill">{{ group.items.length }}</span>
             </h2>
             <ul class="results">
               @for (r of group.items; track r.type + r.id) {

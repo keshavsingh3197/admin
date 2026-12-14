@@ -16,7 +16,7 @@ import {
 } from '../../core/models/rbac.models';
 import { UserListItem } from '../../core/models/user.models';
 import { LoadingStateComponent } from '../../shared/loading-state.component';
-import { FocusReturn, focusById } from '../users/focus-return';
+import { FocusReturn, focusById } from '../../shared/focus-return';
 
 /**
  * User group management (Admin only). A group grants its members every permission and website
