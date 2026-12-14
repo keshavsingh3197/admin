@@ -22,96 +22,122 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
   imports: [CommonModule, FormsModule, LoadingStateComponent],
   template: `
     <div class="cm-shell">
-      <div class="cm-sidebar">
+      <section class="cm-sidebar" aria-label="Creator channels">
         <div class="cm-sidebar-top">
-          <input class="cm-search" type="search" [(ngModel)]="query"
+          <label class="sr-only" for="cm-search">Filter channels</label>
+          <input id="cm-search" type="search" [ngModel]="query()" (ngModelChange)="query.set($event)"
                  placeholder="Filter channels, handles, platforms…" />
-          <button type="button" class="cm-btn primary sm" (click)="newChannel()">+ Add Channel</button>
+          <div class="cm-top-row">
+            <span class="hint" aria-live="polite">{{ filteredChannels().length }} of {{ channels().length }} channels</span>
+            <button type="button" class="btn-primary btn-sm" (click)="newChannel()">+ Add channel</button>
+          </div>
         </div>
 
         @if (loading()) {
-          <div style="padding: 0.75rem">
+          <div class="cm-pad">
             <app-loading-state mode="list" [count]="5" [compact]="true" title="Loading channels…" />
           </div>
-        } @else if (!filteredChannels().length) {
-          <p class="cm-empty">No creator channels match your filter.</p>
-        } @else {
-          <div class="cm-list">
-            @for (ch of filteredChannels(); track ch.id) {
-              <button type="button" class="cm-item"
-                      [class.active]="selected()?.id === ch.id"
-                      (click)="selectChannel(ch)">
-                <div class="cm-item-head">
-                  <span class="cm-plat">{{ ch.platform }}</span>
-                  <strong>{{ ch.name }}</strong>
-                  @if (ch.isPrimary) { <span class="cm-badge primary">Primary</span> }
-                </div>
-                <div class="cm-item-sub">
-                  <span>{{ ch.handle || ch.key }}</span>
-                  <span class="cm-state" [class.off]="!ch.isEnabled">
-                    {{ ch.isEnabled ? 'Enabled' : 'Disabled' }}
-                  </span>
-                </div>
-                <div class="cm-targets">
-                  @if (ch.showInAnalytics) { <span>Analytics</span> }
-                  @if (ch.showInPanchang) { <span>Panchang</span> }
-                  @if (ch.showInStudio) { <span>Studio</span> }
-                  @if (ch.showInFooter) { <span>Footer</span> }
-                </div>
-              </button>
-            }
+        } @else if (loadFailed()) {
+          <div class="cm-empty" role="alert">
+            <span>Could not load creator channels.</span>
+            <button type="button" class="btn-secondary btn-sm" (click)="reload()">Try again</button>
           </div>
+        } @else if (!channels().length) {
+          <div class="cm-empty">
+            <strong>No creator channels yet</strong>
+            <span>Add your first channel to sync it across the ecosystem.</span>
+          </div>
+        } @else if (!filteredChannels().length) {
+          <div class="cm-empty">
+            <span>No channels match "{{ query() }}".</span>
+            <button type="button" class="btn-link" (click)="query.set('')">Clear filter</button>
+          </div>
+        } @else {
+          <ul class="cm-list">
+            @for (ch of filteredChannels(); track ch.id) {
+              <li>
+                <button type="button" class="cm-item"
+                        [class.active]="selected()?.id === ch.id"
+                        [attr.aria-current]="selected()?.id === ch.id ? 'true' : null"
+                        (click)="selectChannel(ch)">
+                  <span class="cm-item-head">
+                    <span class="badge info">{{ ch.platform }}</span>
+                    <strong class="truncate">{{ ch.name }}</strong>
+                    @if (ch.isPrimary) { <span class="badge ok">Primary</span> }
+                  </span>
+                  <span class="cm-item-sub">
+                    <span class="truncate">{{ ch.handle || ch.key }}</span>
+                    <span class="status" [class.ok]="ch.isEnabled" [class.neutral]="!ch.isEnabled">
+                      {{ ch.isEnabled ? 'Enabled' : 'Disabled' }}
+                    </span>
+                  </span>
+                  <span class="cm-targets">
+                    @if (ch.showInAnalytics) { <span>Analytics</span> }
+                    @if (ch.showInPanchang) { <span>Panchang</span> }
+                    @if (ch.showInStudio) { <span>Studio</span> }
+                    @if (ch.showInFooter) { <span>Footer</span> }
+                  </span>
+                </button>
+              </li>
+            }
+          </ul>
         }
-      </div>
+      </section>
 
-      <div class="cm-editor">
+      <form class="cm-editor" (ngSubmit)="save()" novalidate [attr.aria-busy]="busy()">
         <div class="cm-editor-head">
           <div>
-            <h2>{{ selected() ? 'Edit Channel: ' + selected()!.name : 'New Creator Channel' }}</h2>
-            <p class="cm-hint">
+            <h2>{{ selected() ? 'Edit channel: ' + selected()!.name : 'New creator channel' }}</h2>
+            <p class="hint">
               Changes published here propagate immediately to Studio AI, Social Analytics, Hindu Panchang,
               and ecosystem footers via <code>/api/config</code>.
             </p>
           </div>
           @if (selected()?.url) {
-            <a class="cm-btn secondary sm" [href]="selected()!.url" target="_blank" rel="noopener noreferrer">
-              Open Channel ↗
+            <a class="btn-secondary btn-sm" [href]="selected()!.url" target="_blank" rel="noopener noreferrer">
+              Open channel <span aria-hidden="true">↗</span><span class="sr-only">(opens in a new tab)</span>
             </a>
           }
         </div>
 
-        @if (error()) { <div class="cm-alert error">{{ error() }}</div> }
-        @if (message()) { <div class="cm-alert ok">{{ message() }}</div> }
+        @if (error()) { <div class="banner cm-msg" role="alert">{{ error() }}</div> }
+        @if (message()) { <div class="banner ok cm-msg" role="status">{{ message() }}</div> }
 
         <div class="cm-resolve-box">
-          <label class="cm-resolve-label">
-            <span>Auto-Resolve YouTube Channel (No API key needed)</span>
-            <div class="cm-resolve-row">
-              <input class="cm-input" [(ngModel)]="resolveInput"
-                     placeholder="@keshavsinghworld or @OmkarShivBhakti or https://www.youtube.com/@..." />
-              <button type="button" class="cm-btn secondary" (click)="resolveYouTube()" [disabled]="resolving()">
-                {{ resolving() ? 'Resolving…' : 'Fetch Live Details' }}
-              </button>
-            </div>
-          </label>
+          <label class="field-label" for="cm-resolve">Auto-resolve YouTube channel (no API key needed)</label>
+          <div class="cm-resolve-row">
+            <input id="cm-resolve" type="text" [(ngModel)]="resolveInput" name="resolveInput"
+                   (keydown.enter)="$event.preventDefault(); resolveYouTube()"
+                   placeholder="@keshavsinghworld or https://www.youtube.com/@..." />
+            <button type="button" class="btn-secondary" [class.btn-spin]="resolving()" (click)="resolveYouTube()" [disabled]="resolving()">
+              {{ resolving() ? 'Resolving…' : 'Fetch live details' }}
+            </button>
+          </div>
         </div>
 
-        <div class="cm-grid">
-          <label class="cm-field">
-            <span>Key (slug) *</span>
-            <input class="cm-input mono" [(ngModel)]="draft.key" placeholder="keshavsinghworld" />
+        <fieldset class="cm-grid">
+          <legend class="sr-only">Channel details</legend>
+          <label class="field">
+            <span>Key (slug) <abbr class="req" title="required">*</abbr></span>
+            <input type="text" class="mono" [(ngModel)]="draft.key" name="key" required aria-required="true"
+                   [attr.aria-invalid]="showErr('key')" [attr.aria-describedby]="showErr('key') ? 'cm-key-err' : null"
+                   placeholder="keshavsinghworld" />
+            @if (showErr('key')) { <small id="cm-key-err" class="err">Key is required.</small> }
           </label>
-          <label class="cm-field">
-            <span>Display Name *</span>
-            <input class="cm-input" [(ngModel)]="draft.name" placeholder="Keshav Singh World" />
+          <label class="field">
+            <span>Display name <abbr class="req" title="required">*</abbr></span>
+            <input type="text" [(ngModel)]="draft.name" name="name" required aria-required="true"
+                   [attr.aria-invalid]="showErr('name')" [attr.aria-describedby]="showErr('name') ? 'cm-name-err' : null"
+                   placeholder="Keshav Singh World" />
+            @if (showErr('name')) { <small id="cm-name-err" class="err">Display name is required.</small> }
           </label>
-          <label class="cm-field">
+          <label class="field">
             <span>Handle</span>
-            <input class="cm-input mono" [(ngModel)]="draft.handle" placeholder="@keshavsinghworld" />
+            <input type="text" class="mono" [(ngModel)]="draft.handle" name="handle" placeholder="@keshavsinghworld" />
           </label>
-          <label class="cm-field">
+          <label class="field">
             <span>Platform</span>
-            <select class="cm-input" [(ngModel)]="draft.platform">
+            <select [(ngModel)]="draft.platform" name="platform">
               <option value="YouTube">YouTube</option>
               <option value="Instagram">Instagram</option>
               <option value="Facebook">Facebook</option>
@@ -121,124 +147,124 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
               <option value="Website">Website</option>
             </select>
           </label>
-          <label class="cm-field span-2">
-            <span>Channel / Profile URL (https://) *</span>
-            <input class="cm-input mono" [(ngModel)]="draft.url" placeholder="https://www.youtube.com/@keshavsinghworld" />
+          <label class="field span-2">
+            <span>Channel / profile URL <abbr class="req" title="required">*</abbr></span>
+            <input type="url" class="mono" [(ngModel)]="draft.url" name="url" required aria-required="true"
+                   [attr.aria-invalid]="showErr('url')" [attr.aria-describedby]="showErr('url') ? 'cm-url-err' : null"
+                   placeholder="https://www.youtube.com/@keshavsinghworld" />
+            @if (showErr('url')) { <small id="cm-url-err" class="err">URL is required.</small> }
           </label>
-          <label class="cm-field">
-            <span>YouTube Channel ID (UC…)</span>
-            <input class="cm-input mono" [(ngModel)]="draft.channelId" placeholder="UC..." />
+          <label class="field">
+            <span>YouTube channel ID (UC…)</span>
+            <input type="text" class="mono" [(ngModel)]="draft.channelId" name="channelId" placeholder="UC..." />
           </label>
-          <label class="cm-field">
-            <span>Sort Order</span>
-            <input class="cm-input" type="number" [(ngModel)]="draft.sortOrder" />
+          <label class="field">
+            <span>Sort order</span>
+            <input type="number" [(ngModel)]="draft.sortOrder" name="sortOrder" />
           </label>
-          <label class="cm-field">
-            <span>Category / Niche</span>
-            <input class="cm-input" [(ngModel)]="draft.niche" placeholder="Devotional 3D Animations & Sanatan Culture" />
+          <label class="field">
+            <span>Category / niche</span>
+            <input type="text" [(ngModel)]="draft.niche" name="niche" placeholder="Devotional 3D Animations & Sanatan Culture" />
           </label>
-          <label class="cm-field">
+          <label class="field">
             <span>Tagline</span>
-            <input class="cm-input" [(ngModel)]="draft.tagline" placeholder="Short subtitle for studio/cards" />
+            <input type="text" [(ngModel)]="draft.tagline" name="tagline" placeholder="Short subtitle for studio/cards" />
           </label>
-          <label class="cm-field span-2">
+          <label class="field span-2">
             <span>Description</span>
-            <textarea class="cm-input" rows="2" [(ngModel)]="draft.description"
+            <textarea rows="3" [(ngModel)]="draft.description" name="description"
                       placeholder="Shown in channel directories and studio credits."></textarea>
           </label>
-          <label class="cm-field">
-            <span>Studio Engine Name (Credit)</span>
-            <input class="cm-input" [(ngModel)]="draft.engineName" placeholder="AnimStudio" />
+          <label class="field">
+            <span>Studio engine name (credit)</span>
+            <input type="text" [(ngModel)]="draft.engineName" name="engineName" placeholder="AnimStudio" />
           </label>
-          <label class="cm-field">
-            <span>Visuals Credit Line</span>
-            <input class="cm-input" [(ngModel)]="draft.visualsCredit" placeholder="Omkar Shiv Bhakti 3D Devotional Animations" />
+          <label class="field">
+            <span>Visuals credit line</span>
+            <input type="text" [(ngModel)]="draft.visualsCredit" name="visualsCredit" placeholder="Omkar Shiv Bhakti 3D Devotional Animations" />
           </label>
-          <label class="cm-field">
-            <span>Default Hashtags (comma-separated)</span>
-            <input class="cm-input mono" [(ngModel)]="hashtagsText" placeholder="OmkarShivBhakti, AnimStudio, KeshavSingh" />
+          <label class="field">
+            <span>Default hashtags <small class="faint">(comma-separated)</small></span>
+            <input type="text" class="mono" [(ngModel)]="hashtagsText" name="hashtags" placeholder="OmkarShivBhakti, AnimStudio, KeshavSingh" />
           </label>
-          <label class="cm-field">
-            <span>Search Tags (comma-separated)</span>
-            <input class="cm-input mono" [(ngModel)]="tagsText" placeholder="omkar shiv bhakti, bhakti, keshav singh" />
+          <label class="field">
+            <span>Search tags <small class="faint">(comma-separated)</small></span>
+            <input type="text" class="mono" [(ngModel)]="tagsText" name="tags" placeholder="omkar shiv bhakti, bhakti, keshav singh" />
           </label>
-          <label class="cm-field">
-            <span>Retired Handles (flagged on SEO checkup)</span>
-            <input class="cm-input mono" [(ngModel)]="retiredHandlesText" placeholder="OMKR" />
+          <label class="field">
+            <span>Retired handles <small class="faint">(flagged on SEO checkup)</small></span>
+            <input type="text" class="mono" [(ngModel)]="retiredHandlesText" name="retiredHandles" placeholder="OMKR" />
           </label>
-          <label class="cm-field">
-            <span>Retired URLs (flagged on SEO checkup)</span>
-            <input class="cm-input mono" [(ngModel)]="retiredUrlsText" placeholder="youtube.com/@omkr-shiv" />
+          <label class="field">
+            <span>Retired URLs <small class="faint">(flagged on SEO checkup)</small></span>
+            <input type="text" class="mono" [(ngModel)]="retiredUrlsText" name="retiredUrls" placeholder="youtube.com/@omkr-shiv" />
           </label>
-        </div>
+        </fieldset>
 
-        <div class="cm-toggles">
-          <label class="cm-chk"><input type="checkbox" [(ngModel)]="draft.isEnabled" /> Enabled</label>
-          <label class="cm-chk"><input type="checkbox" [(ngModel)]="draft.isPrimary" /> Primary Creator Channel</label>
-          <label class="cm-chk"><input type="checkbox" [(ngModel)]="draft.showInAnalytics" /> Sync to Social Analytics</label>
-          <label class="cm-chk"><input type="checkbox" [(ngModel)]="draft.showInPanchang" /> Sync to Hindu Panchang</label>
-          <label class="cm-chk"><input type="checkbox" [(ngModel)]="draft.showInStudio" /> Sync to Studio AI</label>
-          <label class="cm-chk"><input type="checkbox" [(ngModel)]="draft.showInFooter" /> Show in Global Footers</label>
-        </div>
+        <fieldset class="cm-toggles">
+          <legend>Visibility &amp; sync</legend>
+          <label class="chk"><input type="checkbox" [(ngModel)]="draft.isEnabled" name="isEnabled" /> Enabled</label>
+          <label class="chk"><input type="checkbox" [(ngModel)]="draft.isPrimary" name="isPrimary" /> Primary creator channel</label>
+          <label class="chk"><input type="checkbox" [(ngModel)]="draft.showInAnalytics" name="showInAnalytics" /> Sync to Social Analytics</label>
+          <label class="chk"><input type="checkbox" [(ngModel)]="draft.showInPanchang" name="showInPanchang" /> Sync to Hindu Panchang</label>
+          <label class="chk"><input type="checkbox" [(ngModel)]="draft.showInStudio" name="showInStudio" /> Sync to Studio AI</label>
+          <label class="chk"><input type="checkbox" [(ngModel)]="draft.showInFooter" name="showInFooter" /> Show in global footers</label>
+        </fieldset>
 
         <div class="cm-actions">
-          <button type="button" class="cm-btn primary" (click)="save()" [disabled]="busy()">
-            {{ busy() ? 'Saving…' : (selected() ? 'Update Channel' : 'Create Channel') }}
+          <button type="submit" class="btn-primary" [class.btn-spin]="busy()" [disabled]="busy()">
+            {{ busy() ? 'Saving…' : (selected() ? 'Update channel' : 'Create channel') }}
           </button>
-          <button type="button" class="cm-btn secondary" (click)="newChannel()" [disabled]="busy()">Reset / New</button>
-          <span class="spacer"></span>
+          <button type="button" class="btn-secondary" (click)="newChannel()" [disabled]="busy()">Reset / new</button>
+          <span class="grow"></span>
           @if (selected()) {
-            <button type="button" class="cm-btn danger" (click)="remove()" [disabled]="busy()">Delete</button>
+            <button type="button" class="btn-secondary cm-danger" (click)="remove()" [disabled]="busy()"
+                    [attr.aria-label]="'Delete channel ' + selected()!.name">Delete</button>
           }
         </div>
-      </div>
+      </form>
     </div>
   `,
   styles: [`
-    .cm-shell { display: grid; grid-template-columns: 320px 1fr; gap: 1rem; margin-top: 1rem; align-items: start; }
-    .cm-sidebar { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: hidden; }
-    .cm-sidebar-top { padding: 0.75rem; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 0.5rem; }
-    .cm-search { width: 100%; box-sizing: border-box; padding: 0.45rem 0.65rem; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--text); font-size: 0.85rem; }
-    .cm-list { max-height: 620px; overflow-y: auto; }
-    .cm-item { width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--border); padding: 0.75rem; background: transparent; color: var(--text); cursor: pointer; display: flex; flex-direction: column; gap: 0.3rem; }
-    .cm-item:hover { background: color-mix(in srgb, var(--brand) 6%, var(--surface)); }
-    .cm-item.active { background: color-mix(in srgb, var(--brand) 12%, var(--surface)); border-left: 3px solid var(--brand); }
-    .cm-item-head { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
-    .cm-plat { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; padding: 0.12rem 0.42rem; border-radius: 999px; background: color-mix(in srgb, var(--brand) 14%, var(--surface)); color: var(--brand); }
-    .cm-badge.primary { font-size: 0.68rem; padding: 0.1rem 0.4rem; border-radius: 999px; background: var(--success-soft); color: var(--success); border: 1px solid var(--success-border); }
-    .cm-item-sub { display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--muted); }
-    .cm-state { color: var(--success); font-weight: 600; }
-    .cm-state.off { color: var(--muted); }
+    .cm-shell { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: var(--space-4); margin-top: var(--space-4); align-items: start; }
+    .cm-sidebar { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; position: sticky; top: var(--space-4); }
+    .cm-sidebar-top { padding: var(--space-3); border-bottom: 1px solid var(--border); display: grid; gap: var(--space-2); }
+    .cm-top-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+    .cm-pad { padding: var(--space-3); }
+    .cm-list { list-style: none; margin: 0; padding: 0; max-height: 620px; overflow-y: auto; }
+    .cm-item { width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--border); border-left: 3px solid transparent; padding: var(--space-3); background: transparent; color: var(--text); cursor: pointer; display: grid; gap: 0.3rem; font: inherit; }
+    .cm-item:hover { background: var(--surface-2); }
+    .cm-item.active { background: var(--brand-soft); border-left-color: var(--brand); }
+    .cm-item-head { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+    .cm-item-sub { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--muted); min-width: 0; }
     .cm-targets { display: flex; gap: 0.3rem; flex-wrap: wrap; }
-    .cm-targets span { font-size: 0.68rem; padding: 0.1rem 0.35rem; border-radius: 4px; background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
-    .cm-empty { padding: 1.5rem; text-align: center; color: var(--muted); font-size: 0.86rem; margin: 0; }
-    .cm-editor { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 1.15rem; }
-    .cm-editor-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 0.9rem; }
-    .cm-editor-head h2 { margin: 0 0 0.25rem; font-size: 1.1rem; }
-    .cm-hint { margin: 0; font-size: 0.82rem; color: var(--muted); }
-    .cm-alert { padding: 0.55rem 0.75rem; border-radius: 7px; font-size: 0.84rem; margin-bottom: 0.85rem; }
-    .cm-alert.error { background: var(--danger-soft); color: var(--danger); border: 1px solid var(--danger-border); }
-    .cm-alert.ok { background: var(--success-soft); color: var(--success); border: 1px solid var(--success-border); }
-    .cm-resolve-box { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 0.75rem; margin-bottom: 1rem; }
-    .cm-resolve-label span { display: block; font-size: 0.78rem; font-weight: 600; margin-bottom: 0.35rem; }
-    .cm-resolve-row { display: flex; gap: 0.5rem; }
-    .cm-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.7rem; }
-    .cm-field { display: flex; flex-direction: column; gap: 0.22rem; }
-    .cm-field.span-2 { grid-column: span 2; }
-    .cm-field span { font-size: 0.78rem; color: var(--muted); }
-    .cm-input { width: 100%; box-sizing: border-box; padding: 0.46rem 0.65rem; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--text); font-size: 0.88rem; font-family: inherit; }
-    .cm-input.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.82rem; }
-    .cm-toggles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.5rem; margin: 1rem 0; padding: 0.75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
-    .cm-chk { display: flex; align-items: center; gap: 0.45rem; font-size: 0.84rem; cursor: pointer; }
-    .cm-actions { display: flex; align-items: center; gap: 0.5rem; }
-    .cm-actions .spacer { flex: 1; }
-    .cm-btn { display: inline-flex; align-items: center; gap: 0.35rem; border: 1px solid transparent; border-radius: 7px; padding: 0.48rem 0.85rem; font-size: 0.85rem; cursor: pointer; text-decoration: none; font-weight: 500; }
-    .cm-btn.sm { padding: 0.36rem 0.7rem; font-size: 0.8rem; }
-    .cm-btn.primary { background: var(--brand); color: var(--brand-text); }
-    .cm-btn.secondary { background: var(--bg); color: var(--text); border-color: var(--border); }
-    .cm-btn.danger { background: transparent; color: var(--danger); border-color: var(--danger-border); }
-    .cm-btn:disabled { opacity: 0.55; cursor: default; }
-    @media (max-width: 900px) { .cm-shell { grid-template-columns: 1fr; } .cm-grid { grid-template-columns: 1fr; } .cm-field.span-2 { grid-column: auto; } .cm-resolve-row { flex-direction: column; } }
+    .cm-targets span { font-size: var(--text-xs); padding: 0.05rem 0.35rem; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+    .cm-empty { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-5) var(--space-4); text-align: center; color: var(--muted); }
+    .cm-editor { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); padding: var(--space-4); display: grid; gap: var(--space-4); }
+    .cm-editor-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-3); }
+    .cm-editor-head h2 { font-size: var(--text-lg); margin-bottom: var(--space-1); }
+    .cm-editor-head p { margin: 0; }
+    .cm-resolve-box { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-3); }
+    .cm-resolve-row { display: flex; gap: var(--space-2); }
+    fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+    .cm-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+    .span-2 { grid-column: span 2; }
+    .req { color: var(--danger); text-decoration: none; }
+    .err { display: block; margin-top: var(--space-1); color: var(--danger); font-size: var(--text-sm); }
+    input[aria-invalid='true'] { border-color: var(--danger); }
+    .mono { font-family: var(--font-mono); font-size: var(--text-sm); }
+    .cm-toggles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); }
+    .cm-toggles legend { padding: 0 var(--space-1); font-size: var(--text-sm); font-weight: 600; color: var(--muted); }
+    .cm-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; position: sticky; bottom: 0; padding: var(--space-3) 0 0; background: var(--surface); border-top: 1px solid var(--border); }
+    .cm-danger { color: var(--danger); border-color: var(--danger-border); }
+    @media (max-width: 900px) {
+      .cm-shell { grid-template-columns: 1fr; }
+      .cm-sidebar { position: static; }
+      .cm-list { max-height: 320px; }
+      .cm-grid { grid-template-columns: 1fr; }
+      .span-2 { grid-column: auto; }
+      .cm-resolve-row, .cm-editor-head { flex-direction: column; align-items: stretch; }
+    }
   `],
 })
 export class ChannelsManagerComponent implements OnInit {
@@ -252,8 +278,13 @@ export class ChannelsManagerComponent implements OnInit {
   readonly resolving = signal(false);
   readonly message = signal<string | null>(null);
   readonly error = signal<string | null>(null);
+  /** Set when the list request fails, so the sidebar can offer a retry instead of an empty list. */
+  readonly loadFailed = signal(false);
+  /** Set by a save attempt; required-field messages stay hidden until then so a blank form isn't red. */
+  readonly submitted = signal(false);
+  /** A signal (not a plain field) so `filteredChannels` actually recomputes as the user types. */
+  readonly query = signal('');
 
-  query = '';
   resolveInput = '';
   hashtagsText = '';
   tagsText = '';
@@ -262,7 +293,7 @@ export class ChannelsManagerComponent implements OnInit {
   draft: UpsertCreatorChannelRequest = this.blankDraft();
 
   readonly filteredChannels = computed(() => {
-    const q = this.query.trim().toLowerCase();
+    const q = this.query().trim().toLowerCase();
     const list = this.channels();
     if (!q) return list;
     return list.filter(c =>
@@ -279,6 +310,7 @@ export class ChannelsManagerComponent implements OnInit {
 
   reload(): void {
     this.loading.set(true);
+    this.loadFailed.set(false);
     this.settings.listChannels().subscribe({
       next: list => {
         this.channels.set(list);
@@ -289,13 +321,14 @@ export class ChannelsManagerComponent implements OnInit {
       },
       error: () => {
         this.loading.set(false);
-        this.error.set('Could not load creator channels.');
+        this.loadFailed.set(true);
       },
     });
   }
 
   selectChannel(ch: CreatorChannelView): void {
     this.selected.set(ch);
+    this.submitted.set(false);
     this.message.set(null);
     this.error.set(null);
     this.draft = {
@@ -331,6 +364,7 @@ export class ChannelsManagerComponent implements OnInit {
 
   newChannel(): void {
     this.selected.set(null);
+    this.submitted.set(false);
     this.message.set(null);
     this.error.set(null);
     this.draft = {
@@ -382,6 +416,7 @@ export class ChannelsManagerComponent implements OnInit {
   save(): void {
     this.error.set(null);
     this.message.set(null);
+    this.submitted.set(true);
     if (!this.draft.key.trim() || !this.draft.name.trim() || !this.draft.url.trim()) {
       this.error.set('Key, Display Name, and URL are required.');
       return;
@@ -444,6 +479,11 @@ export class ChannelsManagerComponent implements OnInit {
         this.error.set('Could not delete creator channel.');
       },
     });
+  }
+
+  /** True when a required field should show its inline error (only after a save attempt). */
+  showErr(field: 'key' | 'name' | 'url'): boolean {
+    return this.submitted() && !String(this.draft[field] ?? '').trim();
   }
 
   private splitCsv(raw: string): string[] {

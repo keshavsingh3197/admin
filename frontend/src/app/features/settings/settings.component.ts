@@ -1,5 +1,6 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
+import { DatePipe } from '@angular/common';
+import { FormsModule, NgForm } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom, forkJoin } from 'rxjs';
@@ -9,6 +10,16 @@ import { PackageInventoryService } from '../../core/services/package-inventory.s
 import { environment } from '../../../environments/environment';
 import { SettingsView, UpsertWebsiteLinkRequest, WebsiteLinkView } from '../../core/models/settings.models';
 import { LoadingStateComponent } from '../../shared/loading-state.component';
+
+type SettingsTab = 'general' | 'storage' | 'integrations';
+
+/** The numeric fields and their allowed ranges — the same bounds the inputs advertise. */
+const NUMBER_RANGES: ReadonlyArray<[keyof SettingsView, number, number]> = [
+  ['accessTokenMinutes', 1, 240], ['refreshTokenDays', 1, 90], ['twoFactorTokenMinutes', 1, 30],
+  ['refreshTokenRetentionDays', 1, 365], ['analyticsRetentionDays', 1, 3650], ['loginAuditRetentionDays', 1, 3650],
+  ['adminAuditRetentionDays', 1, 3650], ['maxFailedLoginAttempts', 1, 20], ['lockoutMinutes', 1, 1440],
+  ['emailOtpMinutes', 1, 60], ['backupCodeCount', 5, 20],
+];
 
 interface SettingsImportPayload {
   settings?: Partial<SettingsView>;
@@ -21,37 +32,49 @@ interface SettingsImportPayload {
  */
 @Component({
   selector: 'app-settings',
-  imports: [FormsModule, RouterLink, LoadingStateComponent],
+  imports: [DatePipe, FormsModule, RouterLink, LoadingStateComponent],
   template: `
     <div class="set-wrap">
-      <div class="head">
-        <h1 class="page-title">Settings</h1>
-      <button class="icon-btn tooltip" type="button" data-tip="Reload settings"
-        aria-label="Reload settings" [class.spin]="loading()" [disabled]="loading() || busy()" (click)="reload()">↻</button>
-      <button class="icon-action tooltip" type="button" data-tip="Export config"
-        aria-label="Export config" [disabled]="loading() || busy()" (click)="exportConfig()">⤓</button>
-      <button class="icon-action tooltip" type="button" data-tip="Import config"
-        aria-label="Import config" [disabled]="loading() || busy()" (click)="importInput.click()">⤒</button>
-        <input #importInput type="file" accept="application/json" class="hidden-input" (change)="importConfig($event)" />
-      </div>
-      @if (message()) { <div class="banner" [class.ok]="ok()">{{ message() }}</div> }
+      <header class="head">
+        <div class="head-copy">
+          <h1 class="page-title">Settings</h1>
+          <p class="subtitle">Runtime identity-provider configuration. Changes apply live — no redeploy needed.</p>
+        </div>
+        <div class="head-actions">
+          <button class="icon-btn tooltip" type="button" data-tip="Reload settings"
+            aria-label="Reload settings" [disabled]="loading() || busy()" (click)="reload()"><span aria-hidden="true" [class.spin]="loading()">↻</span></button>
+          <button class="icon-btn tooltip" type="button" data-tip="Export config"
+            aria-label="Export config as JSON" [disabled]="loading() || busy() || !model()" (click)="exportConfig()"><span aria-hidden="true">⤓</span></button>
+          <button class="icon-btn tooltip" type="button" data-tip="Import config"
+            aria-label="Import config from a JSON file" [disabled]="loading() || busy() || !model()" (click)="importInput.click()"><span aria-hidden="true">⤒</span></button>
+          <input #importInput type="file" accept="application/json" class="hidden-input" tabindex="-1" aria-hidden="true" (change)="importConfig($event)" />
+        </div>
+      </header>
+      @if (message()) {
+        <div class="banner" [class.ok]="ok()" [attr.role]="ok() ? 'status' : 'alert'">
+          <span class="grow">{{ message() }}</span>
+          <button type="button" class="icon-btn dismiss" aria-label="Dismiss message" (click)="message.set(null)">×</button>
+        </div>
+      }
 
       @if (loading()) {
         <app-loading-state mode="list" [count]="5" title="Loading settings…" />
       } @else if (model(); as m) {
-        <div class="tabs" role="tablist" aria-label="Settings sections">
-          <button type="button" role="tab" class="tab" [class.active]="activeTab() === 'general'"
-            [attr.aria-selected]="activeTab() === 'general'" (click)="setTab('general')">General &amp; Security</button>
-          <button type="button" role="tab" class="tab" [class.active]="activeTab() === 'storage'"
-            [attr.aria-selected]="activeTab() === 'storage'" (click)="setTab('storage')">Storage, Auth &amp; GitHub</button>
-          <button type="button" role="tab" class="tab" [class.active]="activeTab() === 'integrations'"
-            [attr.aria-selected]="activeTab() === 'integrations'" (click)="setTab('integrations')">
-            Third-Party Integrations
-            <span class="tab-count">{{ configuredIntegrationCount(m) }}</span>
-          </button>
+        <div class="tabs" role="tablist" aria-label="Settings sections" (keydown)="onTabKey($event)">
+          @for (t of tabs; track t.id) {
+            <button type="button" role="tab" class="tab" [id]="'set-tab-' + t.id" aria-controls="set-panel"
+              [class.active]="activeTab() === t.id" [attr.aria-selected]="activeTab() === t.id"
+              [attr.tabindex]="activeTab() === t.id ? 0 : -1" (click)="setTab(t.id)">
+              {{ t.label }}
+              @if (t.id === 'integrations') {
+                <span class="tab-count" [attr.aria-label]="configuredIntegrationCount(m) + ' configured'">{{ configuredIntegrationCount(m) }}</span>
+              }
+            </button>
+          }
         </div>
 
-        <form class="card" (ngSubmit)="save()">
+        <form class="card" #f="ngForm" (ngSubmit)="save(f)" novalidate id="set-panel" role="tabpanel"
+              [attr.aria-labelledby]="'set-tab-' + activeTab()" [attr.aria-busy]="busy()">
           @if (activeTab() === 'general') {
             <h2>General</h2>
             <label class="field"><span>Site title</span>
@@ -73,20 +96,34 @@ interface SettingsImportPayload {
             <h2>Session lifetime</h2>
             <p class="hint">These values are stored in Mongo and affect newly issued tokens. Existing tokens keep their current expiry.</p>
             <div class="grid">
-              <label class="field"><span>Access token lifetime (minutes)</span>
-                <input class="input" type="number" min="1" max="240" name="atm" [(ngModel)]="m.accessTokenMinutes" /></label>
-              <label class="field"><span>Refresh token lifetime (days)</span>
-                <input class="input" type="number" min="1" max="90" name="rtd" [(ngModel)]="m.refreshTokenDays" /></label>
-              <label class="field"><span>2FA step token lifetime (minutes)</span>
-                <input class="input" type="number" min="1" max="30" name="tft" [(ngModel)]="m.twoFactorTokenMinutes" /></label>
-              <label class="field"><span>Refresh token retention (days)</span>
-                <input class="input" type="number" min="1" max="365" name="rtr" [(ngModel)]="m.refreshTokenRetentionDays" /></label>
-              <label class="field"><span>Analytics retention (days)</span>
-                <input class="input" type="number" min="1" max="3650" name="ar" [(ngModel)]="m.analyticsRetentionDays" /></label>
-              <label class="field"><span>Login audit log retention (days)</span>
-                <input class="input" type="number" min="1" max="3650" name="lar" [(ngModel)]="m.loginAuditRetentionDays" /></label>
-              <label class="field"><span>Administrative audit retention (days)</span>
-                <input class="input" type="number" min="1" max="3650" name="aar" [(ngModel)]="m.adminAuditRetentionDays" /></label>
+              <label class="field"><span>Access token lifetime (minutes) <small class="faint">(1–240)</small></span>
+                <input class="input" type="number" min="1" max="240" step="1" name="atm" [(ngModel)]="m.accessTokenMinutes"
+                  [attr.aria-invalid]="outOfRange(m.accessTokenMinutes, 1, 240)" [attr.aria-describedby]="outOfRange(m.accessTokenMinutes, 1, 240) ? 'set-atm-err' : null" />
+                @if (outOfRange(m.accessTokenMinutes, 1, 240)) { <small id="set-atm-err" class="err">Enter a whole number from 1 to 240.</small> }</label>
+              <label class="field"><span>Refresh token lifetime (days) <small class="faint">(1–90)</small></span>
+                <input class="input" type="number" min="1" max="90" step="1" name="rtd" [(ngModel)]="m.refreshTokenDays"
+                  [attr.aria-invalid]="outOfRange(m.refreshTokenDays, 1, 90)" [attr.aria-describedby]="outOfRange(m.refreshTokenDays, 1, 90) ? 'set-rtd-err' : null" />
+                @if (outOfRange(m.refreshTokenDays, 1, 90)) { <small id="set-rtd-err" class="err">Enter a whole number from 1 to 90.</small> }</label>
+              <label class="field"><span>2FA step token lifetime (minutes) <small class="faint">(1–30)</small></span>
+                <input class="input" type="number" min="1" max="30" step="1" name="tft" [(ngModel)]="m.twoFactorTokenMinutes"
+                  [attr.aria-invalid]="outOfRange(m.twoFactorTokenMinutes, 1, 30)" [attr.aria-describedby]="outOfRange(m.twoFactorTokenMinutes, 1, 30) ? 'set-tft-err' : null" />
+                @if (outOfRange(m.twoFactorTokenMinutes, 1, 30)) { <small id="set-tft-err" class="err">Enter a whole number from 1 to 30.</small> }</label>
+              <label class="field"><span>Refresh token retention (days) <small class="faint">(1–365)</small></span>
+                <input class="input" type="number" min="1" max="365" step="1" name="rtr" [(ngModel)]="m.refreshTokenRetentionDays"
+                  [attr.aria-invalid]="outOfRange(m.refreshTokenRetentionDays, 1, 365)" [attr.aria-describedby]="outOfRange(m.refreshTokenRetentionDays, 1, 365) ? 'set-rtr-err' : null" />
+                @if (outOfRange(m.refreshTokenRetentionDays, 1, 365)) { <small id="set-rtr-err" class="err">Enter a whole number from 1 to 365.</small> }</label>
+              <label class="field"><span>Analytics retention (days) <small class="faint">(1–3650)</small></span>
+                <input class="input" type="number" min="1" max="3650" step="1" name="ar" [(ngModel)]="m.analyticsRetentionDays"
+                  [attr.aria-invalid]="outOfRange(m.analyticsRetentionDays, 1, 3650)" [attr.aria-describedby]="outOfRange(m.analyticsRetentionDays, 1, 3650) ? 'set-ar-err' : null" />
+                @if (outOfRange(m.analyticsRetentionDays, 1, 3650)) { <small id="set-ar-err" class="err">Enter a whole number from 1 to 3650.</small> }</label>
+              <label class="field"><span>Login audit log retention (days) <small class="faint">(1–3650)</small></span>
+                <input class="input" type="number" min="1" max="3650" step="1" name="lar" [(ngModel)]="m.loginAuditRetentionDays"
+                  [attr.aria-invalid]="outOfRange(m.loginAuditRetentionDays, 1, 3650)" [attr.aria-describedby]="outOfRange(m.loginAuditRetentionDays, 1, 3650) ? 'set-lar-err' : null" />
+                @if (outOfRange(m.loginAuditRetentionDays, 1, 3650)) { <small id="set-lar-err" class="err">Enter a whole number from 1 to 3650.</small> }</label>
+              <label class="field"><span>Administrative audit retention (days) <small class="faint">(1–3650)</small></span>
+                <input class="input" type="number" min="1" max="3650" step="1" name="aar" [(ngModel)]="m.adminAuditRetentionDays"
+                  [attr.aria-invalid]="outOfRange(m.adminAuditRetentionDays, 1, 3650)" [attr.aria-describedby]="outOfRange(m.adminAuditRetentionDays, 1, 3650) ? 'set-aar-err' : null" />
+                @if (outOfRange(m.adminAuditRetentionDays, 1, 3650)) { <small id="set-aar-err" class="err">Enter a whole number from 1 to 3650.</small> }</label>
             </div>
             <p class="hint">Administrative events (role grants, settings changes, console writes) are kept
               on their own clock, and deliberately far longer than sign-in traffic: they are low-volume and
@@ -96,14 +133,22 @@ interface SettingsImportPayload {
 
             <h2>Sign-in security</h2>
             <div class="grid">
-              <label class="field"><span>Max failed attempts before lockout</span>
-                <input class="input" type="number" min="1" max="20" name="mfa" [(ngModel)]="m.maxFailedLoginAttempts" /></label>
-              <label class="field"><span>Lockout duration (minutes)</span>
-                <input class="input" type="number" min="1" max="1440" name="lm" [(ngModel)]="m.lockoutMinutes" /></label>
-              <label class="field"><span>Email OTP validity (minutes)</span>
-                <input class="input" type="number" min="1" max="60" name="eo" [(ngModel)]="m.emailOtpMinutes" /></label>
-              <label class="field"><span>Backup codes generated on enrol</span>
-                <input class="input" type="number" min="5" max="20" name="bc" [(ngModel)]="m.backupCodeCount" /></label>
+              <label class="field"><span>Max failed attempts before lockout <small class="faint">(1–20)</small></span>
+                <input class="input" type="number" min="1" max="20" step="1" name="mfa" [(ngModel)]="m.maxFailedLoginAttempts"
+                  [attr.aria-invalid]="outOfRange(m.maxFailedLoginAttempts, 1, 20)" [attr.aria-describedby]="outOfRange(m.maxFailedLoginAttempts, 1, 20) ? 'set-mfa-err' : null" />
+                @if (outOfRange(m.maxFailedLoginAttempts, 1, 20)) { <small id="set-mfa-err" class="err">Enter a whole number from 1 to 20.</small> }</label>
+              <label class="field"><span>Lockout duration (minutes) <small class="faint">(1–1440)</small></span>
+                <input class="input" type="number" min="1" max="1440" step="1" name="lm" [(ngModel)]="m.lockoutMinutes"
+                  [attr.aria-invalid]="outOfRange(m.lockoutMinutes, 1, 1440)" [attr.aria-describedby]="outOfRange(m.lockoutMinutes, 1, 1440) ? 'set-lm-err' : null" />
+                @if (outOfRange(m.lockoutMinutes, 1, 1440)) { <small id="set-lm-err" class="err">Enter a whole number from 1 to 1440.</small> }</label>
+              <label class="field"><span>Email OTP validity (minutes) <small class="faint">(1–60)</small></span>
+                <input class="input" type="number" min="1" max="60" step="1" name="eo" [(ngModel)]="m.emailOtpMinutes"
+                  [attr.aria-invalid]="outOfRange(m.emailOtpMinutes, 1, 60)" [attr.aria-describedby]="outOfRange(m.emailOtpMinutes, 1, 60) ? 'set-eo-err' : null" />
+                @if (outOfRange(m.emailOtpMinutes, 1, 60)) { <small id="set-eo-err" class="err">Enter a whole number from 1 to 60.</small> }</label>
+              <label class="field"><span>Backup codes generated on enrol <small class="faint">(5–20)</small></span>
+                <input class="input" type="number" min="5" max="20" step="1" name="bc" [(ngModel)]="m.backupCodeCount"
+                  [attr.aria-invalid]="outOfRange(m.backupCodeCount, 5, 20)" [attr.aria-describedby]="outOfRange(m.backupCodeCount, 5, 20) ? 'set-bc-err' : null" />
+                @if (outOfRange(m.backupCodeCount, 5, 20)) { <small id="set-bc-err" class="err">Enter a whole number from 5 to 20.</small> }</label>
             </div>
 
             <h2>Two-factor fallback</h2>
@@ -119,6 +164,9 @@ interface SettingsImportPayload {
               <textarea class="input" rows="5" name="webAuthnOrigins" [(ngModel)]="webAuthnOriginsInput"
                 placeholder="https://app.example.com"></textarea>
             </label>
+            @if (invalidOrigins().length) {
+              <p class="hint warn" role="status">Not a bare https origin (no path or trailing slash): <code>{{ invalidOrigins().join(', ') }}</code></p>
+            }
             @if (!webAuthnOriginsInput.trim()) {
               <p class="hint warn" role="alert">No passkey origins are configured. Add the exact origin for every app that offers passkey sign-in; an unlisted app's passkey verification will be rejected.</p>
             }
@@ -198,7 +246,7 @@ interface SettingsImportPayload {
             </div>
             <label class="chk"><input type="checkbox" name="liSocial" [(ngModel)]="m.linkedInSocialLoginEnabled" /> Offer "Sign in with LinkedIn" on the login screen</label>
             <p class="hint">Create the LinkedIn app at
-               <a href="https://www.linkedin.com/developers/apps" target="_blank" rel="noopener">linkedin.com/developers/apps</a>
+               <a href="https://www.linkedin.com/developers/apps" target="_blank" rel="noopener noreferrer">linkedin.com/developers/apps<span class="sr-only"> (opens in a new tab)</span></a>
                and request the <code>Sign In with LinkedIn using OpenID Connect</code> product — sign-in needs the
                <code>openid profile email</code> scopes. A provider with no Client ID/Secret stays hidden on the
                login screen even when its checkbox is ticked.</p>
@@ -226,25 +274,30 @@ interface SettingsImportPayload {
             @if (selectedRepos().length) {
               <div class="chips">
                 @for (repo of selectedRepos(); track repo) {
-                  <span class="chip">{{ repo }}<button type="button" aria-label="Remove repository" (click)="toggleRepo(repo)">×</button></span>
+                  <span class="chip">{{ repo }}<button type="button" [attr.aria-label]="'Remove repository ' + repo" (click)="toggleRepo(repo)">×</button></span>
                 }
               </div>
             } @else {
               <p class="hint warn">No repositories selected — the Packages screen has nothing to scan.</p>
             }
             <div class="repo-search">
-              <input class="input" type="search" name="repoQuery" placeholder="Search repositories…"
+              <label class="sr-only" for="set-repo-q">Search repositories</label>
+              <input class="input" id="set-repo-q" type="search" name="repoQuery" placeholder="Search repositories…"
                 [(ngModel)]="repoQuery" (ngModelChange)="searchRepos()" />
-              <button class="btn-secondary" type="button" [disabled]="reposLoading()" (click)="searchRepos()">
+              <button class="btn-secondary" type="button" [class.btn-spin]="reposLoading()" [disabled]="reposLoading()" (click)="searchRepos()">
                 {{ reposLoading() ? 'Loading…' : 'Reload' }}
               </button>
             </div>
             @if (repoResults().length) {
-              <div class="repo-list">
+              <p class="hint" aria-live="polite">{{ repoResults().length }} repositories · {{ selectedRepos().length }} selected</p>
+              <div class="repo-list" role="group" aria-label="Repositories">
                 @for (repo of repoResults(); track repo) {
                   <label class="chk"><input type="checkbox" [checked]="isRepoSelected(repo)" (change)="toggleRepo(repo)" /> {{ repo }}</label>
                 }
               </div>
+            } @else if (reposFailed()) {
+              <p class="hint warn" role="alert">Could not load repositories from GitHub.
+                <button type="button" class="btn-link" (click)="searchRepos()">Try again</button></p>
             } @else if (!reposLoading()) {
               <p class="hint">No repositories to show. Save a GitHub token or connect the OAuth App first, then Reload.</p>
             }
@@ -345,17 +398,18 @@ interface SettingsImportPayload {
                   <h2>Shared AI Provider Keys</h2>
                   <p class="hint">Hosted AI keys stored encrypted once here and resolved server-side by AnimStudio (or future AI-enabled ecosystem apps). Per-app provider keys in AnimStudio can still override these if set locally.</p>
                 </div>
-                <span class="status-pill ok">{{ countSetAiKeys(m) }} / {{ m.aiProviderKeys.length }} configured</span>
+                <span class="status-pill" [class.ok]="countSetAiKeys(m) > 0">{{ countSetAiKeys(m) }} / {{ m.aiProviderKeys.length }} configured</span>
               </div>
               <div class="table-wrap">
                 <table class="tbl">
+                  <caption class="sr-only">Shared AI provider keys</caption>
                   <thead>
                     <tr>
-                      <th>Provider</th>
-                      <th>Capability</th>
-                      <th>Status</th>
-                      <th>Set New Key (write-only)</th>
-                      <th>Clear</th>
+                      <th scope="col">Provider</th>
+                      <th scope="col">Capability</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Set new key (write-only)</th>
+                      <th scope="col">Clear</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -365,7 +419,7 @@ interface SettingsImportPayload {
                           <strong>{{ p.label }}</strong>
                           <div class="sub-hint">{{ p.hint }}
                             @if (p.keyUrl) {
-                              <a [href]="p.keyUrl" target="_blank" rel="noopener">Get key ↗</a>
+                              <a [href]="p.keyUrl" target="_blank" rel="noopener noreferrer">Get key <span aria-hidden="true">↗</span><span class="sr-only">for {{ p.label }} (opens in a new tab)</span></a>
                             }
                           </div>
                         </td>
@@ -377,6 +431,7 @@ interface SettingsImportPayload {
                         </td>
                         <td>
                           <input class="input" type="password" [name]="'aiKey_' + p.providerId" autocomplete="new-password"
+                            [attr.aria-label]="'New API key for ' + p.label"
                             [placeholder]="p.keySet ? (p.maskedKey || '••••••••') : 'Paste API key…'"
                             [ngModel]="aiKeyInputs[p.providerId] || ''"
                             (ngModelChange)="aiKeyInputs[p.providerId] = $event" />
@@ -386,11 +441,11 @@ interface SettingsImportPayload {
                             <label class="chk compact-chk">
                               <input type="checkbox" [name]="'clearAi_' + p.providerId"
                                 [checked]="clearAiIds.has(p.providerId)"
-                                (change)="toggleClearAiKey(p.providerId)" />
-                              Remove
+                                (change)="toggleClearAiKey(p.providerId)" [attr.aria-label]="'Remove stored key for ' + p.label" />
+                              <span aria-hidden="true">Remove</span>
                             </label>
                           } @else {
-                            <span class="muted-dash">—</span>
+                            <span class="muted-dash" aria-label="Nothing to clear">—</span>
                           }
                         </td>
                       </tr>
@@ -402,94 +457,89 @@ interface SettingsImportPayload {
           }
 
           <div class="foot">
-            <button class="btn-primary" type="submit" [disabled]="busy()">{{ busy() ? 'Saving…' : 'Save settings' }}</button>
-            <span class="updated">Last updated {{ m.updatedAt }}</span>
+            <button class="btn-primary" type="submit" [class.btn-spin]="busy()" [disabled]="busy()">{{ busy() ? 'Saving…' : 'Save settings' }}</button>
+            @if (f.dirty && !busy()) { <span class="dirty" role="status">Unsaved changes</span> }
+            <span class="grow"></span>
+            <span class="updated">Last updated {{ m.updatedAt | date: 'medium' }}</span>
           </div>
         </form>
+      } @else {
+        <div class="card load-fail" role="alert">
+          <strong>Settings could not be loaded.</strong>
+          <button type="button" class="btn-secondary" (click)="reload()">Try again</button>
+        </div>
       }
     </div>
   `,
   styles: [`
-    .set-wrap { width: min(980px, 92vw); margin: 0 auto; padding: 1rem; }
-    .head { display: flex; align-items: center; gap: 0.6rem; margin: 0 0 1rem; }
-    .page-title { font-size: 1.5rem; margin: 0; }
-    .icon-btn, .icon-action { width: 2.1rem; height: 2.1rem; border: 1px solid var(--border); background: var(--surface);
-      border-radius: 7px; color: var(--text); cursor: pointer; font-size: 1.04rem; line-height: 1; box-shadow: var(--shadow-sm); }
-    .icon-btn:hover:not(:disabled), .icon-btn:focus-visible:not(:disabled),
-    .icon-action:hover:not(:disabled), .icon-action:focus-visible:not(:disabled) {
-      background: var(--brand-soft); border-color: var(--brand); color: var(--brand); outline: none; }
-    .icon-btn:disabled, .icon-action:disabled { opacity: 0.6; cursor: default; }
-    .icon-btn.spin { animation: spin 0.8s linear infinite; }
+    .set-wrap { width: min(980px, 100%); margin: 0 auto; padding: var(--space-4); display: grid; gap: var(--space-4); }
+    .head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+    .head-copy { display: grid; gap: var(--space-1); }
+    .subtitle { margin: 0; }
+    .head-actions { display: flex; gap: var(--space-2); }
+    .icon-btn { font-size: 1.05rem; line-height: 1; }
+    .icon-btn:hover:not(:disabled) { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
+    .spin { display: inline-block; animation: spin 0.8s linear infinite; }
+    .dismiss { width: 1.75rem; height: 1.75rem; border-color: transparent; background: transparent; color: inherit; }
     .tooltip { position: relative; }
     .tooltip::after { content: attr(data-tip); position: absolute; left: 50%; top: calc(100% + 7px);
-      transform: translateX(-50%) translateY(-4px); background: var(--brand); color: var(--brand-text);
-      border-radius: 6px; padding: 0.32rem 0.55rem; font-size: 0.74rem; line-height: 1; white-space: nowrap;
-      opacity: 0; pointer-events: none; box-shadow: var(--shadow-sm); transition: opacity 120ms ease, transform 120ms ease; z-index: 8; }
-    .tooltip:hover::after, .tooltip:focus-visible::after { opacity: 1; transform: translateX(-50%) translateY(0); }
-
+      transform: translateX(-50%); background: var(--text-strong); color: var(--surface); border-radius: var(--radius-sm);
+      padding: 0.3rem 0.55rem; font-size: var(--text-xs); white-space: nowrap; opacity: 0; pointer-events: none;
+      transition: opacity var(--transition-fast); z-index: 8; }
+    .tooltip:hover::after, .tooltip:focus-visible::after { opacity: 1; }
     @keyframes spin { to { transform: rotate(360deg); } }
-    .tabs { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 0.9rem; }
-    .tab { display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.5rem 0.9rem; border: 1px solid var(--border); border-radius: 8px;
-      background: var(--surface); color: var(--muted); font-size: 0.88rem; font-weight: 600; cursor: pointer; }
+    .tabs { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+    .tab { display: inline-flex; align-items: center; gap: var(--space-2); padding: 0.5rem 0.9rem; border: 1px solid var(--border);
+      border-radius: var(--radius-md); background: var(--surface); color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; }
     .tab:hover { color: var(--text); border-color: var(--brand-border); }
     .tab.active { background: var(--brand); color: var(--brand-text); border-color: var(--brand); }
-    .tab-count { font-size: 0.72rem; padding: 0.1rem 0.42rem; border-radius: 999px; background: rgba(255,255,255,0.2); }
-    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1.5rem; box-shadow: var(--shadow-sm); }
-    .card h2 { font-size: 1.05rem; margin: 1.25rem 0 0.75rem; color: var(--text); }
-    .card h2:first-of-type { margin-top: 0; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem; }
-    .field { display: block; margin-bottom: 0.55rem; }
-    .field span { display: block; margin-bottom: 0.3rem; font-size: 0.82rem; font-weight: 600; color: var(--text); }
-    .input { width: 100%; box-sizing: border-box; padding: 0.55rem 0.7rem; border: 1px solid var(--border); border-radius: 6px;
-      font-size: 0.92rem; background: var(--surface-2, var(--surface)); color: var(--text); }
-    .input:focus { outline: none; border-color: var(--brand-border); box-shadow: 0 0 0 2px var(--brand-soft); }
-    .hint { color: var(--muted); font-size: 0.84rem; margin: 0 0 0.6rem; line-height: 1.45; }
+    .tab-count { font-size: var(--text-xs); padding: 0.05rem 0.42rem; border-radius: var(--radius-pill); background: color-mix(in srgb, currentColor 18%, transparent); }
+    .card { padding: var(--space-5); }
+    .card h2 { font-size: var(--text-md); margin: var(--space-5) 0 var(--space-3); padding-top: var(--space-4); border-top: 1px solid var(--border); }
+    .card h2:first-of-type, .int-head h2 { margin-top: 0; padding-top: 0; border-top: 0; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-3); }
+    .field { margin-bottom: var(--space-2); }
+    .err { display: block; margin-top: var(--space-1); color: var(--danger); font-size: var(--text-sm); }
+    .input[aria-invalid='true'] { border-color: var(--danger); }
+    .hint { margin: 0 0 var(--space-2); line-height: 1.45; }
     .hint.warn { color: var(--warning); }
-    .sub-hint { color: var(--muted); font-size: 0.76rem; margin-top: 0.15rem; }
-    .sub-hint a { color: var(--brand); text-decoration: none; margin-left: 0.35rem; }
-    .security-note { border: 1px solid var(--brand-border); background: var(--brand-soft); color: var(--text);
-      border-radius: 8px; padding: 0.85rem 1rem; margin-bottom: 1.15rem; font-size: 0.85rem; }
-    .security-note p { margin: 0.35rem 0 0; color: var(--muted); line-height: 1.45; }
-    .int-section { border: 1px solid var(--border); border-radius: 8px; padding: 1rem; margin-bottom: 1rem; background: var(--surface-2, var(--surface)); }
-    .int-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.65rem; }
-    .int-head h2 { margin: 0 0 0.25rem; }
-    .status-pill { display: inline-flex; align-items: center; padding: 0.22rem 0.6rem; border-radius: 999px; font-size: 0.75rem; font-weight: 600;
+    .sub-hint { color: var(--muted); font-size: var(--text-xs); margin-top: 0.15rem; }
+    .sub-hint a { margin-left: 0.35rem; }
+    .security-note { border: 1px solid var(--brand-border); background: var(--brand-soft); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); margin-bottom: var(--space-4); }
+    .security-note p { margin: 0.35rem 0 0; color: var(--muted); }
+    .int-section { border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-4); margin-bottom: var(--space-4); background: var(--surface-2); }
+    .int-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-3); }
+    .int-head h2 { margin-bottom: var(--space-1); }
+    .status-pill { display: inline-flex; padding: 0.2rem 0.6rem; border-radius: var(--radius-pill); font-size: var(--text-xs); font-weight: 600;
       border: 1px solid var(--border); background: var(--surface); color: var(--muted); white-space: nowrap; }
     .status-pill.ok { border-color: var(--success-border); background: var(--success-soft); color: var(--success); }
-    .cap-badge { display: inline-block; padding: 0.16rem 0.45rem; border-radius: 5px; font-size: 0.74rem; font-weight: 600;
-      border: 1px solid var(--border); background: var(--surface-2, var(--surface)); color: var(--text); }
-    .muted-dash { color: var(--faint); font-size: 0.85rem; }
-    .card h3.sub { font-size: 0.95rem; margin: 1.1rem 0 0.5rem; }
-    .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.6rem; }
-    .chip { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.2rem 0.5rem; border-radius: 12px;
-      background: var(--brand-soft); color: var(--brand); font-size: 0.8rem; }
-    .chip button { border: none; background: none; color: inherit; cursor: pointer; font-size: 0.95rem; line-height: 1; padding: 0; }
-    .repo-search { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.6rem; }
-    .repo-list { max-height: 220px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; padding: 0.6rem; }
-    .repo-list .chk { font-size: 0.85rem; }
-    .checklist { margin: 0 0 0.8rem 1.2rem; color: var(--text); font-size: 0.9rem; }
-    .chk { display: flex; align-items: center; gap: 0.5rem; margin: 0.55rem 0; font-size: 0.9rem; color: var(--text); cursor: pointer; }
-    .chk.compact-chk { margin: 0; font-size: 0.8rem; }
-    .chk.danger-chk { color: var(--danger); font-size: 0.84rem; }
-    .website-editor { border: 1px solid var(--border); border-radius: 8px; padding: 0.8rem; margin-bottom: 0.9rem; }
-    .table-wrap { overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
-    .tbl { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
-    .tbl th, .tbl td { padding: 0.55rem; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; color: var(--text); }
-    .tbl th { background: var(--surface-2); font-weight: 600; color: var(--text); }
-    .tbl td a { color: var(--brand); text-decoration: none; }
-    .row-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
-    .btn-secondary { padding: 0.45rem 0.8rem; border: 1px solid var(--border-strong, var(--border)); border-radius: 6px;
-      background: var(--surface-2, var(--surface)); color: var(--text); cursor: pointer; }
+    .cap-badge { display: inline-block; padding: 0.15rem 0.45rem; border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: 600; border: 1px solid var(--border); background: var(--surface-2); }
+    .muted-dash { color: var(--faint); }
+    .card h3.sub { font-size: var(--text-md); margin: var(--space-4) 0 var(--space-2); }
+    .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: var(--space-2); }
+    .chip { background: var(--brand-soft); color: var(--brand); }
+    .chip button { border: none; background: none; color: inherit; cursor: pointer; font-size: 0.95rem; line-height: 1; padding: 0 0.15rem; }
+    .repo-search { display: flex; gap: var(--space-2); align-items: center; margin-bottom: var(--space-2); }
+    .repo-list { max-height: 220px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-2); }
+    .table-wrap { padding: 0; box-shadow: none; }
+    .tbl .input { min-width: 180px; }
+    .checklist { margin: 0 0 var(--space-3) 1.2rem; }
+    .chk { display: flex; margin: var(--space-2) 0; cursor: pointer; }
+    .chk.compact-chk { margin: 0; font-size: var(--text-sm); }
+    .chk.danger-chk { color: var(--danger); font-size: var(--text-sm); }
     .hidden-input { display: none; }
-    .btn-link { border: none; background: transparent; color: var(--brand); cursor: pointer; padding: 0; }
-    .btn-link.danger { color: var(--danger); }
-    .foot { display: flex; align-items: center; gap: 1rem; margin-top: 1.5rem; }
-    .btn-primary { padding: 0.6rem 1.2rem; background: var(--brand); color: var(--brand-text); border: none; border-radius: 6px; cursor: pointer; }
-    .btn-primary:disabled { opacity: 0.6; cursor: default; }
-    .updated { color: var(--faint); font-size: 0.8rem; }
-    .banner { background: var(--danger-soft); color: var(--danger); border: 1px solid var(--danger-border); border-radius: 6px; padding: 0.6rem 0.75rem; margin-bottom: 1rem; }
-    .banner.ok { background: var(--success-soft); color: var(--success); border-color: var(--success-border); }
-  `]
+    .foot { position: sticky; bottom: 0; z-index: 3; display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap;
+      margin: var(--space-5) calc(-1 * var(--space-5)) calc(-1 * var(--space-5)); padding: var(--space-3) var(--space-5);
+      border-top: 1px solid var(--border); background: var(--surface); border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+    .dirty { color: var(--warning); font-size: var(--text-sm); font-weight: 600; }
+    .updated { color: var(--faint); font-size: var(--text-sm); }
+    .load-fail { display: grid; justify-items: center; gap: var(--space-3); text-align: center; }
+    @media (max-width: 600px) {
+      .set-wrap { padding: var(--space-2); }
+      .card { padding: var(--space-4); }
+      .foot { margin: var(--space-4) calc(-1 * var(--space-4)) calc(-1 * var(--space-4)); padding: var(--space-3) var(--space-4); }
+    }
+`]
 })
 export class SettingsComponent implements OnInit {
   private api = inject(SettingsService);
@@ -517,7 +567,13 @@ export class SettingsComponent implements OnInit {
   aiKeyInputs: Record<string, string> = {};
   clearAiIds = new Set<string>();
   webAuthnOriginsInput = '';
-  readonly activeTab = signal<'general' | 'storage' | 'integrations'>('general');
+  readonly activeTab = signal<SettingsTab>('general');
+  readonly tabs: ReadonlyArray<{ id: SettingsTab; label: string }> = [
+    { id: 'general', label: 'General & Security' },
+    { id: 'storage', label: 'Storage, Auth & GitHub' },
+    { id: 'integrations', label: 'Third-Party Integrations' },
+  ];
+  readonly reposFailed = signal(false);
   readonly connectingGitHub = signal(false);
 
   /** Repository picker for the Packages scan. `selectedRepos` is what gets saved; `repoResults` is
@@ -544,8 +600,34 @@ export class SettingsComponent implements OnInit {
     else if (githubResult === 'error') { this.ok.set(false); this.message.set('Could not connect to GitHub. Check the Client ID/Secret and try again.'); }
   }
 
-  setTab(tab: 'general' | 'storage' | 'integrations'): void {
+  setTab(tab: SettingsTab): void {
     this.activeTab.set(tab);
+  }
+
+  /** WAI-ARIA tabs pattern: arrows/Home/End move between tabs and move focus with the selection. */
+  onTabKey(event: KeyboardEvent): void {
+    const ids = this.tabs.map(t => t.id);
+    const i = ids.indexOf(this.activeTab());
+    let next = -1;
+    if (event.key === 'ArrowRight') next = (i + 1) % ids.length;
+    else if (event.key === 'ArrowLeft') next = (i - 1 + ids.length) % ids.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = ids.length - 1;
+    if (next < 0) return;
+    event.preventDefault();
+    this.setTab(ids[next]);
+    document.getElementById('set-tab-' + ids[next])?.focus();
+  }
+
+  outOfRange(value: unknown, min: number, max: number): boolean {
+    const n = Number(value);
+    return value === null || value === '' || !Number.isInteger(n) || n < min || n > max;
+  }
+
+  /** Origins that aren't a bare `https://host[:port]` — flagged, not blocked; the server has the final say. */
+  invalidOrigins(): string[] {
+    return this.webAuthnOriginsInput.split(/\r?\n/).map(o => o.trim()).filter(Boolean)
+      .filter(o => !/^https:\/\/[^\s/?#]+$/i.test(o));
   }
 
   toggleClearAiKey(providerId: string): void {
@@ -587,9 +669,10 @@ export class SettingsComponent implements OnInit {
 
   searchRepos(): void {
     this.reposLoading.set(true);
+    this.reposFailed.set(false);
     this.packages.repositories(this.repoQuery.trim()).subscribe({
       next: repos => { this.repoResults.set(repos); this.reposLoading.set(false); },
-      error: () => { this.repoResults.set([]); this.reposLoading.set(false); },
+      error: () => { this.repoResults.set([]); this.reposLoading.set(false); this.reposFailed.set(true); },
     });
   }
 
@@ -622,9 +705,17 @@ export class SettingsComponent implements OnInit {
     });
   }
 
-  save(): void {
+  save(form?: NgForm): void {
     const m = this.model();
     if (!m) return;
+    const bad = NUMBER_RANGES.some(([key, min, max]) => this.outOfRange(m[key], min, max));
+    if (bad) {
+      this.ok.set(false);
+      // The offending field may be on another tab; jump there so its inline message is visible.
+      if (this.activeTab() !== 'general') this.setTab('general');
+      this.message.set('Some values are out of range. Fix the highlighted fields on General & Security, then save again.');
+      return;
+    }
     this.busy.set(true);
     this.message.set(null);
     this.api.update(this.toUpdateRequest(m)).subscribe({
@@ -635,6 +726,7 @@ export class SettingsComponent implements OnInit {
         this.webAuthnOriginsInput = s.webAuthnOrigins.join('\n');
         this.clearSecretDrafts();
         this.config.refresh(); // Propagate launcher/branding changes to the cached central config.
+        form?.form.markAsPristine();
         this.ok.set(true);
         this.message.set(s.webAuthnOriginsPendingRestart
           ? 'Settings saved. Restart the identity provider for passkey origin changes to take effect.'
