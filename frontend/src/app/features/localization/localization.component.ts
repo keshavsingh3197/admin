@@ -86,20 +86,20 @@ interface EditRow {
         </brand-button>
       </brand-page-title>
 
-      <nav class="tabs" role="tablist">
-        <button role="tab" [class.on]="tab() === 'locales'" (click)="tab.set('locales')">
+      <nav class="tabs" role="tablist" [attr.aria-label]="i18n.t('admin.i18n.title')">
+        <button type="button" role="tab" [attr.aria-selected]="tab() === 'locales'" [class.on]="tab() === 'locales'" (click)="tab.set('locales')">
           {{ i18n.t('admin.i18n.tab.locales') }}
         </button>
-        <button role="tab" [class.on]="tab() === 'translate'" (click)="tab.set('translate')">
+        <button type="button" role="tab" [attr.aria-selected]="tab() === 'translate'" [class.on]="tab() === 'translate'" (click)="tab.set('translate')">
           {{ i18n.t('admin.i18n.tab.translations') }}
         </button>
-        <button role="tab" [class.on]="tab() === 'io'" (click)="tab.set('io')">
+        <button type="button" role="tab" [attr.aria-selected]="tab() === 'io'" [class.on]="tab() === 'io'" (click)="tab.set('io')">
           {{ i18n.t('admin.i18n.tab.importExport') }}
         </button>
-        <button role="tab" [class.on]="tab() === 'compare'" (click)="tab.set('compare')">
+        <button type="button" role="tab" [attr.aria-selected]="tab() === 'compare'" [class.on]="tab() === 'compare'" (click)="tab.set('compare')">
           Compare languages
         </button>
-        <button role="tab" [class.on]="tab() === 'config'" (click)="tab.set('config')">
+        <button type="button" role="tab" [attr.aria-selected]="tab() === 'config'" [class.on]="tab() === 'config'" (click)="tab.set('config')">
           {{ i18n.t('admin.i18n.tab.config') }}
         </button>
       </nav>

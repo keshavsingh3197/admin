@@ -232,6 +232,16 @@ export class App {
     this.accountOpen.update((open) => !open);
   }
 
+  /**
+   * The skip link's target. Handled here rather than left to the browser: with `<base href="/">` a
+   * bare `#main-content` resolves against the base, so on any deep route the native jump would be a
+   * full navigation to `/#main-content` instead of a focus move.
+   */
+  skipToContent(event: Event): void {
+    event.preventDefault();
+    document.getElementById('main-content')?.focus();
+  }
+
   openPalette(): void {
     this.paletteOpen.set(true);
   }

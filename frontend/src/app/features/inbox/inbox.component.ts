@@ -44,7 +44,8 @@ interface InboxTab {
     <div class="inbox">
       <nav class="sources" aria-label="Message sources">
         @for (tab of visibleTabs(); track tab.path) {
-          <a class="source" [routerLink]="tab.path" routerLinkActive="on" [title]="tab.hint">
+          <a class="source" [routerLink]="tab.path" routerLinkActive="on" ariaCurrentWhenActive="page"
+             [title]="tab.hint">
             <span class="ico" aria-hidden="true">{{ tab.icon }}</span>
             <span class="label">{{ tab.label }}</span>
             @if (tab.count() > 0) {

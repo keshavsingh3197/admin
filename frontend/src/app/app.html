@@ -1,6 +1,9 @@
 @let signedIn = auth.isAuthenticated() && (!permissionsLoaded() || hasAppAccess());
 
 <app-global-loader />
+<!-- First tab stop on every page: jumps keyboard and screen-reader users past the sidebar and
+     topbar straight to the routed content. Invisible until it receives focus. -->
+<a class="skip-link" href="#main-content" (click)="skipToContent($event)">Skip to main content</a>
 <div class="app-shell" [class.signed-in]="signedIn" [class.rail]="sidebarCollapsed()">
 
   @if (signedIn) {
@@ -22,8 +25,8 @@
           <div class="nav-group">
             <p class="nav-group-label">{{ groupLabel(group) }}</p>
             @for (link of group.links; track link.path) {
-              <a [routerLink]="link.path" routerLinkActive="active" (click)="closeNav()"
-                 [title]="linkLabel(link)">
+              <a [routerLink]="link.path" routerLinkActive="active" ariaCurrentWhenActive="page"
+                 (click)="closeNav()" [title]="linkLabel(link)">
                 <span class="nav-ico" aria-hidden="true">{{ link.icon }}</span>
                 <span class="nav-label">{{ linkLabel(link) }}</span>
               </a>
@@ -50,7 +53,9 @@
           <span class="hamburger" aria-hidden="true"></span>
         </button>
 
-        <h1 class="topbar-title">{{ currentPageLabel() }}</h1>
+        <!-- Not a heading: every routed page renders its own <h1>, and two per page muddles the
+             outline a screen reader announces. -->
+        <p class="topbar-title">{{ currentPageLabel() }}</p>
 
         <div class="topbar-actions">
           <!-- Doubles as the search affordance: the palette searches pages, and Enter on a free-text
@@ -90,13 +95,15 @@
 
           <div class="account-menu" [class.open]="accountOpen()">
             <button class="account-trigger" type="button" (click)="toggleAccount()"
-                    [attr.aria-expanded]="accountOpen()">
+                    aria-controls="account-panel"
+                    [attr.aria-expanded]="accountOpen()"
+                    [attr.aria-label]="auth.user()?.displayName || null">
               <app-avatar [userId]="auth.user()?.id" [displayName]="auth.user()?.displayName || 'U'"
                           [hasAvatar]="!!auth.user()?.hasAvatar" [size]="28" />
               <span class="user-name">{{ auth.user()?.displayName }}</span>
               <span class="caret" aria-hidden="true">▾</span>
             </button>
-            <div class="account-panel">
+            <div class="account-panel" id="account-panel">
               <div class="account-summary">
                 <strong>{{ auth.user()?.displayName }}</strong>
                 <small class="truncate">{{ auth.user()?.email }}</small>
@@ -122,7 +129,7 @@
       </header>
     }
 
-    <main class="app-main">
+    <main class="app-main" id="main-content" tabindex="-1">
       @if (auth.isAuthenticated() && permissionsLoaded() && !hasAppAccess()) {
         <div class="no-app-access">
           <span aria-hidden="true">🚫</span>
@@ -136,7 +143,7 @@
           <div class="banner access-denied-banner" role="alert">
             <span aria-hidden="true">🚫</span>
             <span class="grow">You don't have access to {{ message }}. Ask an administrator to grant it on the Roles page.</span>
-            <button type="button" (click)="dismissAccessDenied()" aria-label="Dismiss">✕</button>
+            <button type="button" class="banner-dismiss" (click)="dismissAccessDenied()" aria-label="Dismiss">✕</button>
           </div>
         }
         <router-outlet />

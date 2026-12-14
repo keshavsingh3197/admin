@@ -1,6 +1,6 @@
 .family-devices-page { padding: 24px; max-width: 1300px; margin: 0 auto; }
 .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 16px; }
-.page-header h2 { font-size: 1.6rem; font-weight: 700; margin: 0 0 4px; color: var(--text-strong); }
+.page-header h1 { font-size: 1.6rem; font-weight: 700; margin: 0 0 4px; color: var(--text-strong); }
 .subtitle { margin: 0; color: var(--muted); font-size: 0.95rem; }
 .header-actions { display: flex; gap: 12px; }
 
