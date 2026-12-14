@@ -86,37 +86,37 @@ interface EditRow {
         </brand-button>
       </brand-page-title>
 
-      <nav class="tabs" role="tablist" [attr.aria-label]="i18n.t('admin.i18n.title')">
-        <button type="button" role="tab" [attr.aria-selected]="tab() === 'locales'" [class.on]="tab() === 'locales'" (click)="tab.set('locales')">
-          {{ i18n.t('admin.i18n.tab.locales') }}
-        </button>
-        <button type="button" role="tab" [attr.aria-selected]="tab() === 'translate'" [class.on]="tab() === 'translate'" (click)="tab.set('translate')">
-          {{ i18n.t('admin.i18n.tab.translations') }}
-        </button>
-        <button type="button" role="tab" [attr.aria-selected]="tab() === 'io'" [class.on]="tab() === 'io'" (click)="tab.set('io')">
-          {{ i18n.t('admin.i18n.tab.importExport') }}
-        </button>
-        <button type="button" role="tab" [attr.aria-selected]="tab() === 'compare'" [class.on]="tab() === 'compare'" (click)="tab.set('compare')">
-          Compare languages
-        </button>
-        <button type="button" role="tab" [attr.aria-selected]="tab() === 'config'" [class.on]="tab() === 'config'" (click)="tab.set('config')">
-          {{ i18n.t('admin.i18n.tab.config') }}
-        </button>
-      </nav>
+      <div class="tabs" role="tablist" [attr.aria-label]="i18n.t('admin.i18n.title')" (keydown)="onTabKey($event)">
+        @for (t of tabs(); track t.id) {
+          <button type="button" role="tab" [id]="'loc-tab-' + t.id" aria-controls="loc-panel"
+                  [attr.aria-selected]="tab() === t.id" [attr.tabindex]="tab() === t.id ? 0 : -1"
+                  [class.on]="tab() === t.id" (click)="tab.set(t.id)">{{ t.label }}</button>
+        }
+      </div>
 
+      @if (error()) {
+        <div class="banner" role="alert">
+          <span class="grow">{{ error() }}</span>
+          <button type="button" class="icon-btn dismiss" aria-label="Dismiss error" (click)="error.set(null)">×</button>
+        </div>
+      }
+      <p class="sr-only" role="status" aria-live="polite">{{ message() }}</p>
+
+      <div id="loc-panel" role="tabpanel" [attr.aria-labelledby]="'loc-tab-' + tab()" [attr.aria-busy]="busy()">
       <!-- ============================ Languages ============================ -->
       @if (tab() === 'locales') {
         <section class="panel">
           <div class="panel-head">
             <h2>{{ i18n.t('admin.i18n.tab.locales') }}</h2>
-            <button class="btn primary sm" (click)="newLocale()">+ Add language</button>
+            <button type="button" class="btn primary sm" (click)="newLocale()">+ Add language</button>
           </div>
 
+          <div class="table-scroll">
           <table class="table">
             <thead>
               <tr>
-                <th>Code</th><th>Name</th><th>Native</th><th>Dir</th><th>Fallback</th>
-                <th class="num">Strings</th><th>State</th><th></th>
+                <th scope="col">Code</th><th scope="col">Name</th><th scope="col">Native</th><th scope="col">Dir</th><th scope="col">Fallback</th>
+                <th scope="col" class="num">Strings</th><th scope="col">State</th><th scope="col"><span class="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
@@ -127,70 +127,76 @@ interface EditRow {
                   <td>{{ l.icon }} {{ l.nativeName }}</td>
                   <td>{{ l.direction }}</td>
                   <td>{{ l.fallbackCode || '—' }}</td>
-                  <td class="num">{{ l.translatedCount }}</td>
+                  <td class="num">{{ l.translatedCount | number }}</td>
                   <td>
                     @if (l.isDefault) { <span class="tag live">default</span> }
                     @else if (l.isEnabled) { <span class="tag live">enabled</span> }
                     @else { <span class="tag">disabled</span> }
                   </td>
                   <td class="right">
-                    <button class="btn ghost xs" (click)="editLocale(l)">Edit</button>
+                    <button type="button" class="btn ghost xs" (click)="editLocale(l)" [attr.aria-label]="'Edit ' + l.englishName">Edit</button>
                     @if (!l.isDefault) {
-                      <button class="btn danger xs" (click)="removeLocale(l)">Delete</button>
+                      <button type="button" class="btn danger xs" (click)="removeLocale(l)" [attr.aria-label]="'Delete ' + l.englishName">Delete</button>
                     }
                   </td>
                 </tr>
               }
               @if (!locales().length) {
-                <tr><td colspan="8" class="muted pad">No languages registered.</td></tr>
+                <tr><td colspan="8" class="muted pad center">{{ busy() ? i18n.t('common.state.loading') : 'No languages registered.' }}</td></tr>
               }
             </tbody>
           </table>
+          </div>
 
           @if (localeDraft; as d) {
-            <div class="modal-backdrop" (click)="localeDraft = null">
-              <div class="modal-panel" (click)="$event.stopPropagation()">
-                <div class="form card">
-                  <h3>{{ isNewLocale ? 'Add language' : 'Edit ' + d.code }}</h3>
+            <div class="modal-backdrop" (click)="closeLocale()">
+              <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="loc-dlg-title"
+                   (click)="$event.stopPropagation()" (keydown)="trapFocus($event)">
+                <form class="form card" (ngSubmit)="saveLocale()" novalidate>
+                  <h3 id="loc-dlg-title">{{ isNewLocale ? 'Add language' : 'Edit ' + d.code }}</h3>
                   <div class="grid-3">
-                    <label class="field"><span>Code</span>
-                      <input class="input" [(ngModel)]="d.code" [readonly]="!isNewLocale" placeholder="hi"></label>
-                    <label class="field"><span>Name (English)</span>
-                      <input class="input" [(ngModel)]="d.englishName" placeholder="Hindi"></label>
+                    <label class="field"><span>Code <abbr class="req" title="required">*</abbr></span>
+                      <input class="input" name="code" [(ngModel)]="d.code" [readonly]="!isNewLocale" placeholder="hi" data-autofocus
+                             required aria-required="true" [attr.aria-invalid]="draftSubmitted && !d.code.trim()">
+                      @if (draftSubmitted && !d.code.trim()) { <small class="err">Code is required.</small> }</label>
+                    <label class="field"><span>Name (English) <abbr class="req" title="required">*</abbr></span>
+                      <input class="input" name="englishName" [(ngModel)]="d.englishName" placeholder="Hindi"
+                             required aria-required="true" [attr.aria-invalid]="draftSubmitted && !d.englishName.trim()">
+                      @if (draftSubmitted && !d.englishName.trim()) { <small class="err">Name is required.</small> }</label>
                     <label class="field"><span>Name (native)</span>
-                      <input class="input" [(ngModel)]="d.nativeName" placeholder="हिन्दी"></label>
+                      <input class="input" name="nativeName" [(ngModel)]="d.nativeName" placeholder="हिन्दी"></label>
                     <label class="field"><span>Icon</span>
-                      <input class="input" [(ngModel)]="d.icon" placeholder="🇮🇳"></label>
+                      <input class="input" name="icon" [(ngModel)]="d.icon" placeholder="🇮🇳"></label>
                     <label class="field"><span>Direction</span>
-                      <select class="input" [(ngModel)]="d.direction">
+                      <select class="input" name="direction" [(ngModel)]="d.direction">
                         <option value="ltr">ltr</option><option value="rtl">rtl</option>
                       </select></label>
                     <label class="field"><span>Fallback language</span>
-                      <select class="input" [(ngModel)]="d.fallbackCode">
+                      <select class="input" name="fallbackCode" [(ngModel)]="d.fallbackCode">
                         <option value="">(default language)</option>
                         @for (l of locales(); track l.code) {
                           @if (l.code !== d.code) { <option [value]="l.code">{{ l.code }} — {{ l.englishName }}</option> }
                         }
                       </select></label>
                     <label class="field"><span>Sort order</span>
-                      <input class="input" type="number" [(ngModel)]="d.sortOrder"></label>
+                      <input class="input" type="number" name="sortOrder" [(ngModel)]="d.sortOrder"></label>
                     <label class="field"><span>Date format</span>
-                      <input class="input" [(ngModel)]="d.dateFormat" placeholder="dd MMM yyyy"></label>
+                      <input class="input" name="dateFormat" [(ngModel)]="d.dateFormat" placeholder="dd MMM yyyy"></label>
                     <label class="field"><span>Currency</span>
-                      <input class="input" [(ngModel)]="d.currencyCode" placeholder="INR"></label>
+                      <input class="input" name="currencyCode" [(ngModel)]="d.currencyCode" placeholder="INR"></label>
                   </div>
                   <div class="row-actions">
-                    <label class="check"><input type="checkbox" [(ngModel)]="d.isEnabled"> Enabled (visible to visitors)</label>
-                    <label class="check"><input type="checkbox" [(ngModel)]="d.isDefault"> Default language</label>
+                    <label class="check"><input type="checkbox" name="isEnabled" [(ngModel)]="d.isEnabled"> Enabled (visible to visitors)</label>
+                    <label class="check"><input type="checkbox" name="isDefault" [(ngModel)]="d.isDefault"> Default language</label>
                     <span class="spacer"></span>
-                    <brand-button size="sm" (clicked)="saveLocale()" [disabled]="busy()">Save</brand-button>
-                    <brand-button variant="secondary" size="sm" (clicked)="localeDraft = null">Cancel</brand-button>
+                    <button type="button" class="btn secondary sm" (click)="closeLocale()">Cancel</button>
+                    <button type="submit" class="btn primary sm" [class.btn-spin]="busy()" [disabled]="busy()">Save</button>
                   </div>
                   <p class="muted small">
                     An untranslated key renders the fallback language's string instead of a blank. The
                     default language is the last-resort fallback, so it can be neither disabled nor deleted.
                   </p>
-                </div>
+                </form>
               </div>
             </div>
           }
@@ -198,9 +204,10 @@ interface EditRow {
           @if (coverage().length) {
             <brand-card [heading]="i18n.t('admin.i18n.coverage')">
               <brand-bar-chart [points]="coverageChartPoints()"></brand-bar-chart>
+              <div class="table-scroll">
               <table class="table compact">
-                <thead><tr><th>Language</th><th class="num">Keys</th><th class="num">Translated</th>
-                  <th class="num">Missing</th><th class="num">Needs review</th><th>Complete</th></tr></thead>
+                <thead><tr><th scope="col">Language</th><th scope="col" class="num">Keys</th><th scope="col" class="num">Translated</th>
+                  <th scope="col" class="num">Missing</th><th scope="col" class="num">Needs review</th><th scope="col">Complete</th></tr></thead>
                 <tbody>
                   @for (c of coverage(); track c.locale) {
                     <tr>
@@ -209,7 +216,8 @@ interface EditRow {
                       <td class="num">{{ c.translatedKeys }}</td>
                       <td class="num" [class.warn]="c.missingKeys > 0">
                         @if (c.missingKeys > 0) {
-                          <button class="link-btn" (click)="viewMissing(c.locale)"
+                          <button type="button" class="link-btn" (click)="viewMissing(c.locale)"
+                                  [attr.aria-label]="'Show ' + c.missingKeys + ' missing keys for ' + c.locale"
                                   title="Show the missing keys for this language and configure them">
                             {{ c.missingKeys }}
                           </button>
@@ -217,13 +225,15 @@ interface EditRow {
                       </td>
                       <td class="num">{{ c.needsReviewKeys }}</td>
                       <td>
-                        <div class="bar"><span [style.width.%]="percent(c)"></span></div>
+                        <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="percent(c)"
+                             [attr.aria-label]="c.locale + ' complete'"><span [style.width.%]="percent(c)"></span></div>
                         <small class="muted">{{ percent(c) }}%</small>
                       </td>
                     </tr>
                   }
                 </tbody>
               </table>
+              </div>
             </brand-card>
           }
         </section>
@@ -247,7 +257,7 @@ interface EditRow {
                   @for (ns of namespaces(); track ns) { <option [value]="ns">{{ ns }}</option> }
                 </select></label>
               <label class="inline"><span>{{ i18n.t('common.actions.search') }}</span>
-                <input class="input" [ngModel]="search()" (ngModelChange)="setSearch($event)"
+                <input class="input" type="search" [ngModel]="search()" (ngModelChange)="setSearch($event)"
                        placeholder="key or text"></label>
               <label class="check">
                 <input type="checkbox" [ngModel]="missingOnly()" (ngModelChange)="setMissingOnly($event)">
@@ -262,18 +272,20 @@ interface EditRow {
             rejected, so a string can never inject HTML into a page.
           </p>
 
-          <table class="table">
+          <div class="table-scroll tall">
+          <table class="table sticky-head">
             <thead>
               <tr>
-                <th class="k">Key</th>
-                <th>{{ i18n.t('admin.i18n.sourceText') }}</th>
-                <th>{{ i18n.t('admin.i18n.translation') }}</th>
+                <th scope="col" class="k">Key</th>
+                <th scope="col">{{ i18n.t('admin.i18n.sourceText') }}</th>
+                <th scope="col">{{ i18n.t('admin.i18n.translation') }}</th>
               </tr>
             </thead>
             <tbody>
               @for (row of rows(); track row.namespace + '.' + row.key; let idx = $index) {
                 <tr [class.dirty]="row.value !== row.original">
-                  <td class="k"><code>{{ row.namespace }}.{{ row.key }}</code></td>
+                  <td class="k"><code>{{ row.namespace }}.{{ row.key }}</code>
+                    @if (row.needsReview) { <span class="tag warn-tag">review</span> }</td>
                   <td class="src">{{ row.source }}</td>
                   <td>
                     <input class="input" [(ngModel)]="row.value"
@@ -282,15 +294,16 @@ interface EditRow {
                   </td>
                 </tr>
               }
-              @if (!rows().length && !busy()) {
-                <tr><td colspan="3" class="muted pad">{{ i18n.t('common.state.empty') }}</td></tr>
+              @if (!rows().length) {
+                <tr><td colspan="3" class="muted pad center">{{ busy() ? i18n.t('common.state.loading') : i18n.t('common.state.empty') }}</td></tr>
               }
             </tbody>
           </table>
+          </div>
 
           <div class="row-actions sticky">
             <brand-pagination [skip]="skip()" [take]="take" [total]="total()" [busy]="busy()" (pageChange)="page($event)">
-              {{ total() }} keys · showing {{ rows().length }} · {{ dirtyCount() }} unsaved
+              {{ total() | number }} keys · showing {{ rows().length }} · <span [class.warn]="dirtyCount() > 0">{{ dirtyCount() }} unsaved</span>
             </brand-pagination>
             <brand-button size="sm" (clicked)="saveRows()" [disabled]="busy() || dirtyCount() === 0">
               {{ i18n.t('common.actions.save') }} ({{ dirtyCount() }})
@@ -373,7 +386,7 @@ interface EditRow {
               </label>
 
               <label class="field"><span>Upload a file</span>
-                <input #fileInput class="input" type="file"
+                <input #fileInput class="input" type="file" [disabled]="busy()"
                        accept=".json,.csv,.xlsx,.zip,text/csv,application/json,application/zip,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                        (change)="uploadFile($event)"></label>
               <p class="muted small">A single-language file is sent straight to the server — the format
@@ -389,12 +402,12 @@ interface EditRow {
                     <option value="json">JSON</option><option value="csv">CSV</option>
                   </select></label>
                 <span class="spacer"></span>
-                <button class="btn primary sm" (click)="doImport()"
+                <button type="button" class="btn primary sm" (click)="doImport()"
                         [disabled]="busy() || !importPayload.trim()">Import pasted payload</button>
               </div>
 
               @if (importResult(); as r) {
-                <div class="result">
+                <div class="result" role="status">
                   <p><strong>{{ r.created }}</strong> created ·
                      <strong>{{ r.updated }}</strong> updated ·
                      <strong>{{ r.deleted }}</strong> removed ·
@@ -420,7 +433,7 @@ interface EditRow {
               Pick two or more languages to see, key by key, which are configured and which are still
               missing. Click a missing cell to jump straight to that key in the translation editor.
             </p>
-            <div class="filters">
+            <div class="filters" role="group" aria-label="Languages to compare">
               @for (l of locales(); track l.code) {
                 <label class="check">
                   <input type="checkbox" [checked]="compareLocales().includes(l.code)"
@@ -442,14 +455,15 @@ interface EditRow {
           </brand-card>
 
           @if (compareLoading()) {
-            <p class="muted small pad">Loading…</p>
+            <p class="muted small pad" role="status">{{ i18n.t('common.state.loading') }}</p>
           } @else if (compareRows().length) {
             <brand-card>
-              <table class="table compact">
+              <div class="table-scroll tall">
+              <table class="table compact sticky-head">
                 <thead>
                   <tr>
-                    <th>Key</th><th>Source</th>
-                    @for (code of compareLocales(); track code) { <th>{{ code }}</th> }
+                    <th scope="col">Key</th><th scope="col">Source</th>
+                    @for (code of compareLocales(); track code) { <th scope="col">{{ code }}</th> }
                   </tr>
                 </thead>
                 <tbody>
@@ -460,7 +474,8 @@ interface EditRow {
                       @for (code of compareLocales(); track code) {
                         <td>
                           @if (isMissing(row, code)) {
-                            <button class="btn danger xs" (click)="configureMissing(row, code)">
+                            <button type="button" class="btn danger xs" (click)="configureMissing(row, code)"
+                                    [attr.aria-label]="'Missing ' + code + ' for ' + row.namespace + '.' + row.key + ' — configure'">
                               Missing — configure
                             </button>
                           } @else {
@@ -477,7 +492,8 @@ interface EditRow {
                   }
                 </tbody>
               </table>
-              <p class="muted small">
+              </div>
+              <p class="muted small" aria-live="polite">
                 {{ compareVisibleRows().length }} of {{ compareRows().length }} keys shown.
               </p>
             </brand-card>
@@ -497,12 +513,12 @@ interface EditRow {
                   @for (g of configGroups(); track g) { <option [value]="g">{{ g }}</option> }
                 </select></label>
               <label class="inline"><span>{{ i18n.t('common.actions.search') }}</span>
-                <input class="input" [ngModel]="configSearch()" (ngModelChange)="setConfigSearch($event)"
+                <input class="input" type="search" [ngModel]="configSearch()" (ngModelChange)="setConfigSearch($event)"
                        placeholder="key or description"></label>
             </div>
             <div class="ops">
-              <button class="btn ghost sm" (click)="exportConfig()" [disabled]="busy()">Export</button>
-              <button class="btn primary sm" (click)="newConfigEntry()">+ New key</button>
+              <button type="button" class="btn ghost sm" (click)="exportConfig()" [disabled]="busy()">Export</button>
+              <button type="button" class="btn primary sm" (click)="newConfigEntry()">+ New key</button>
             </div>
           </div>
 
@@ -513,8 +529,9 @@ interface EditRow {
             @if (configMeta(); as m) { Allowed hosts: <code>{{ m.allowedHosts.join(', ') }}</code>. }
           </p>
 
+          <div class="table-scroll">
           <table class="table">
-            <thead><tr><th>Key</th><th>Type</th><th>Value</th><th>Scope</th><th></th></tr></thead>
+            <thead><tr><th scope="col">Key</th><th scope="col">Type</th><th scope="col">Value</th><th scope="col">Scope</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
             <tbody>
               @for (e of configEntries(); track e.key) {
                 <tr>
@@ -534,7 +551,7 @@ interface EditRow {
                       <span class="icon-preview">{{ e.value || e.defaultValue }}</span>
                       <code>{{ e.value || e.defaultValue }}</code>
                     } @else if (e.valueType === 'color') {
-                      <span class="swatch" [style.background]="e.value || e.defaultValue"></span>
+                      <span class="swatch" aria-hidden="true" [style.background]="e.value || e.defaultValue"></span>
                       <code>{{ e.value || e.defaultValue }}</code>
                     } @else {
                       <code class="clip">{{ e.value || e.defaultValue }}</code>
@@ -545,58 +562,64 @@ interface EditRow {
                     @if (e.isSecret) { <span class="tag warn-tag">secret</span> }
                   </td>
                   <td class="right">
-                    <button class="btn ghost xs" (click)="editConfigEntry(e)">Edit</button>
+                    <button type="button" class="btn ghost xs" (click)="editConfigEntry(e)" [attr.aria-label]="'Edit ' + e.key">Edit</button>
                     @if (!e.isSystem) {
-                      <button class="btn danger xs" (click)="removeConfigEntry(e)">Delete</button>
+                      <button type="button" class="btn danger xs" (click)="removeConfigEntry(e)" [attr.aria-label]="'Delete ' + e.key">Delete</button>
                     }
                   </td>
                 </tr>
               }
-              @if (!configEntries().length && !busy()) {
-                <tr><td colspan="5" class="muted pad">{{ i18n.t('common.state.empty') }}</td></tr>
+              @if (configFailed()) {
+                <tr><td colspan="5" class="muted pad center" role="alert">{{ i18n.t('common.state.error') }}
+                  <button type="button" class="btn ghost xs" (click)="loadConfig()">{{ i18n.t('common.actions.retry') }}</button></td></tr>
+              } @else if (!configEntries().length && !busy()) {
+                <tr><td colspan="5" class="muted pad center">{{ i18n.t('common.state.empty') }}</td></tr>
               }
             </tbody>
           </table>
+          </div>
 
           @if (configDraft; as d) {
-            <div class="modal-backdrop" (click)="configDraft = null">
-              <div class="modal-panel" (click)="$event.stopPropagation()">
-                <div class="form card">
-                  <h3>{{ isNewConfig ? 'New configuration key' : 'Edit ' + d.key }}</h3>
+            <div class="modal-backdrop" (click)="closeConfig()">
+              <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="cfg-dlg-title"
+                   (click)="$event.stopPropagation()" (keydown)="trapFocus($event)">
+                <form class="form card" (ngSubmit)="saveConfigEntry()" novalidate>
+                  <h3 id="cfg-dlg-title">{{ isNewConfig ? 'New configuration key' : 'Edit ' + d.key }}</h3>
                   <div class="grid-3">
-                    <label class="field"><span>Key</span>
-                      <input class="input" [(ngModel)]="d.key" [readonly]="!isNewConfig"
-                             placeholder="ui.icon.home"></label>
+                    <label class="field"><span>Key <abbr class="req" title="required">*</abbr></span>
+                      <input class="input mono" name="key" [(ngModel)]="d.key" [readonly]="!isNewConfig" data-autofocus
+                             placeholder="ui.icon.home" required aria-required="true" [attr.aria-invalid]="draftSubmitted && !d.key.trim()">
+                      @if (draftSubmitted && !d.key.trim()) { <small class="err">Key is required.</small> }</label>
                     <label class="field"><span>Group</span>
-                      <input class="input" [(ngModel)]="d.group" placeholder="icons"></label>
+                      <input class="input" name="group" [(ngModel)]="d.group" placeholder="icons"></label>
                     <label class="field"><span>Type</span>
-                      <select class="input" [(ngModel)]="d.valueType" [disabled]="configIsSystem">
+                      <select class="input" name="valueType" [(ngModel)]="d.valueType" [disabled]="configIsSystem">
                         @for (t of valueTypes(); track t) { <option [value]="t">{{ t }}</option> }
                       </select></label>
                     <label class="field"><span>Scope</span>
-                      <select class="input" [(ngModel)]="d.scope" [disabled]="configIsSystem">
+                      <select class="input" name="scope" [(ngModel)]="d.scope" [disabled]="configIsSystem">
                         @for (s of scopes(); track s) { <option [value]="s">{{ s }}</option> }
                       </select></label>
                     <label class="field"><span>Default value</span>
-                      <input class="input" [(ngModel)]="d.defaultValue"></label>
+                      <input class="input" name="defaultValue" [(ngModel)]="d.defaultValue"></label>
                   </div>
                   <label class="field"><span>Value @if (configIsSecret) { <em>(write-only)</em> }</span>
-                    <textarea class="input mono" rows="3" [(ngModel)]="d.value" spellcheck="false"
+                    <textarea class="input mono" rows="3" name="value" [(ngModel)]="d.value" spellcheck="false"
                               [placeholder]="configIsSecret ? 'Leave blank to keep the stored secret' : ''"></textarea></label>
                   <label class="field"><span>Description</span>
-                    <input class="input" [(ngModel)]="d.description"></label>
+                    <input class="input" name="description" [(ngModel)]="d.description"></label>
                   <div class="row-actions">
                     <label class="check">
-                      <input type="checkbox" [(ngModel)]="d.localized" [disabled]="configIsSecret">
+                      <input type="checkbox" name="localized" [(ngModel)]="d.localized" [disabled]="configIsSecret">
                       Value is a translation key
                     </label>
                     <label class="check">
-                      <input type="checkbox" [(ngModel)]="d.isSecret" [disabled]="configIsSystem">
+                      <input type="checkbox" name="isSecret" [(ngModel)]="d.isSecret" [disabled]="configIsSystem">
                       Secret (encrypted, never served)
                     </label>
                     <span class="spacer"></span>
-                    <brand-button size="sm" (clicked)="saveConfigEntry()" [disabled]="busy()">Save</brand-button>
-                    <brand-button variant="secondary" size="sm" (clicked)="configDraft = null">Cancel</brand-button>
+                    <button type="button" class="btn secondary sm" (click)="closeConfig()">Cancel</button>
+                    <button type="submit" class="btn primary sm" [class.btn-spin]="busy()" [disabled]="busy()">Save</button>
                   </div>
                   @if (configIsSystem) {
                     <p class="muted small">
@@ -604,85 +627,103 @@ interface EditRow {
                       default and description are editable, and it cannot be deleted.
                     </p>
                   }
-                </div>
+                </form>
               </div>
             </div>
           }
         </section>
       }
 
-      @if (message()) { <p class="message">{{ message() }}</p> }
-      @if (error()) { <div class="toast" (click)="error.set(null)">{{ error() }}</div> }
+      </div>
+      @if (message()) { <p class="message" aria-hidden="true">{{ message() }}</p> }
     </div>
   `,
   styles: [`
-    .page { padding:1.5rem; max-width:1250px; margin:0 auto; }
-    h2 { margin:0; font-size:1.05rem; }
-    h3 { margin:0 0 .6rem; font-size:.95rem; }
-    .subtitle { color:var(--muted); font-size:.88rem; margin:.2rem 0 0; max-width:70ch; }
-    .ops { display:flex; gap:.5rem; align-items:flex-end; flex-wrap:wrap; }
-    .tabs { display:flex; gap:.25rem; margin:1.1rem 0 0; border-bottom:1px solid var(--border); flex-wrap:wrap; }
-    .tabs button { background:none; border:none; border-bottom:2px solid transparent; color:var(--muted);
-      padding:.5rem .85rem; cursor:pointer; font-size:.9rem; }
-    .tabs button.on { color:var(--text); border-bottom-color:var(--brand); font-weight:600; }
-    .panel { margin-top:1rem; }
-    .panel-head { display:flex; align-items:center; justify-content:space-between; gap:1rem; margin-bottom:.6rem; }
-    .panel-head.wrap { flex-wrap:wrap; align-items:flex-end; }
-    .filters { display:flex; gap:.6rem; flex-wrap:wrap; align-items:flex-end; }
-    .inline { display:flex; flex-direction:column; gap:.15rem; font-size:.78rem; color:var(--muted); }
-    .card { border:1px solid var(--border); border-radius:12px; background:var(--surface); padding:1rem; margin-top:1rem; }
-    .form.card { border-color:var(--brand-border); }
-    .table { width:100%; border-collapse:collapse; font-size:.86rem; background:var(--surface);
-      border:1px solid var(--border); border-radius:12px; overflow:hidden; }
-    .table th, .table td { text-align:left; padding:.5rem .65rem; border-bottom:1px solid var(--border);
-      vertical-align:top; }
-    .table th { font-size:.74rem; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
-    .table.compact td, .table.compact th { padding:.35rem .6rem; }
-    .table tr.on { background:color-mix(in srgb, var(--brand) 10%, var(--surface)); }
-    .table tr.dirty td { background:color-mix(in srgb, var(--brand) 7%, var(--surface)); }
-    .num, .right { text-align:right; }
-    .k { width:26%; }
-    .src { color:var(--muted); width:32%; }
-    .val { max-width:34ch; }
-    .clip { display:inline-block; max-width:34ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
-      vertical-align:bottom; }
-    .grid-2 { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:.7rem; }
-    .grid-2.wide { grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); gap:1rem; }
-    .grid-3 { display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:.7rem; }
-    .field { display:flex; flex-direction:column; gap:.2rem; font-size:.78rem; color:var(--muted); }
-    .check { display:inline-flex; align-items:center; gap:.35rem; font-size:.82rem; }
-    .row-actions { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; margin-top:.8rem; }
-    .row-actions.sticky { position:sticky; bottom:0; background:var(--bg); padding:.6rem 0; border-top:1px solid var(--border); }
-    .spacer { flex:1; }
-    .modal-backdrop { position:fixed; inset:0; background:rgba(10, 16, 28, .55); display:flex;
-      align-items:flex-start; justify-content:center; padding:6vh 1rem; overflow-y:auto; z-index:200; }
-    .modal-panel { width:100%; max-width:640px; }
-    .modal-panel .form.card { margin-top:0; box-shadow:0 16px 40px rgba(0, 0, 0, .35); }
-    .muted { color:var(--muted); }
-    .small { font-size:.78rem; }
-    .pad { padding:.9rem; }
-    /* Status hues stay fixed across themes (a red is still a warning in dark mode); blending them with
-       var(--surface)/var(--border) via color-mix keeps contrast correct in light, dark and brand themes. */
-    :host { --st-good:var(--success); --st-warning:var(--warning); --st-critical:var(--danger); }
-    .warn { color:var(--st-warning); font-weight:600; }
-    .tag { font-size:.68rem; background:var(--bg); border:1px solid var(--border); border-radius:99px;
-      padding:.05rem .45rem; color:var(--muted); }
-    .tag.live { color:var(--st-good); border-color:color-mix(in srgb, var(--st-good) 55%, var(--border)); }
-    .tag.warn-tag { color:var(--st-warning); border-color:color-mix(in srgb, var(--st-warning) 55%, var(--border)); }
-    .link-btn { background:none; border:none; padding:0; margin:0; font:inherit; color:inherit;
-      text-decoration:underline; cursor:pointer; }
-    .bar { height:6px; background:var(--bg); border-radius:99px; overflow:hidden; min-width:80px; }
-    .bar span { display:block; height:100%; background:var(--brand); }
-    .swatch { display:inline-block; width:14px; height:14px; border-radius:4px; border:1px solid var(--border);
-      vertical-align:-2px; margin-right:.35rem; }
-    .icon-preview { font-size:1.05rem; margin-right:.35rem; }
-    .mono { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .result { margin-top:.7rem; font-size:.82rem; }
-    .result ul { margin:.3rem 0 0; padding-left:1.1rem; color:var(--st-warning); }
-    .message { margin-top:1rem; color:var(--st-good); font-size:.85rem; }
-    .toast { position:fixed; bottom:1rem; left:50%; transform:translateX(-50%); background:var(--danger-soft); color:var(--danger);
-      border:1px solid var(--danger-border); border-radius:8px; padding:.6rem 1rem; z-index:50; cursor:pointer; }
-    @media (max-width: 760px) { .k, .src { width:auto; } }
+    .page { padding: var(--space-5); max-width: 1250px; margin: 0 auto; }
+    h2 { font-size: var(--text-md); }
+    h3 { margin: 0 0 var(--space-3); font-size: var(--text-md); }
+    .ops { display: flex; gap: var(--space-2); align-items: flex-end; flex-wrap: wrap; }
+    .tabs { display: flex; gap: var(--space-1); margin: var(--space-4) 0 0; border-bottom: 1px solid var(--border); overflow-x: auto; }
+    .tabs button { background: none; border: none; border-bottom: 2px solid transparent; color: var(--muted);
+      padding: 0.55rem 0.85rem; cursor: pointer; font: inherit; white-space: nowrap; }
+    .tabs button:hover { color: var(--text); }
+    .tabs button.on { color: var(--text-strong); border-bottom-color: var(--brand); font-weight: 600; }
+    .banner { margin-top: var(--space-3); }
+    .dismiss { width: 1.75rem; height: 1.75rem; border-color: transparent; background: transparent; color: inherit; }
+    .panel { margin-top: var(--space-4); padding: 0; border: 0; box-shadow: none; background: none; }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
+    .panel-head.wrap { flex-wrap: wrap; align-items: flex-end; }
+    .filters { display: flex; gap: var(--space-3); flex-wrap: wrap; align-items: flex-end; }
+    .inline { display: flex; flex-direction: column; gap: 0.15rem; font-size: var(--text-xs); font-weight: 600; color: var(--muted); }
+    .card { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); padding: var(--space-4); margin-top: var(--space-4); }
+    .form.card { border-color: var(--brand-border); }
+    .table-scroll { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+    .table-scroll.tall { max-height: 70vh; overflow-y: auto; }
+    .table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+    .table th, .table td { text-align: left; padding: 0.55rem 0.7rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+    .table th { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); background: var(--surface-2); white-space: nowrap; }
+    .sticky-head th { position: sticky; top: 0; z-index: 1; }
+    .table tbody tr:last-child td { border-bottom: 0; }
+    .table tbody tr:hover td { background: var(--surface-2); }
+    .table.compact td, .table.compact th { padding: 0.4rem 0.6rem; }
+    .table tr.on td { background: var(--brand-soft); }
+    .table tr.dirty td { background: color-mix(in srgb, var(--brand) 7%, var(--surface)); }
+    .table .num, .table .right { text-align: right; font-variant-numeric: tabular-nums; }
+    .right { white-space: nowrap; }
+    .table .center { text-align: center; }
+    .k { width: 26%; }
+    .src { color: var(--muted); width: 32%; }
+    .val { max-width: 34ch; }
+    .clip { display: inline-block; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--space-3); }
+    .grid-2.wide { grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: var(--space-4); }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: var(--space-3); }
+    .field { display: flex; flex-direction: column; gap: 0.2rem; font-size: var(--text-sm); font-weight: 600; color: var(--muted); }
+    .req { color: var(--danger); text-decoration: none; }
+    .err { color: var(--danger); font-weight: 400; }
+    .input[aria-invalid='true'] { border-color: var(--danger); }
+    .check { display: inline-flex; align-items: center; gap: 0.35rem; font-size: var(--text-sm); }
+    .row-actions { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; margin-top: var(--space-3); }
+    .row-actions.sticky { position: sticky; bottom: 0; z-index: 2; background: var(--bg); padding: var(--space-2) 0; border-top: 1px solid var(--border); }
+    .spacer { flex: 1; }
+    .btn { display: inline-flex; align-items: center; gap: 0.3rem; border: 1px solid transparent; border-radius: var(--radius-sm);
+      padding: 0.45rem 0.8rem; font: inherit; font-size: var(--text-sm); font-weight: 550; cursor: pointer; }
+    .btn.sm { padding: 0.35rem 0.7rem; }
+    .btn.xs { padding: 0.15rem 0.5rem; font-size: var(--text-xs); }
+    .btn.primary { background: var(--brand); color: var(--brand-text); }
+    .btn.primary:hover:not(:disabled) { background: var(--brand-strong); }
+    .btn.secondary { background: var(--surface); color: var(--text); border-color: var(--border-strong); }
+    .btn.ghost { background: transparent; color: var(--text); border-color: var(--border); }
+    .btn.danger { background: transparent; color: var(--danger); border-color: var(--danger-border); }
+    .btn.ghost:hover:not(:disabled), .btn.secondary:hover:not(:disabled) { background: var(--surface-2); }
+    .btn.danger:hover:not(:disabled) { background: var(--danger-soft); }
+    .modal-backdrop { position: fixed; inset: 0; background: var(--overlay); display: flex;
+      align-items: flex-start; justify-content: center; padding: 6vh var(--space-4); overflow-y: auto; z-index: 200; }
+    .modal-panel { width: 100%; max-width: 640px; }
+    .modal-panel .form.card { margin-top: 0; box-shadow: var(--shadow-lg); }
+    .muted { color: var(--muted); }
+    .small { font-size: var(--text-xs); }
+    .pad { padding: var(--space-4); }
+    .warn { color: var(--warning); font-weight: 600; }
+    .tag { font-size: var(--text-xs); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-pill);
+      padding: 0.05rem 0.45rem; color: var(--muted); white-space: nowrap; }
+    .tag.live { color: var(--success); background: var(--success-soft); border-color: var(--success-border); }
+    .tag.warn-tag { color: var(--warning); background: var(--warning-soft); border-color: var(--warning-border); }
+    .link-btn { background: none; border: none; padding: 0; margin: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
+    .bar { height: 6px; background: var(--surface-3); border-radius: var(--radius-pill); overflow: hidden; min-width: 80px; }
+    .bar span { display: block; height: 100%; background: var(--brand); }
+    .swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--border); vertical-align: -2px; margin-right: 0.35rem; }
+    .icon-preview { font-size: 1.05rem; margin-right: 0.35rem; }
+    .mono { font-family: var(--font-mono); }
+    .result { margin-top: var(--space-3); font-size: var(--text-sm); }
+    .result ul { margin: 0.3rem 0 0; padding-left: 1.1rem; color: var(--warning); }
+    .message { margin-top: var(--space-3); color: var(--success); font-size: var(--text-sm); }
+    @media (max-width: 760px) {
+      .page { padding: var(--space-3); }
+      .k, .src { width: auto; }
+      .panel-head { flex-wrap: wrap; }
+      .filters > * { flex: 1 1 140px; }
+    }
   `],
 })
 export class LocalizationComponent implements OnInit {
@@ -692,6 +733,20 @@ export class LocalizationComponent implements OnInit {
   protected readonly i18n = inject(I18nService);
 
   readonly tab = signal<Tab>('locales');
+  /** Tab labels — computed so they follow a language switch (the i18n service reloads in place). */
+  readonly tabs = computed<ReadonlyArray<{ id: Tab; label: string }>>(() => [
+    { id: 'locales', label: this.i18n.t('admin.i18n.tab.locales') },
+    { id: 'translate', label: this.i18n.t('admin.i18n.tab.translations') },
+    { id: 'io', label: this.i18n.t('admin.i18n.tab.importExport') },
+    { id: 'compare', label: 'Compare languages' },
+    { id: 'config', label: this.i18n.t('admin.i18n.tab.config') },
+  ]);
+  readonly configFailed = signal(false);
+  /** Set by a dialog's save attempt, so required-field messages stay hidden on a fresh form. */
+  draftSubmitted = false;
+  /** Where focus was before a dialog opened; restored when it closes. */
+  private returnFocus: HTMLElement | null = null;
+  private searchTimer: ReturnType<typeof setTimeout> | null = null;
   readonly busy = signal(false);
   readonly message = signal<string | null>(null);
   readonly error = signal<string | null>(null);
@@ -788,8 +843,66 @@ export class LocalizationComponent implements OnInit {
   /** Closes whichever editor popup is open — matches the click-outside-the-panel behaviour. */
   @HostListener('document:keydown.escape')
   onEscape(): void {
+    if (this.localeDraft) this.closeLocale();
+    if (this.configDraft) this.closeConfig();
+  }
+
+  /** WAI-ARIA tabs pattern: arrows/Home/End move between tabs and move focus with the selection. */
+  onTabKey(event: KeyboardEvent): void {
+    const ids = this.tabs().map((t) => t.id);
+    const i = ids.indexOf(this.tab());
+    let next = -1;
+    if (event.key === 'ArrowRight') next = (i + 1) % ids.length;
+    else if (event.key === 'ArrowLeft') next = (i - 1 + ids.length) % ids.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = ids.length - 1;
+    if (next < 0) return;
+    event.preventDefault();
+    this.tab.set(ids[next]);
+    document.getElementById('loc-tab-' + ids[next])?.focus();
+  }
+
+  /** Remembers the opener and moves focus into the dialog once it has rendered. */
+  private openDialog(): void {
+    this.draftSubmitted = false;
+    this.returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setTimeout(() => (document.querySelector('.modal-panel [data-autofocus]') as HTMLElement | null)?.focus());
+  }
+
+  private restoreFocus(): void {
+    const el = this.returnFocus;
+    this.returnFocus = null;
+    if (el?.isConnected) setTimeout(() => el.focus());
+  }
+
+  closeLocale(): void {
     this.localeDraft = null;
+    this.restoreFocus();
+  }
+
+  closeConfig(): void {
     this.configDraft = null;
+    this.restoreFocus();
+  }
+
+  /** Keeps Tab / Shift+Tab inside the open dialog (aria-modal promises the rest of the page is inert). */
+  trapFocus(event: KeyboardEvent): void {
+    if (event.key !== 'Tab') return;
+    const panel = event.currentTarget as HTMLElement;
+    const items = Array.from(panel.querySelectorAll<HTMLElement>(
+      'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])',
+    ));
+    if (!items.length) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+  }
+
+  /** Unsaved grid edits are lost when the page, filter or language changes — ask before discarding them. */
+  private confirmDiscard(): boolean {
+    const n = this.dirtyCount();
+    return n === 0 || confirm(`Discard ${n} unsaved translation(s)?`);
   }
 
   reloadAll(): void {
@@ -861,6 +974,7 @@ export class LocalizationComponent implements OnInit {
       isDefault: false, isEnabled: true, fallbackCode: '', sortOrder: this.locales().length,
       dateFormat: 'dd MMM yyyy', numberFormat: '1.0-2', currencyCode: 'INR',
     });
+    this.openDialog();
   }
 
   editLocale(l: LocaleView): void {
@@ -871,16 +985,19 @@ export class LocalizationComponent implements OnInit {
       sortOrder: l.sortOrder, dateFormat: l.dateFormat, numberFormat: l.numberFormat,
       currencyCode: l.currencyCode,
     });
+    this.openDialog();
   }
 
   saveLocale(): void {
     const draft = this.localeDraft;
     if (!draft) return;
+    this.draftSubmitted = true;
+    if (!draft.code.trim() || !draft.englishName.trim()) return;
     this.busy.set(true);
     this.api.upsertLocale(draft).subscribe({
       next: () => {
         this.busy.set(false);
-        this.localeDraft = null;
+        this.closeLocale();
         this.note(`Language ${draft.code} saved.`);
         this.loadLocales();
         this.loadCoverage();
@@ -911,24 +1028,49 @@ export class LocalizationComponent implements OnInit {
   }
 
   selectEditLocale(code: string): void {
+    if (code !== this.editLocaleCode() && !this.confirmDiscard()) {
+      // Re-emit the current value so the <select> snaps back to the language still being edited.
+      const current = this.editLocaleCode();
+      this.editLocaleCode.set('');
+      setTimeout(() => this.editLocaleCode.set(current));
+      return;
+    }
     this.editLocaleCode.set(code);
     this.skip.set(0);
     this.loadRows();
   }
 
   setNamespace(ns: string): void {
+    if (!this.confirmDiscard()) {
+      const current = this.namespace();
+      this.namespace.set('\u0000');
+      setTimeout(() => this.namespace.set(current));
+      return;
+    }
     this.namespace.set(ns);
     this.skip.set(0);
     this.loadRows();
   }
 
+  /** Debounced: one request once typing pauses, rather than one per keystroke. */
   setSearch(value: string): void {
     this.search.set(value);
-    this.skip.set(0);
-    this.loadRows();
+    if (this.searchTimer) clearTimeout(this.searchTimer);
+    this.searchTimer = setTimeout(() => {
+      this.searchTimer = null;
+      if (!this.confirmDiscard()) return;
+      this.skip.set(0);
+      this.loadRows();
+    }, 300);
   }
 
   setMissingOnly(value: boolean): void {
+    if (!this.confirmDiscard()) {
+      // Flip the signal to the clicked value and back, so ngModel re-syncs the checkbox to the kept state.
+      this.missingOnly.set(value);
+      setTimeout(() => this.missingOnly.set(!value));
+      return;
+    }
     this.missingOnly.set(value);
     this.skip.set(0);
     this.loadRows();
@@ -944,6 +1086,7 @@ export class LocalizationComponent implements OnInit {
   }
 
   page(direction: number): void {
+    if (!this.confirmDiscard()) return;
     const next = this.skip() + direction * this.take;
     this.skip.set(Math.max(0, next));
     this.loadRows();
@@ -1291,10 +1434,11 @@ export class LocalizationComponent implements OnInit {
     this.loadConfig();
   }
 
-  private loadConfig(): void {
+  loadConfig(): void {
+    this.configFailed.set(false);
     this.configApi.list(this.configGroup() || undefined, this.configSearch() || undefined).subscribe({
       next: (entries) => this.configEntries.set(entries),
-      error: (e) => this.fail(e),
+      error: (e) => { this.configFailed.set(true); this.fail(e); },
     });
   }
 
@@ -1305,6 +1449,7 @@ export class LocalizationComponent implements OnInit {
       key: '', group: this.configGroup() || 'general', valueType: 'string', value: '',
       defaultValue: '', scope: 'internal', isSecret: false, localized: false, description: '',
     });
+    this.openDialog();
   }
 
   editConfigEntry(e: ConfigEntryView): void {
@@ -1317,16 +1462,19 @@ export class LocalizationComponent implements OnInit {
       defaultValue: e.defaultValue, scope: e.scope, isSecret: e.isSecret,
       localized: e.localized, description: e.description,
     });
+    this.openDialog();
   }
 
   saveConfigEntry(): void {
     const draft = this.configDraft;
     if (!draft) return;
+    this.draftSubmitted = true;
+    if (!draft.key.trim()) return;
     this.busy.set(true);
     this.configApi.upsert(draft).subscribe({
       next: () => {
         this.busy.set(false);
-        this.configDraft = null;
+        this.closeConfig();
         this.note(`${draft.key} saved.`);
         this.loadConfig();
         this.configApi.groups().subscribe({ next: (g) => this.configGroups.set(g), error: () => {} });
