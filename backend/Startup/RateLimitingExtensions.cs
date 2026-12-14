@@ -100,6 +100,17 @@ public static class RateLimitingExtensions
                     Window = TimeSpan.FromMinutes(1),
                     QueueLimit = 0,
                 }));
+            // FamSphere family spam reports (authenticated). The phone syncs the list when Call Shield opens
+            // and posts one report per tap, so 60 a minute is far above real use and stops a script from
+            // filling a family's report list. Partitioned by address because the limiter runs before auth.
+            options.AddPolicy("family-spam-report", context => RateLimitPartition.GetFixedWindowLimiter(
+                partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
+                factory: _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 60,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                }));
         });
         return services;
     }
