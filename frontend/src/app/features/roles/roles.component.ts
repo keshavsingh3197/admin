@@ -14,6 +14,7 @@ import {
   WebsiteGrant,
 } from '../../core/models/rbac.models';
 import { LoadingStateComponent } from '../../shared/loading-state.component';
+import { FocusReturn, focusById } from '../users/focus-return';
 
 const ALL_WEBSITES_KEY = '*';
 const ADMIN_WEBSITE_KEY = 'admin';
@@ -28,39 +29,60 @@ const ADMIN_WEBSITE_KEY = 'admin';
   selector: 'app-roles',
   imports: [FormsModule, DatePipe, RouterLink, BrandDataTableComponent, BrandModalComponent, LoadingStateComponent],
   template: `
-    <div class="wrap">
-      <div class="head">
-        <h1 class="page-title">Roles &amp; Permissions</h1>
-        <button class="btn-primary" type="button" (click)="startCreate()">
-          {{ showForm() && !editId() ? 'Cancel' : '+ New role' }}
-        </button>
-      </div>
+    <div class="page">
+      <header class="page-head">
+        <div>
+          <h1 class="page-title">Roles &amp; permissions</h1>
+          <p class="subtitle">Custom roles bundle the pages, actions and websites a person can use. Assign them to users directly or through groups.</p>
+        </div>
+        <button class="btn-primary" type="button" (click)="startCreate()">+ New role</button>
+      </header>
 
       @if (appFilter(); as app) {
-        <div class="scope-chip">Scoped to website: <strong>{{ app }}</strong>
-          <a routerLink="/roles">✕ clear</a></div>
+        <div class="scope-chip">
+          <span>Scoped to website: <strong>{{ app }}</strong></span>
+          <a routerLink="/roles" aria-label="Clear website scope">Clear</a>
+        </div>
       }
 
-      @if (message()) { <div class="banner" [class.ok]="ok()">{{ message() }}</div> }
+      <div aria-live="polite" aria-atomic="true">
+        @if (message()) {
+          <div class="banner" [class.ok]="ok()">
+            <span class="grow">{{ message() }}</span>
+            <button class="btn-link dismiss" type="button" aria-label="Dismiss message" (click)="message.set(null)">✕</button>
+          </div>
+        }
+        @if (catalogError()) { <div class="banner warn">{{ catalogError() }}</div> }
+      </div>
 
       <brand-modal [open]="showForm()" [heading]="editId() ? 'Edit role' : 'New role'" (closed)="cancel()">
-        <form (ngSubmit)="save()">
+        <form (ngSubmit)="save()" novalidate>
           <div class="grid">
-            <label class="field"><span>Key (slug)</span>
-              <input class="input" type="text" name="fKey" [(ngModel)]="fKey" [disabled]="!!editId()" required /></label>
-            <label class="field"><span>Name</span>
-              <input class="input" type="text" name="fName" [(ngModel)]="fName" required /></label>
-            <label class="field wide"><span>Description</span>
-              <input class="input" type="text" name="fDesc" [(ngModel)]="fDesc" /></label>
+            <div class="field">
+              <label class="field-label" for="r-key">Key (slug) <span class="req" aria-hidden="true">*</span></label>
+              <input id="r-key" class="input mono" type="text" name="fKey" autocomplete="off" spellcheck="false" [(ngModel)]="fKey" [disabled]="!!editId()" required aria-describedby="r-key-hint" />
+              <span id="r-key-hint" class="hint">{{ editId() ? 'The key cannot be changed once a role exists.' : 'A short, stable identifier, e.g. blog-editor.' }}</span>
+            </div>
+            <div class="field">
+              <label class="field-label" for="r-name">Name <span class="req" aria-hidden="true">*</span></label>
+              <input id="r-name" class="input" type="text" name="fName" [(ngModel)]="fName" #fNameCtl="ngModel" required
+                     [attr.aria-invalid]="fNameCtl.touched && !fName.trim()" aria-describedby="r-name-err" />
+              @if (fNameCtl.touched && !fName.trim()) { <span id="r-name-err" class="field-error">Name is required.</span> }
+            </div>
+            <div class="field wide">
+              <label class="field-label" for="r-desc">Description <span class="opt">(optional)</span></label>
+              <input id="r-desc" class="input" type="text" name="fDesc" [(ngModel)]="fDesc" />
+            </div>
           </div>
 
           <div class="configurator">
-            <span class="section-label">Configure a website</span>
-            <div class="picker">
-              <select class="input" name="siteKey" [(ngModel)]="pickedSite" (ngModelChange)="onPickSite($event)">
-                <option value="">Search &amp; select a website…</option>
+            <h3 class="section-label">Configure a website</h3>
+            <div class="field picker">
+              <label class="field-label" for="r-site">Website</label>
+              <select id="r-site" class="input" name="siteKey" [(ngModel)]="pickedSite" (ngModelChange)="onPickSite($event)">
+                <option value="">Select a website…</option>
                 @for (w of websiteOptions(); track w.key) {
-                  <option [value]="w.key">{{ w.name }}</option>
+                  <option [value]="w.key">{{ w.name }}{{ fGrants.has(w.key) ? ' (configured)' : '' }}</option>
                 }
               </select>
             </div>
@@ -68,59 +90,64 @@ const ADMIN_WEBSITE_KEY = 'admin';
             @if (pickedSite) {
               <div class="site-perms">
                 @if (pickedSite === adminKey) {
-                  <div class="chips">
-                    <span class="mini-label">Pages</span>
+                  <fieldset class="chips">
+                    <legend>Pages</legend>
                     @for (p of adminPages(); track p.key) {
                       <label class="chk" [title]="p.description">
                         <input type="checkbox" [checked]="pickedPermissions.has(p.key)" (change)="togglePermission(p.key)" /> {{ p.label }}
                       </label>
                     }
-                  </div>
-                  <div class="chips">
-                    <span class="mini-label">Actions</span>
+                  </fieldset>
+                  <fieldset class="chips">
+                    <legend>Actions</legend>
                     @for (p of adminActions(); track p.key) {
                       <label class="chk" [title]="p.description">
                         <input type="checkbox" [checked]="pickedPermissions.has(p.key)" (change)="togglePermission(p.key)" /> {{ p.label }}
                       </label>
                     }
-                  </div>
+                  </fieldset>
                 } @else {
-                  <div class="chips">
+                  <fieldset class="chips">
+                    <legend>Permissions on {{ siteName(pickedSite) }}</legend>
                     @for (p of siteActions(); track p.key) {
                       <label class="chk" [title]="p.description">
                         <input type="checkbox" [checked]="pickedPermissions.has(p.key)" (change)="togglePermission(p.key)" /> {{ p.label }}
                       </label>
                     }
-                  </div>
+                  </fieldset>
                 }
-                <button class="btn-secondary" type="button" [disabled]="!pickedPermissions.size" (click)="addGrant()">
-                  {{ fGrants.has(pickedSite) ? 'Update this site' : 'Add this site' }}
-                </button>
+                <div>
+                  <button class="btn-secondary" type="button" [disabled]="!pickedPermissions.size" (click)="addGrant()">
+                    {{ fGrants.has(pickedSite) ? 'Update this site' : 'Add this site' }}
+                  </button>
+                </div>
               </div>
             }
           </div>
 
-          <div class="section">
-            <span class="section-label">Configured websites</span>
+          <section class="section" aria-labelledby="r-configured">
+            <h3 class="section-label" id="r-configured">Configured websites ({{ fGrantList().length }})</h3>
             <div class="grant-list">
               @for (g of fGrantList(); track g.websiteKey) {
                 <div class="grant-card">
                   <div class="grant-head">
-                    <strong>{{ siteName(g.websiteKey) }}</strong>
-                    <button class="linkish" type="button" (click)="editGrant(g)">Edit</button>
-                    <button class="linkish danger" type="button" (click)="removeGrant(g.websiteKey)">Remove</button>
+                    <strong class="grow">{{ siteName(g.websiteKey) }}</strong>
+                    <button class="btn-link" type="button" [attr.aria-label]="'Edit permissions for ' + siteName(g.websiteKey)" (click)="editGrant(g)">Edit</button>
+                    <button class="btn-link danger" type="button" [attr.aria-label]="'Remove ' + siteName(g.websiteKey) + ' from this role'" (click)="removeGrant(g.websiteKey)">Remove</button>
                   </div>
                   <div class="grant-perms">
                     @for (p of g.permissions; track p) { <span class="badge">{{ permissionLabel(p) }}</span> }
                   </div>
                 </div>
               }
-              @if (!fGrantList().length) { <span class="muted-inline">No websites configured yet — pick one above.</span> }
+              @if (!fGrantList().length) { <p class="muted-inline">No websites configured yet — pick one above.</p> }
             </div>
-          </div>
+          </section>
+
+          @if (message() && !ok()) { <div class="banner" role="alert">{{ message() }}</div> }
 
           <div class="form-actions">
-            <button class="btn-primary" type="submit" [disabled]="busy() || !fKey || !fName">
+            <button class="btn-primary" [class.btn-spin]="busy()" type="submit" [disabled]="busy() || !fKey.trim() || !fName.trim()">
               {{ busy() ? 'Saving…' : (editId() ? 'Save role' : 'Create role') }}
             </button>
             <button class="btn-secondary" type="button" (click)="cancel()">Cancel</button>
@@ -130,25 +157,35 @@ const ADMIN_WEBSITE_KEY = 'admin';
 
       @if (loading()) {
         <app-loading-state mode="table" [count]="4" title="Loading roles…" />
+      } @else if (loadError()) {
+        <div class="card state" role="alert">
+          <strong>Roles could not be loaded.</strong>
+          <span class="muted">{{ loadError() }}</span>
+          <button class="btn-secondary" type="button" (click)="reload()">Try again</button>
+        </div>
       } @else {
         <brand-data-table [columns]="columns" [rows]="visibleRoles()" [trackBy]="trackById"
                            searchPlaceholder="Search roles…">
           <ng-template let-r>
-            <tr>
-              <td>{{ r.name }} @if (r.isSystem) { <span class="badge sys">System</span> }</td>
-              <td><code>{{ r.key }}</code></td>
-              <td>{{ r.websiteGrants.length }}</td>
-              <td>{{ r.updatedAt | date:'short' }}</td>
+            <tr [class.open]="viewId() === r.id">
               <td>
-                <button class="linkish" type="button" (click)="toggleView(r)">{{ viewId() === r.id ? 'Hide' : 'View' }}</button>
+                <span class="name-cell"><strong>{{ r.name }}</strong> @if (r.isSystem) { <span class="badge neutral">System</span> }</span>
+                @if (r.description) { <span class="desc">{{ r.description }}</span> }
+              </td>
+              <td><code>{{ r.key }}</code></td>
+              <td class="num">{{ r.websiteGrants.length }}</td>
+              <td class="when">{{ r.updatedAt | date:'short' }}</td>
+              <td class="row-actions">
+                <button class="btn-link" type="button" [attr.aria-expanded]="viewId() === r.id" [attr.aria-controls]="'role-view-' + r.id"
+                        [attr.aria-label]="(viewId() === r.id ? 'Hide access for ' : 'View access for ') + r.name" (click)="toggleView(r)">{{ viewId() === r.id ? 'Hide' : 'View' }}</button>
                 @if (!r.isSystem) {
-                  <button class="linkish" type="button" (click)="startEdit(r)">Edit</button>
-                  <button class="linkish danger" type="button" (click)="remove(r)">Delete</button>
+                  <button class="btn-link" type="button" [attr.aria-label]="'Edit role ' + r.name" (click)="startEdit(r)">Edit</button>
+                  <button class="btn-link danger" type="button" [disabled]="busy()" [attr.aria-label]="'Delete role ' + r.name" (click)="remove(r)">Delete</button>
                 }
               </td>
             </tr>
             @if (viewId() === r.id) {
-              <tr class="view-row"><td colspan="5">
+              <tr class="view-row" [id]="'role-view-' + r.id"><td colspan="5">
                 <div class="view-panel">
                   @for (g of r.websiteGrants; track g.websiteKey) {
                     <div class="grant-card">
@@ -163,56 +200,60 @@ const ADMIN_WEBSITE_KEY = 'admin';
               </td></tr>
             }
           </ng-template>
-          <span table-empty>No roles match these filters.</span>
+          <span table-empty>
+            @if (roles().length) { No roles match these filters. } @else { No roles yet — create one with “New role”. }
+          </span>
         </brand-data-table>
       }
     </div>
   `,
   styles: [`
-    .wrap { max-width: 1000px; margin: 0 auto; padding: 1rem; }
-    .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1rem; }
-    .page-title { font-size: 1.5rem; margin: 0; color: var(--text); }
-    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 1.25rem; margin-bottom: 1.25rem; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem; }
+    .page { display: grid; gap: var(--space-4); }
+    .page-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
+    .subtitle { margin: var(--space-1) 0 0; max-width: 70ch; }
+    .scope-chip { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--brand-border); border-radius: var(--radius-md); background: var(--brand-soft); color: var(--text); font-size: var(--text-sm); }
+    .scope-chip a { margin-left: auto; font-weight: 600; }
+    .banner + .banner { margin-top: var(--space-2); }
+    .dismiss { color: inherit; padding: 0 var(--space-1); }
+    .state { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-6) var(--space-4); text-align: center; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); }
     .field.wide { grid-column: 1 / -1; }
-    .field span { display: block; margin-bottom: 0.3rem; font-size: 0.8rem; color: var(--muted); }
-    .input { width: 100%; padding: 0.5rem 0.6rem; border: 1px solid var(--border); border-radius: 6px; font-size: 0.95rem; background: var(--bg); color: var(--text); }
-    .input:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 25%, transparent); }
-    .configurator { margin: 1.1rem 0; padding: 0.9rem; border: 1px dashed var(--border); border-radius: 8px; background: var(--bg); }
+    .req { color: var(--danger); }
+    .opt { color: var(--faint); font-weight: 400; }
+    .hint { display: block; margin-top: var(--space-1); }
+    .field-error { display: block; margin-top: var(--space-1); color: var(--danger); font-size: var(--text-sm); }
+    .mono { font-family: var(--font-mono); }
+    .configurator { margin: var(--space-4) 0; padding: var(--space-3); border: 1px dashed var(--border-strong); border-radius: var(--radius-md); background: var(--surface-2); }
     .picker { max-width: 360px; }
-    .site-perms { margin-top: 0.9rem; display: flex; flex-direction: column; gap: 0.7rem; }
-    .mini-label { display: block; font-size: 0.75rem; color: var(--muted); margin-bottom: 0.3rem; width: 100%; }
-    .section { margin: 1rem 0; }
-    .section-label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 0.5rem; }
-    .chips { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; align-items: center; }
-    .chk { font-size: 0.9rem; color: var(--text); display: inline-flex; align-items: center; gap: 0.3rem; }
-    .grant-list { display: flex; flex-direction: column; gap: 0.6rem; }
-    .grant-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 0.6rem 0.8rem; }
-    .grant-head { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.4rem; }
-    .grant-head strong { color: var(--text); font-size: 0.92rem; }
-    .grant-perms { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-    .form-actions { display: flex; gap: 0.6rem; margin-top: 1rem; }
-    .btn-primary { padding: 0.5rem 1rem; background: var(--brand); color: var(--brand-text); border: none; border-radius: 6px; cursor: pointer; }
-    .btn-primary:disabled, .btn-secondary:disabled { opacity: 0.55; cursor: default; }
-    .btn-secondary { padding: 0.45rem 0.8rem; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
-    .table-scroll { overflow-x: auto; }
-    td { text-align: left; padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--border); font-size: 0.9rem; color: var(--text); }
-    .badge { display: inline-block; background: color-mix(in srgb, var(--brand) 14%, var(--surface)); color: var(--brand); border-radius: 10px; padding: 0.1rem 0.55rem; font-size: 0.78rem; }
-    .badge.sys { background: color-mix(in srgb, var(--brand) 18%, var(--surface)); color: var(--brand); margin-left: 0.4rem; font-size: 0.72rem; }
-    .scope-chip { display: flex; align-items: center; gap: 0.5rem; background: color-mix(in srgb, var(--brand) 10%, var(--surface)); border: 1px solid var(--brand-border); border-radius: 8px; padding: 0.5rem 0.8rem; margin-bottom: 1rem; font-size: 0.86rem; }
-    .scope-chip a { color: var(--brand); text-decoration: none; margin-left: auto; }
-    .linkish { background: none; border: none; color: var(--brand); cursor: pointer; padding: 0 0.3rem; }
-    .linkish.danger { color: var(--danger); }
-    .view-row td { background: var(--bg); }
-    .view-panel { display: flex; flex-direction: column; gap: 0.6rem; }
-    .muted-inline { font-size: 0.85rem; color: var(--muted); }
-    .banner { background: color-mix(in srgb, var(--danger) 12%, var(--surface)); color: var(--danger); border: 1px solid color-mix(in srgb, var(--danger-border) 30%, var(--border)); border-radius: 6px; padding: 0.6rem 0.75rem; margin-bottom: 1rem; }
-    .banner.ok { background: color-mix(in srgb, var(--success) 12%, var(--surface)); color: var(--success); border-color: color-mix(in srgb, var(--success-border) 30%, var(--border)); }
+    .site-perms { margin-top: var(--space-3); display: flex; flex-direction: column; gap: var(--space-3); }
+    .section { margin: var(--space-4) 0; }
+    .section-label { margin: 0 0 var(--space-2); color: var(--text-strong); font-size: var(--text-sm); font-weight: 650; }
+    .chips { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center; margin: 0; padding: 0; border: 0; min-width: 0; }
+    .chips legend { width: 100%; padding: 0; margin-bottom: var(--space-1); color: var(--muted); font-size: var(--text-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+    .grant-list { display: flex; flex-direction: column; gap: var(--space-2); }
+    .grant-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); }
+    .grant-card > strong { display: block; margin-bottom: var(--space-1); font-size: var(--text-base); }
+    .grant-head { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-1); }
+    .grant-perms { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+    .form-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
+    td { padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--border); color: var(--text); font-size: var(--text-base); vertical-align: middle; }
+    .name-cell { display: inline-flex; align-items: center; gap: var(--space-2); }
+    .desc { display: block; color: var(--muted); font-size: var(--text-sm); max-width: 40ch; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .when { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .row-actions { white-space: nowrap; text-align: right; }
+    .row-actions .btn-link { padding: var(--space-1) var(--space-2); }
+    tr.open td { background: var(--surface-2); }
+    .view-row td { background: var(--surface-2); }
+    .view-panel { display: flex; flex-direction: column; gap: var(--space-2); }
+    .muted-inline { margin: 0; font-size: var(--text-sm); color: var(--muted); }
+    @media (max-width: 560px) { .page-head > .btn-primary { width: 100%; } }
   `]
 })
 export class RolesComponent implements OnInit {
   private api = inject(RbacService);
   private route = inject(ActivatedRoute);
+  private readonly focus = new FocusReturn();
   readonly adminKey = ADMIN_WEBSITE_KEY;
 
   readonly roles = signal<CustomRoleView[]>([]);
@@ -228,6 +269,8 @@ export class RolesComponent implements OnInit {
   readonly siteActionItems = signal<PermissionCatalogItem[]>([]);
   readonly websites = signal<WebsiteAccessOption[]>([]);
   readonly loading = signal(true);
+  readonly loadError = signal<string | null>(null);
+  readonly catalogError = signal<string | null>(null);
   readonly busy = signal(false);
   readonly message = signal<string | null>(null);
   readonly ok = signal(false);
@@ -245,9 +288,9 @@ export class RolesComponent implements OnInit {
   readonly columns: BrandTableColumn<CustomRoleView>[] = [
     { key: 'name', label: 'Name', value: r => r.name, sortable: true },
     { key: 'key', label: 'Key', value: r => r.key, sortable: true },
-    { key: 'websites', label: 'Websites configured', value: r => r.websiteGrants.length, sortable: true },
+    { key: 'websites', label: 'Websites', value: r => r.websiteGrants.length, sortable: true, align: 'right' },
     { key: 'updated', label: 'Updated', value: r => r.updatedAt, sortable: true },
-    { key: 'actions', label: '' },
+    { key: 'actions', label: 'Actions', align: 'right' },
   ];
 
   trackById = (r: CustomRoleView) => r.id;
@@ -281,15 +324,22 @@ export class RolesComponent implements OnInit {
         this.siteActionItems.set(c.siteActions);
         this.websites.set(c.websites.filter(w => w.key !== ADMIN_WEBSITE_KEY));
       },
-      error: () => {},
+      // Without the catalogue the table still works; names just fall back to raw keys.
+      error: () => this.catalogError.set('The permission catalogue could not be loaded, so websites and permissions show their raw keys.'),
     });
   }
 
-  private reload(): void {
-    this.loading.set(true);
+  reload(): void {
+    // Only the first load blanks the table; a refresh after a save keeps the rows on screen.
+    this.loading.set(this.roles().length === 0);
+    this.loadError.set(null);
     this.api.listRoles().subscribe({
       next: r => { this.roles.set(r); this.loading.set(false); },
-      error: (err: HttpErrorResponse) => { this.loading.set(false); this.fail(err, 'Could not load roles.'); },
+      error: (err: HttpErrorResponse) => {
+        this.loading.set(false);
+        if (!this.roles().length) this.loadError.set(this.reason(err, 'Check your connection and try again.'));
+        else this.fail(err, 'Could not load roles.');
+      },
     });
   }
 
@@ -318,7 +368,7 @@ export class RolesComponent implements OnInit {
   }
 
   togglePermission(key: string): void {
-    this.pickedPermissions.has(key) ? this.pickedPermissions.delete(key) : this.pickedPermissions.add(key);
+    if (this.pickedPermissions.has(key)) this.pickedPermissions.delete(key); else this.pickedPermissions.add(key);
   }
 
   addGrant(): void {
@@ -338,6 +388,7 @@ export class RolesComponent implements OnInit {
     this.pickedSite = this.normalizeWebsiteKey(g.websiteKey);
     this.pickedPermissions.clear();
     g.permissions.forEach(p => this.pickedPermissions.add(p));
+    focusById('r-site');
   }
 
   removeGrant(websiteKey: string): void {
@@ -354,7 +405,10 @@ export class RolesComponent implements OnInit {
     this.fKey = ''; this.fName = ''; this.fDesc = '';
     this.fGrants = new Map();
     this.pickedSite = ''; this.pickedPermissions.clear();
+    this.message.set(null);
+    this.focus.capture();
     this.showForm.set(true);
+    focusById('r-key');
   }
 
   startEdit(r: CustomRoleView): void {
@@ -362,13 +416,20 @@ export class RolesComponent implements OnInit {
     this.fKey = r.key; this.fName = r.name; this.fDesc = r.description ?? '';
     this.fGrants = new Map(r.websiteGrants.map(g => [this.normalizeWebsiteKey(g.websiteKey), { websiteKey: this.normalizeWebsiteKey(g.websiteKey), permissions: [...new Set(g.permissions.map(p => p.trim()).filter(Boolean))].sort() }]));
     this.pickedSite = ''; this.pickedPermissions.clear();
+    this.message.set(null);
+    this.focus.capture();
     this.showForm.set(true);
+    focusById('r-name');
   }
 
-  cancel(): void { this.showForm.set(false); this.editId.set(null); }
+  cancel(): void {
+    if (!this.showForm()) return;
+    this.showForm.set(false); this.editId.set(null);
+    this.focus.restore();
+  }
 
   save(): void {
-    if (!this.fKey || !this.fName) return;
+    if (!this.fKey.trim() || !this.fName.trim()) return;
     const req: UpsertCustomRoleRequest = {
       key: this.fKey.trim(),
       name: this.fName.trim(),
@@ -376,18 +437,20 @@ export class RolesComponent implements OnInit {
       websiteGrants: this.fGrantList(),
     };
     this.busy.set(true);
-    const obs = this.editId() ? this.api.updateRole(this.editId()!, req) : this.api.createRole(req);
+    const editing = !!this.editId();
+    const obs = editing ? this.api.updateRole(this.editId()!, req) : this.api.createRole(req);
     obs.subscribe({
-      next: () => { this.busy.set(false); this.showForm.set(false); this.succeed(this.editId() ? 'Role updated.' : 'Role created.'); this.reload(); },
+      next: () => { this.busy.set(false); this.cancel(); this.succeed(editing ? `Role “${req.name}” updated.` : `Role “${req.name}” created.`); this.reload(); },
       error: (err: HttpErrorResponse) => { this.busy.set(false); this.fail(err, 'Could not save role.'); },
     });
   }
 
   remove(r: CustomRoleView): void {
     if (r.isSystem) return;
+    if (!confirm(`Delete the role “${r.name}”? Users and groups that hold it lose its access.`)) return;
     this.busy.set(true);
     this.api.deleteRole(r.id).subscribe({
-      next: () => { this.busy.set(false); this.succeed('Role deleted.'); this.reload(); },
+      next: () => { this.busy.set(false); if (this.viewId() === r.id) this.viewId.set(null); this.succeed(`Role “${r.name}” deleted.`); this.reload(); },
       error: (err: HttpErrorResponse) => { this.busy.set(false); this.fail(err, 'Could not delete role.'); },
     });
   }
@@ -395,7 +458,10 @@ export class RolesComponent implements OnInit {
   private succeed(msg: string): void { this.ok.set(true); this.message.set(msg); }
   private fail(err: HttpErrorResponse, fallback: string): void {
     this.ok.set(false);
-    this.message.set(typeof err.error?.error === 'string' ? err.error.error : fallback);
+    this.message.set(this.reason(err, fallback));
+  }
+  private reason(err: HttpErrorResponse, fallback: string): string {
+    return typeof err.error?.error === 'string' ? err.error.error : fallback;
   }
 }
 

@@ -21,64 +21,97 @@ import { createPasskey, createPasskeyErrorMessage, isPasskeySupported, ServerCre
   selector: 'app-security',
   imports: [FormsModule, DatePipe],
   template: `
-    <div class="sec-wrap">
-      <h1 class="page-title">Security &amp; 2FA</h1>
+    <div class="page">
+      <header class="page-head">
+        <h1 class="page-title">Security &amp; 2FA</h1>
+        <p class="subtitle">Your password, authenticator devices and passkeys for this account.</p>
+        <ul class="overview" aria-label="Security overview">
+          <li><span class="status" [class.ok]="twoFactorEnabledView()" [class.warn]="!twoFactorEnabledView()">{{ twoFactorEnabledView() ? 'Two-factor on' : 'Two-factor off' }}</span></li>
+          <li><span class="status neutral">{{ twoFactorDevices().length }} authenticator{{ twoFactorDevices().length === 1 ? '' : 's' }}</span></li>
+          <li><span class="status neutral">{{ passkeys().length }} passkey{{ passkeys().length === 1 ? '' : 's' }}</span></li>
+        </ul>
+      </header>
 
       <!-- Change password -->
-      <section class="card">
-        <h2>Change password</h2>
-        @if (pwMessage()) { <div class="banner" [class.ok]="pwOk()">{{ pwMessage() }}</div> }
-        <form (ngSubmit)="changePassword()">
-          <label class="field"><span>Current password</span>
-            <input class="input" type="password" name="cur" autocomplete="current-password"
-                   [(ngModel)]="currentPassword" [disabled]="pwLoading()" required /></label>
-          <label class="field"><span>New password (min 12 chars)</span>
-            <input class="input" type="password" name="new" autocomplete="new-password"
-                   [(ngModel)]="newPassword" [disabled]="pwLoading()" required /></label>
-          <label class="field"><span>Confirm new password</span>
-            <input class="input" type="password" name="conf" autocomplete="new-password"
-                   [(ngModel)]="confirmPassword" [disabled]="pwLoading()" required /></label>
-          <button class="btn-primary" type="submit"
-                  [disabled]="pwLoading() || !currentPassword || newPassword.length < 12 || newPassword !== confirmPassword">
-            {{ pwLoading() ? 'Saving…' : 'Update password' }}
-          </button>
+      <section class="card" aria-labelledby="sec-pw-title">
+        <h2 id="sec-pw-title">Change password</h2>
+        <div aria-live="polite">
+          @if (pwMessage()) { <div class="banner" [class.ok]="pwOk()">{{ pwMessage() }}</div> }
+        </div>
+        <form class="form" (ngSubmit)="changePassword()" novalidate>
+          <div class="field">
+            <label class="field-label" for="sec-cur">Current password <span class="req" aria-hidden="true">*</span></label>
+            <input id="sec-cur" class="input" type="password" name="cur" autocomplete="current-password"
+                   [(ngModel)]="currentPassword" [disabled]="pwLoading()" required />
+          </div>
+          <div class="field">
+            <label class="field-label" for="sec-new">New password <span class="req" aria-hidden="true">*</span></label>
+            <input id="sec-new" class="input" type="password" name="new" autocomplete="new-password"
+                   [(ngModel)]="newPassword" #newCtl="ngModel" [disabled]="pwLoading()" required
+                   [attr.aria-invalid]="newCtl.touched && newPassword.length < 12" aria-describedby="sec-new-hint" />
+            <span id="sec-new-hint" class="hint" [class.field-error]="newCtl.touched && newPassword.length < 12">At least 12 characters ({{ newPassword.length }}/12).</span>
+          </div>
+          <div class="field">
+            <label class="field-label" for="sec-conf">Confirm new password <span class="req" aria-hidden="true">*</span></label>
+            <input id="sec-conf" class="input" type="password" name="conf" autocomplete="new-password"
+                   [(ngModel)]="confirmPassword" #confCtl="ngModel" [disabled]="pwLoading()" required
+                   [attr.aria-invalid]="confCtl.touched && confirmPassword !== newPassword" aria-describedby="sec-conf-err" />
+            @if (confCtl.touched && confirmPassword && confirmPassword !== newPassword) { <span id="sec-conf-err" class="field-error">The passwords don’t match.</span> }
+          </div>
+          <div>
+            <button class="btn-primary" [class.btn-spin]="pwLoading()" type="submit"
+                    [disabled]="pwLoading() || !currentPassword || newPassword.length < 12 || newPassword !== confirmPassword">
+              {{ pwLoading() ? 'Saving…' : 'Update password' }}
+            </button>
+          </div>
         </form>
       </section>
 
       <!-- Two-factor -->
-      <section class="card">
-        <h2>Two-factor authentication</h2>
-        @if (twoFaMessage()) { <div class="banner" [class.ok]="twoFaOk()">{{ twoFaMessage() }}</div> }
-
-        <p class="muted">Registered authenticator devices: <strong>{{ twoFactorDevices().length }}</strong> / <strong>{{ twoFactorMaxDevices() }}</strong></p>
+      <section class="card" aria-labelledby="sec-2fa-title">
+        <div class="section-head">
+          <h2 id="sec-2fa-title">Two-factor authentication</h2>
+          <span class="count">{{ twoFactorDevices().length }} / {{ twoFactorMaxDevices() }} devices</span>
+        </div>
+        <p class="muted intro">A 6-digit code from an authenticator app is asked for after your password.</p>
+        <div aria-live="polite">
+          @if (twoFaMessage()) { <div class="banner" [class.ok]="twoFaOk()">{{ twoFaMessage() }}</div> }
+        </div>
 
         @if (backupCodes(); as codes) {
-          <p class="ok-text">✅ Two-factor is enabled. Save these one-time backup codes now — they are shown once:</p>
-          <ul class="codes">@for (c of codes; track c) { <li>{{ c }}</li> }</ul>
-          <div class="code-actions">
-            <button class="btn-secondary" type="button" (click)="copyCodes(codes)">
-              {{ copied() ? '✓ Copied' : '⧉ Copy codes' }}
-            </button>
-            <button class="btn-secondary" type="button" (click)="downloadCodes(codes)">⬇ Download .txt</button>
+          <div class="codes-box" role="region" aria-labelledby="sec-codes-title">
+            <p id="sec-codes-title" class="codes-title">Two-factor is enabled. Save these one-time backup codes now — they are shown once:</p>
+            <ul class="codes">@for (c of codes; track c) { <li>{{ c }}</li> }</ul>
+            <div class="code-actions">
+              <button class="btn-secondary" type="button" (click)="copyCodes(codes)">
+                {{ copied() ? '✓ Copied' : 'Copy codes' }}
+              </button>
+              <button class="btn-secondary" type="button" (click)="downloadCodes(codes)">Download .txt</button>
+              <span class="sr-only" aria-live="polite">{{ copied() ? 'Backup codes copied to the clipboard.' : '' }}</span>
+            </div>
+            <p class="hint">Store them in a password manager or print them. Each code works once if you lose your authenticator.</p>
           </div>
-          <p class="hint">Store them in a password manager or print them. Each code works once if you lose your authenticator.</p>
         }
 
-        @if (twoFactorDevices().length > 0) {
-          <ul class="pk-list">
+        @if (!twoFactorLoaded()) {
+          <p class="muted" role="status">Loading authenticator devices…</p>
+        } @else if (twoFactorDevices().length > 0) {
+          <ul class="pk-list" aria-label="Authenticator devices">
             @for (d of twoFactorDevices(); track d.id) {
               <li class="pk-row">
-                <span class="pk-icon">📱</span>
+                <span class="pk-icon" aria-hidden="true">📱</span>
                 <span class="pk-meta">
                   <strong>{{ d.name }}</strong>
                   <small>{{ d.deviceType }} · added {{ d.createdAt | date:'mediumDate' }}@if (d.lastUsedAt) { · last used {{ d.lastUsedAt | date:'mediumDate' }} }</small>
                 </span>
 
                 @if (twoFactorRemovingId() !== d.id) {
-                  <button class="btn-link" type="button" (click)="toggleTwoFactorDetails(d.id)">
-                    {{ twoFactorDetailsId() === d.id ? 'Hide' : 'Details' }}
-                  </button>
-                  <button class="btn-link-danger" type="button" [disabled]="twoFaLoading()" (click)="startRemoveTwoFactorDevice(d.id)">Remove</button>
+                  <span class="pk-actions">
+                    <button class="btn-link" type="button" [attr.aria-expanded]="twoFactorDetailsId() === d.id" [attr.aria-label]="(twoFactorDetailsId() === d.id ? 'Hide details for ' : 'Show details for ') + d.name" (click)="toggleTwoFactorDetails(d.id)">
+                      {{ twoFactorDetailsId() === d.id ? 'Hide' : 'Details' }}
+                    </button>
+                    <button class="btn-link danger" type="button" [disabled]="twoFaLoading()" [attr.aria-label]="'Remove ' + d.name" (click)="startRemoveTwoFactorDevice(d.id)">Remove</button>
+                  </span>
                 }
 
                 @if (twoFactorDetailsId() === d.id && twoFactorRemovingId() !== d.id) {
@@ -93,10 +126,11 @@ import { createPasskey, createPasskeyErrorMessage, isPasskeySupported, ServerCre
 
                 @if (twoFactorRemovingId() === d.id) {
                   <div class="pk-confirm">
-                    <input class="input" type="password" name="rm2fa" autocomplete="current-password"
+                    <label class="sr-only" for="sec-rm2fa">Confirm your password to remove {{ d.name }}</label>
+                    <input id="sec-rm2fa" class="input" type="password" name="rm2fa" autocomplete="current-password"
                            placeholder="Confirm your password" [ngModelOptions]="{ standalone: true }"
-                           [(ngModel)]="twoFactorRemovePassword" [disabled]="twoFaLoading()" />
-                    <button class="btn-danger-sm" type="button" [disabled]="twoFaLoading() || !twoFactorRemovePassword" (click)="removeTwoFactorDevice(d.id)">
+                           [(ngModel)]="twoFactorRemovePassword" [disabled]="twoFaLoading()" (keydown.escape)="cancelRemoveTwoFactorDevice()" />
+                    <button class="btn-danger btn-sm" type="button" [disabled]="twoFaLoading() || !twoFactorRemovePassword" (click)="removeTwoFactorDevice(d.id)">
                       {{ twoFaLoading() ? 'Removing…' : 'Remove' }}
                     </button>
                     <button class="btn-link" type="button" [disabled]="twoFaLoading()" (click)="cancelRemoveTwoFactorDevice()">Cancel</button>
@@ -108,23 +142,33 @@ import { createPasskey, createPasskeyErrorMessage, isPasskeySupported, ServerCre
         }
 
         @if (enroll(); as data) {
-          <p>Scan this QR in your authenticator app, then enter the 6-digit code to register this device.</p>
-          <img class="qr" [src]="data.qrCodePngDataUrl" alt="Authenticator QR code" loading="lazy" decoding="async" />
-          <p class="secret">Or enter the key manually: <code>{{ data.secret }}</code></p>
-          <label class="field"><span>Device name</span>
-            <input class="input" type="text" name="dname" maxlength="80" placeholder="e.g. iPhone Authenticator"
-                   [(ngModel)]="enrollDeviceName" [disabled]="twoFaLoading()" /></label>
-          <label class="field"><span>Device type</span>
-            <input class="input" type="text" name="dtype" maxlength="60" placeholder="Authenticator App"
-                   [(ngModel)]="enrollDeviceType" [disabled]="twoFaLoading()" /></label>
-          <label class="field"><span>6-digit code</span>
-            <input class="input" type="text" name="code" inputmode="numeric" autocomplete="one-time-code"
-                   [(ngModel)]="enrollCode" [disabled]="twoFaLoading()" /></label>
-          <div class="code-actions">
-            <button class="btn-primary" type="button" [disabled]="twoFaLoading() || !enrollCode" (click)="confirmEnroll()">
-              {{ twoFaLoading() ? 'Confirming…' : (data.alreadyEnabled ? 'Register device' : 'Confirm &amp; enable') }}
-            </button>
-            <button class="btn-secondary" type="button" [disabled]="twoFaLoading()" (click)="cancelEnroll()">Cancel</button>
+          <div class="enroll">
+            <p>Scan this QR code in your authenticator app, then enter the 6-digit code to register this device.</p>
+            <img class="qr" [src]="data.qrCodePngDataUrl" alt="Authenticator QR code" width="200" height="200" loading="lazy" decoding="async" />
+            <p class="secret">Or enter the key manually: <code>{{ data.secret }}</code></p>
+            <div class="enroll-grid">
+              <div class="field">
+                <label class="field-label" for="sec-dname">Device name</label>
+                <input id="sec-dname" class="input" type="text" name="dname" maxlength="80" placeholder="e.g. iPhone Authenticator"
+                       [(ngModel)]="enrollDeviceName" [disabled]="twoFaLoading()" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="sec-dtype">Device type</label>
+                <input id="sec-dtype" class="input" type="text" name="dtype" maxlength="60" placeholder="Authenticator App"
+                       [(ngModel)]="enrollDeviceType" [disabled]="twoFaLoading()" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="sec-code">6-digit code <span class="req" aria-hidden="true">*</span></label>
+                <input id="sec-code" class="input code-input" type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8"
+                       [(ngModel)]="enrollCode" [disabled]="twoFaLoading()" (keydown.enter)="confirmEnroll()" />
+              </div>
+            </div>
+            <div class="code-actions">
+              <button class="btn-primary" [class.btn-spin]="twoFaLoading()" type="button" [disabled]="twoFaLoading() || !enrollCode" (click)="confirmEnroll()">
+                {{ twoFaLoading() ? 'Confirming…' : (data.alreadyEnabled ? 'Register device' : 'Confirm &amp; enable') }}
+              </button>
+              <button class="btn-secondary" type="button" [disabled]="twoFaLoading()" (click)="cancelEnroll()">Cancel</button>
+            </div>
           </div>
         } @else {
           @if (twoFactorDevices().length >= twoFactorMaxDevices()) {
@@ -132,54 +176,70 @@ import { createPasskey, createPasskeyErrorMessage, isPasskeySupported, ServerCre
           } @else if (twoFactorEnabledView()) {
             <!-- Adding a device to an account that already has 2FA reveals the account's existing
                  authenticator key, so it costs the password — the same bar as removing one. -->
-            <div class="pk-confirm">
-              <input class="input" type="password" name="add2fa" autocomplete="current-password"
+            <div class="pk-confirm add">
+              <label class="sr-only" for="sec-add2fa">Confirm your password to add an authenticator device</label>
+              <input id="sec-add2fa" class="input" type="password" name="add2fa" autocomplete="current-password"
                      placeholder="Confirm your password" [ngModelOptions]="{ standalone: true }"
-                     [(ngModel)]="enrollPassword" [disabled]="twoFaLoading()" />
-              <button class="btn-primary" type="button" [disabled]="twoFaLoading() || !enrollPassword" (click)="startEnroll()">
+                     [(ngModel)]="enrollPassword" [disabled]="twoFaLoading()" (keydown.enter)="startEnroll()" />
+              <button class="btn-primary" [class.btn-spin]="twoFaLoading()" type="button" [disabled]="twoFaLoading() || !enrollPassword" (click)="startEnroll()">
                 {{ twoFaLoading() ? 'Starting…' : 'Add authenticator device' }}
               </button>
             </div>
           } @else {
-            <button class="btn-primary" type="button" [disabled]="twoFaLoading()" (click)="startEnroll()">
+            <button class="btn-primary" [class.btn-spin]="twoFaLoading()" type="button" [disabled]="twoFaLoading()" (click)="startEnroll()">
               {{ twoFaLoading() ? 'Starting…' : 'Set up authenticator' }}
             </button>
           }
         }
 
         @if (twoFactorEnabledView()) {
-          <label class="field" style="margin-top: 1rem;"><span>Disable all 2FA devices (confirm password)</span>
-            <input class="input" type="password" name="dpw" autocomplete="current-password"
-                   [(ngModel)]="disablePassword" [disabled]="twoFaLoading()" /></label>
-          <button class="btn-danger" type="button" [disabled]="twoFaLoading() || !disablePassword" (click)="disable()">
-            {{ twoFaLoading() ? 'Disabling…' : 'Disable 2FA' }}
-          </button>
+          <div class="danger-zone">
+            <div class="field">
+              <label class="field-label" for="sec-dpw">Disable all 2FA devices</label>
+              <input id="sec-dpw" class="input" type="password" name="dpw" autocomplete="current-password" placeholder="Confirm your password"
+                     [(ngModel)]="disablePassword" [disabled]="twoFaLoading()" aria-describedby="sec-dpw-hint" />
+              <span id="sec-dpw-hint" class="hint">Removes every authenticator and backup code. Your account falls back to password-only sign-in.</span>
+            </div>
+            <div>
+              <button class="btn-danger" type="button" [disabled]="twoFaLoading() || !disablePassword" (click)="disable()">
+                {{ twoFaLoading() ? 'Disabling…' : 'Disable 2FA' }}
+              </button>
+            </div>
+          </div>
         }
       </section>
 
       <!-- Passkeys -->
-      <section class="card">
-        <h2>Passkeys</h2>
-        <p class="muted">Sign in with your fingerprint, face, or device PIN — no password or code to type.
+      <section class="card" aria-labelledby="sec-pk-title">
+        <div class="section-head">
+          <h2 id="sec-pk-title">Passkeys</h2>
+          <span class="count">{{ passkeys().length }} / {{ maxPasskeys() }} devices</span>
+        </div>
+        <p class="muted intro">Sign in with your fingerprint, face, or device PIN — no password or code to type.
           A passkey is tied to this device (or synced by your password manager) and can't be phished.</p>
-        <p class="muted">Registered devices: <strong>{{ passkeys().length }}</strong> / <strong>{{ maxPasskeys() }}</strong></p>
 
-        @if (passkeyMessage()) { <div class="banner" [class.ok]="passkeyOk()">{{ passkeyMessage() }}</div> }
+        <div aria-live="polite">
+          @if (passkeyMessage()) { <div class="banner" [class.ok]="passkeyOk()">{{ passkeyMessage() }}</div> }
+        </div>
 
-        @if (passkeys().length) {
-          <ul class="pk-list">
+        @if (!passkeysLoaded()) {
+          <p class="muted" role="status">Loading passkeys…</p>
+        } @else if (passkeys().length) {
+          <ul class="pk-list" aria-label="Passkeys">
             @for (pk of passkeys(); track pk.id) {
               <li class="pk-row">
-                <span class="pk-icon">🔑</span>
+                <span class="pk-icon" aria-hidden="true">🔑</span>
                 <span class="pk-meta">
                   <strong>{{ pk.name || 'Passkey' }}</strong>
                   <small>Added {{ pk.createdAt | date:'mediumDate' }}@if (pk.lastUsedAt) { · last used {{ pk.lastUsedAt | date:'mediumDate' }} }@if (pk.isBackedUp) { · synced }</small>
                 </span>
                 @if (removingId() !== pk.id) {
-                  <button class="btn-link" type="button" (click)="toggleDetails(pk)">
-                    {{ expandedId() === pk.id ? 'Hide' : 'Details' }}
-                  </button>
-                  <button class="btn-link-danger" type="button" [disabled]="passkeyBusy()" (click)="startRemove(pk)">Remove</button>
+                  <span class="pk-actions">
+                    <button class="btn-link" type="button" [attr.aria-expanded]="expandedId() === pk.id" [attr.aria-label]="(expandedId() === pk.id ? 'Hide details for ' : 'Show details for ') + (pk.name || 'passkey')" (click)="toggleDetails(pk)">
+                      {{ expandedId() === pk.id ? 'Hide' : 'Details' }}
+                    </button>
+                    <button class="btn-link danger" type="button" [disabled]="passkeyBusy()" [attr.aria-label]="'Remove ' + (pk.name || 'passkey')" (click)="startRemove(pk)">Remove</button>
+                  </span>
                 }
                 @if (expandedId() === pk.id && removingId() !== pk.id) {
                   <dl class="pk-details">
@@ -196,10 +256,11 @@ import { createPasskey, createPasskeyErrorMessage, isPasskeySupported, ServerCre
                 }
                 @if (removingId() === pk.id) {
                   <div class="pk-confirm">
-                    <input class="input" type="password" name="rmpw" autocomplete="current-password"
+                    <label class="sr-only" for="sec-rmpw">Confirm your password to remove {{ pk.name || 'this passkey' }}</label>
+                    <input id="sec-rmpw" class="input" type="password" name="rmpw" autocomplete="current-password"
                            placeholder="Confirm your password" [ngModelOptions]="{ standalone: true }"
-                           [(ngModel)]="removePassword" [disabled]="passkeyBusy()" />
-                    <button class="btn-danger-sm" type="button" [disabled]="passkeyBusy() || !removePassword" (click)="confirmRemove(pk)">
+                           [(ngModel)]="removePassword" [disabled]="passkeyBusy()" (keydown.escape)="cancelRemove()" />
+                    <button class="btn-danger btn-sm" type="button" [disabled]="passkeyBusy() || !removePassword" (click)="confirmRemove(pk)">
                       {{ passkeyBusy() ? 'Removing…' : 'Remove' }}
                     </button>
                     <button class="btn-link" type="button" [disabled]="passkeyBusy()" (click)="cancelRemove()">Cancel</button>
@@ -208,20 +269,24 @@ import { createPasskey, createPasskeyErrorMessage, isPasskeySupported, ServerCre
               </li>
             }
           </ul>
-        } @else if (passkeysLoaded()) {
-          <p class="muted">No passkeys yet.</p>
+        } @else {
+          <p class="empty-line">No passkeys yet.</p>
         }
 
         @if (passkeySupported) {
           @if (passkeys().length >= maxPasskeys()) {
             <p class="muted">You’ve reached the limit of {{ maxPasskeys() }} passkeys. Remove one to add another.</p>
           } @else {
-            <label class="field"><span>Name for this device (optional)</span>
-              <input class="input" type="text" name="pkname" maxlength="60" placeholder="e.g. MacBook Touch ID"
-                     [(ngModel)]="newPasskeyName" [disabled]="passkeyBusy()" /></label>
-            <button class="btn-primary" type="button" [disabled]="passkeyBusy()" (click)="addPasskey()">
-              {{ passkeyBusy() ? 'Waiting for device…' : 'Add a passkey' }}
-            </button>
+            <div class="pk-add">
+              <div class="field grow">
+                <label class="field-label" for="sec-pkname">Name for this device <span class="opt">(optional)</span></label>
+                <input id="sec-pkname" class="input" type="text" name="pkname" maxlength="60" placeholder="e.g. MacBook Touch ID"
+                       [(ngModel)]="newPasskeyName" [disabled]="passkeyBusy()" />
+              </div>
+              <button class="btn-primary" [class.btn-spin]="passkeyBusy()" type="button" [disabled]="passkeyBusy()" (click)="addPasskey()">
+                {{ passkeyBusy() ? 'Waiting for device…' : 'Add a passkey' }}
+              </button>
+            </div>
           }
         } @else {
           <p class="muted">This browser doesn’t support passkeys.</p>
@@ -230,83 +295,52 @@ import { createPasskey, createPasskeyErrorMessage, isPasskeySupported, ServerCre
     </div>
   `,
   styles: [`
-    .sec-wrap { max-width: 560px; margin: 0 auto; padding: 1rem; }
-    .page-title { font-size: 1.5rem; margin: 0 0 1rem; }
-    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 1.5rem; margin-bottom: 1.25rem; }
-    .card h2 { font-size: 1.1rem; margin: 0 0 1rem; }
-    .field { display: block; margin-bottom: 1rem; }
-    .field span { display: block; margin-bottom: 0.35rem; font-size: 0.85rem; color: var(--text); }
-    .input { width: 100%; padding: 0.6rem 0.75rem; border: 1px solid var(--border); border-radius: 6px; font-size: 1rem; }
-    .input:focus { outline: none; border-color: var(--brand-border); box-shadow: 0 0 0 2px var(--brand-soft); }
-    .btn-primary { padding: 0.6rem 1.1rem; background: var(--brand); color: var(--brand-text); border: none; border-radius: 6px; font-size: 1rem; cursor: pointer; }
-    .btn-primary:hover:not(:disabled) { background: #1663c7; }
-    .btn-primary:disabled, .btn-danger:disabled { opacity: 0.6; cursor: default; }
-    .btn-danger { padding: 0.6rem 1.1rem; background: var(--danger); color: var(--on-accent); border: none; border-radius: 6px; font-size: 1rem; cursor: pointer; }
-    .btn-danger:hover:not(:disabled) { background: var(--danger); }
-    .banner {
-      background: color-mix(in srgb, var(--danger) 16%, var(--surface));
-      color: var(--danger-soft);
-      border: 1px solid color-mix(in srgb, var(--danger-border) 45%, var(--border));
-      border-radius: 6px;
-      padding: 0.6rem 0.75rem;
-      margin-bottom: 1rem;
-      font-size: 0.9rem;
-    }
-    .banner.ok {
-      background: color-mix(in srgb, var(--success) 16%, var(--surface));
-      color: color-mix(in srgb, #8df0b5 86%, var(--surface));
-      border-color: color-mix(in srgb, var(--success-border) 48%, var(--border));
-    }
-    .ok-text { color: color-mix(in srgb, #7fe7ab 90%, var(--text)); }
-    .qr { display: block; width: 200px; height: 200px; margin: 0.5rem 0; border: 1px solid #eee; border-radius: 6px; }
-    .secret { color: var(--text); }
-    .secret code {
-      display: inline-block;
-      max-width: 100%;
-      overflow-x: auto;
-      vertical-align: middle;
-      background: color-mix(in srgb, var(--surface) 88%, var(--bg));
-      color: var(--text);
-      border: 1px solid var(--border);
-      padding: 0.15rem 0.4rem;
-      border-radius: 4px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
-    }
-    .codes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.4rem; list-style: none; padding: 0; margin: 0.75rem 0; }
-    .codes li {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
-      background: color-mix(in srgb, var(--surface) 82%, var(--bg));
-      color: var(--text);
-      border: 1px solid var(--border);
-      padding: 0.4rem 0.6rem;
-      border-radius: 4px;
-      text-align: center;
-    }
-    .code-actions { display: flex; gap: 0.5rem; margin: 0.75rem 0 0.5rem; }
-    .btn-secondary { padding: 0.5rem 0.9rem; background: var(--surface); color: var(--brand); border: 1px solid var(--brand-border); border-radius: 6px; font-size: 0.9rem; cursor: pointer; }
-    .btn-secondary:hover { background: var(--brand-soft); }
-    .hint { font-size: 0.8rem; color: var(--muted); margin: 0.25rem 0 0; }
-    .muted { color: var(--muted); font-size: 0.9rem; }
-    .pk-list { list-style: none; padding: 0; margin: 0 0 1rem; }
-    .pk-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; padding: 0.6rem 0; border-bottom: 1px solid #f0f0f0; }
+    .page { display: grid; gap: var(--space-4); max-width: 720px; }
+    .page-head .subtitle { margin: var(--space-1) 0 0; }
+    .overview { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-3) 0 0; padding: 0; list-style: none; }
+    .card { display: grid; gap: var(--space-3); padding: var(--space-5); }
+    .card h2 { font-size: var(--text-lg); }
+    .section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
+    .count { color: var(--muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+    .intro { margin: calc(var(--space-2) * -1) 0 0; font-size: var(--text-base); }
+    .form { display: grid; gap: var(--space-3); max-width: 420px; }
+    .req { color: var(--danger); }
+    .opt { color: var(--faint); font-weight: 400; }
+    .hint { display: block; margin-top: var(--space-1); }
+    .field-error { display: block; margin-top: var(--space-1); color: var(--danger); font-size: var(--text-sm); }
+    .codes-box { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--success-border); border-radius: var(--radius-md); background: var(--success-soft); }
+    .codes-title { margin: 0; color: var(--success); font-weight: 600; }
+    .codes { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: var(--space-2); list-style: none; padding: 0; margin: 0; }
+    .codes li { padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-family: var(--font-mono); text-align: center; letter-spacing: 0.05em; }
+    .code-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+    .enroll { display: grid; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); }
+    .enroll p { margin: 0; }
+    /* A QR code needs a light quiet zone to scan, whatever the theme. */
+    .qr { display: block; width: 200px; height: 200px; padding: var(--space-2); background: #fff; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+    .secret code { display: inline-block; max-width: 100%; overflow-x: auto; vertical-align: middle; padding: 0.15rem 0.4rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
+    .enroll-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-3); }
+    .code-input { font-family: var(--font-mono); letter-spacing: 0.2em; }
+    .pk-list { list-style: none; padding: 0; margin: 0; border: 1px solid var(--border); border-radius: var(--radius-md); }
+    .pk-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); padding: var(--space-3); border-bottom: 1px solid var(--border); }
+    .pk-row:last-child { border-bottom: 0; }
     .pk-icon { font-size: 1.2rem; }
-    .pk-meta { display: flex; flex-direction: column; flex: 1; }
-    .pk-meta small { color: var(--muted); font-size: 0.78rem; }
-    .btn-link-danger { background: none; border: none; color: var(--danger); cursor: pointer; font-size: 0.85rem; padding: 0.25rem 0.4rem; }
-    .btn-link-danger:hover:not(:disabled) { text-decoration: underline; }
-    .btn-link-danger:disabled { opacity: 0.5; cursor: default; }
-    .pk-confirm { flex-basis: 100%; display: flex; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
-    .pk-confirm .input { flex: 1; padding: 0.45rem 0.6rem; font-size: 0.9rem; }
-    .btn-danger-sm { padding: 0.45rem 0.8rem; background: var(--danger); color: var(--on-accent); border: none; border-radius: 6px; font-size: 0.85rem; cursor: pointer; white-space: nowrap; }
-    .btn-danger-sm:hover:not(:disabled) { background: var(--danger); }
-    .btn-danger-sm:disabled { opacity: 0.6; cursor: default; }
-    .btn-link { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 0.85rem; padding: 0.25rem 0.4rem; }
-    .btn-link:hover:not(:disabled) { text-decoration: underline; }
-    .pk-details { flex-basis: 100%; display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem;
-      margin: 0.5rem 0 0.25rem; padding: 0.6rem 0.75rem; background: var(--surface-2); border-radius: 6px; }
-    .pk-details dt { color: var(--muted); font-size: 0.78rem; }
-    .pk-details dd { margin: 0; font-size: 0.82rem; color: var(--text); }
-    .pk-details dd.mono { font-family: monospace; }
+    .pk-meta { display: flex; flex-direction: column; flex: 1; min-width: 10rem; }
+    .pk-meta small { color: var(--muted); font-size: var(--text-xs); }
+    .pk-actions { display: inline-flex; gap: var(--space-3); }
+    .pk-actions .btn-link { padding: var(--space-1); font-size: var(--text-sm); }
+    .pk-confirm { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+    .pk-confirm .input { flex: 1 1 12rem; width: auto; }
+    .pk-confirm.add { max-width: 520px; }
+    .pk-details { flex-basis: 100%; display: grid; grid-template-columns: auto 1fr; gap: var(--space-1) var(--space-4); margin: 0; padding: var(--space-2) var(--space-3); background: var(--surface-2); border-radius: var(--radius-sm); }
+    .pk-details dt { color: var(--muted); font-size: var(--text-xs); }
+    .pk-details dd { margin: 0; font-size: var(--text-sm); color: var(--text); overflow-wrap: anywhere; }
+    .pk-details dd.mono { font-family: var(--font-mono); }
+    .pk-add { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2); }
+    .pk-add .field { min-width: 14rem; }
+    .empty-line { margin: 0; padding: var(--space-3); border: 1px dashed var(--border-strong); border-radius: var(--radius-md); color: var(--muted); text-align: center; }
+    .danger-zone { display: grid; gap: var(--space-2); margin-top: var(--space-2); padding: var(--space-3); border: 1px solid var(--danger-border); border-radius: var(--radius-md); background: color-mix(in srgb, var(--danger-soft) 55%, transparent); }
+    .danger-zone .input { max-width: 420px; }
+    @media (max-width: 560px) { .card { padding: var(--space-4); } .pk-add > button { width: 100%; } }
   `]
 })
 export class SecurityComponent implements OnInit {
@@ -341,6 +375,7 @@ export class SecurityComponent implements OnInit {
   readonly twoFaMessage = signal<string | null>(null);
   readonly twoFaOk = signal(false);
   readonly twoFactorDevices = signal<TwoFactorDevice[]>([]);
+  readonly twoFactorLoaded = signal(false);
   readonly twoFactorMaxDevices = signal(5);
   readonly twoFactorEnabledView = signal(false);
   readonly twoFactorRemovingId = signal<string | null>(null);
@@ -370,7 +405,7 @@ export class SecurityComponent implements OnInit {
 
   startEnroll(): void {
     // Required once 2FA is on; the server rejects the call without it.
-    if (this.twoFactorEnabledView() && !this.enrollPassword) return;
+    if (this.twoFaLoading() || (this.twoFactorEnabledView() && !this.enrollPassword)) return;
     this.twoFaLoading.set(true);
     this.twoFaMessage.set(null);
     this.auth.twoFactorDeviceEnrollStart(this.enrollPassword || undefined).subscribe({
@@ -387,7 +422,7 @@ export class SecurityComponent implements OnInit {
   }
 
   confirmEnroll(): void {
-    if (!this.enrollCode) return;
+    if (!this.enrollCode || this.twoFaLoading()) return;
     this.twoFaLoading.set(true);
     this.twoFaMessage.set(null);
     this.auth.twoFactorDeviceEnrollConfirm(
@@ -441,8 +476,8 @@ export class SecurityComponent implements OnInit {
 
   loadTwoFactorDevices(): void {
     this.auth.twoFactorDeviceList().subscribe({
-      next: list => this.twoFactorDevices.set(list),
-      error: () => this.twoFactorDevices.set([]),
+      next: list => { this.twoFactorDevices.set(list); this.twoFactorLoaded.set(true); },
+      error: () => { this.twoFactorDevices.set([]); this.twoFactorLoaded.set(true); },
     });
   }
 
