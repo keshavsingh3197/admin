@@ -327,6 +327,10 @@ hr { border: 0; border-top: 1px solid var(--border); margin: var(--space-4) 0; }
 
 button:disabled, .btn[aria-disabled='true'] { opacity: 0.55; cursor: not-allowed; }
 
+/* Primary/danger buttons sit on a solid fill, where the global 2px brand outline can vanish into the
+   button itself — add the soft ring as well so keyboard focus is always visible. */
+.btn-primary:focus-visible, .btn-danger:focus-visible { box-shadow: var(--focus-ring); }
+
 /* A button that reads as a link. `.danger` is the destructive variant. */
 .btn-link, .linkish {
   border: 0;
@@ -424,8 +428,9 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .tbl tbody tr:last-child td { border-bottom: 0; }
 .tbl tbody tr:hover td { background: var(--surface-2); }
 
-/* Any table wider than its column scrolls itself rather than the page. */
-.table-scroll { overflow-x: auto; }
+/* Any table wider than its column scrolls itself rather than the page. `.table-wrap` is the card
+   variant of the same wrapper, so it gets the same guarantee instead of each page re-declaring it. */
+.table-scroll, .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 
 /* ---- Badges, chips, status ---- */
 .badge, .chip {
@@ -500,6 +505,16 @@ kbd {
 @keyframes skeleton-sweep {
   0% { background-position: 100% 50%; }
   100% { background-position: 0 50%; }
+}
+
+/* ---- Touch ----
+   On a coarse pointer (phones, tablets) the compact desktop controls fall well under the ~44px
+   minimum tap target. Only the hit area grows; the desktop layout is unchanged. */
+@media (pointer: coarse) {
+  .btn, .btn-primary, .btn-secondary, .btn-danger, .btn-ghost { min-height: 2.5rem; }
+  .btn-sm { min-height: 2.25rem; }
+  .icon-btn, .icon-action { width: 2.5rem; height: 2.5rem; }
+  input[type='checkbox'], input[type='radio'] { width: 1.15rem; height: 1.15rem; }
 }
 
 /* ---- Utilities ---- */
