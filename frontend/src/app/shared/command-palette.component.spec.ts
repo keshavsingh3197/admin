@@ -41,14 +41,14 @@ describe('CommandPaletteComponent', () => {
   it('matches on the label', () => {
     const palette = make();
     palette.onQuery('notes');
-    expect(palette.items().map(i => i.route)).toEqual(['/notes']);
+    expect(palette.items().filter(i => i.kind === 'page').map(i => i.route)).toEqual(['/notes']);
   });
 
   it('matches on a keyword when the label does not', () => {
     // "url" appears nowhere in the Short links label or path — only in its keywords.
     const palette = make();
     palette.onQuery('url');
-    expect(palette.items().map(i => i.route)).toEqual(['/short-links']);
+    expect(palette.items().filter(i => i.kind === 'page').map(i => i.route)).toEqual(['/short-links']);
   });
 
   it('ranks a label match above a keyword match', () => {
@@ -57,10 +57,31 @@ describe('CommandPaletteComponent', () => {
     expect(palette.items()[0].route).toBe('/short-links');
   });
 
-  it('returns nothing for a query that matches nothing', () => {
+  it('offers only the full-search hand-off for a query that matches no page', () => {
     const palette = make();
     palette.onQuery('zzzznomatch');
-    expect(palette.items()).toEqual([]);
+    const items = palette.items();
+    expect(items.filter(i => i.kind !== 'search')).toEqual([]);
+    expect(items.length).toBe(1);
+    expect(items[0].route).toBe('/search?q=zzzznomatch');
+  });
+
+  it('puts the full-search hand-off last, after the matching pages', () => {
+    const palette = make();
+    palette.onQuery('notes');
+    expect(palette.items().map(i => i.kind)).toEqual(['page', 'search']);
+  });
+
+  it('does not offer a full search for a one-character query', () => {
+    const palette = make();
+    palette.onQuery('n');
+    expect(palette.items().some(i => i.kind === 'search')).toBe(false);
+  });
+
+  it('URL-encodes the query it hands to the Search page', () => {
+    const palette = make();
+    palette.onQuery('a&b c');
+    expect(palette.items().at(-1)?.route).toBe('/search?q=a%26b%20c');
   });
 
   it('wraps the keyboard selection at both ends', () => {

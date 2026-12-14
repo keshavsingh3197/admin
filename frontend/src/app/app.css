@@ -228,7 +228,9 @@
   cursor: pointer;
 }
 
-.account-trigger:hover { background: var(--surface-2); }
+.account-trigger:hover, .account-menu.open .account-trigger { background: var(--surface-2); }
+.account-menu.open .caret { transform: rotate(180deg); }
+.caret { transition: transform var(--transition-fast); }
 .user-name { font-size: var(--text-base); font-weight: 550; }
 .caret { color: var(--faint); font-size: 0.7rem; }
 
@@ -276,6 +278,14 @@
   cursor: pointer;
 }
 
+/* Sign-out is set apart from the navigation items above it, so it is not hit on the way past. */
+.account-panel .account-signout {
+  margin-top: var(--space-1);
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+  color: var(--danger);
+}
+
 .account-panel a:hover, .account-panel button:hover, .account-panel a.active,
 .account-panel a:focus-visible, .account-panel button:focus-visible {
   background: var(--surface-2);
@@ -298,11 +308,17 @@
 .app-shell:not(.signed-in) .app-footer { display: none; }
 
 .app-footer {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
   padding: var(--space-4);
-  text-align: center;
   color: var(--faint);
   font-size: var(--text-xs);
 }
+
+.footer-hint { display: inline-flex; align-items: center; gap: 2px; }
 
 /* A route change shows a progress bar at the top of the content, not a blocking modal: navigation
    between lazy chunks is usually fast enough that a full-screen overlay just flashes. */
@@ -357,7 +373,7 @@
   text-align: center;
 }
 
-.no-app-access span { font-size: 2.2rem; }
+.no-app-access .no-access-icon { font-size: 2.2rem; }
 .no-app-access h1 { font-size: var(--text-xl); }
 .no-app-access p { color: var(--muted); margin: 0; }
 
@@ -422,7 +438,7 @@
   .nav-toggle { display: flex; }
   .topbar { padding: 0 var(--space-4); }
   .app-main { padding: var(--space-4); }
-  .palette-hint, kbd { display: none; }
+  .palette-hint, .palette-trigger kbd, .footer-hint { display: none; }
   .palette-trigger { min-width: 0; }
 }
 

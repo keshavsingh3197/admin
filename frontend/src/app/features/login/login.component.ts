@@ -1,7 +1,7 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, ElementRef, OnInit, effect, inject, signal, viewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from '../../core/services/auth.service';
@@ -16,25 +16,30 @@ import { createPasskeyErrorMessage, getPasskeyAssertion, isPasskeySupported, Ser
  */
 @Component({
   selector: 'app-login',
-  imports: [FormsModule, CommonModule],
+  imports: [FormsModule, CommonModule, RouterLink],
   template: `
     <div class="login-wrap">
       <div class="login-card">
-        <h1 class="login-title">🛡️ Sign in</h1>
+        <div class="login-brand" aria-hidden="true">🛡️</div>
+        <h1 class="login-title">Sign in</h1>
         <p class="login-sub">One sign-in for every keshavsingh.in app.</p>
 
         @if (checking()) {
-          <p class="login-sub">Signing you in…</p>
+          <p class="checking" role="status"><span class="spinner" aria-hidden="true"></span> Signing you in…</p>
         } @else {
 
-        @if (errorMessage()) {
-          <div class="error-banner">{{ errorMessage() }}</div>
-        }
+        <!-- Always rendered, so the first error is announced: a live region inserted together with
+             its text is often missed by screen readers. -->
+        <div class="error-slot" role="alert">
+          @if (errorMessage()) {
+            <div class="error-banner"><span aria-hidden="true">⚠</span> {{ errorMessage() }}</div>
+          }
+        </div>
 
         @if (removedSessionCount() !== null) {
-          <div class="info-banner">
+          <div class="info-banner" role="status">
             Deleted {{ removedSessionCount() }} previous session{{ removedSessionCount() === 1 ? '' : 's' }} for this app. This is now the only active session.
-            <button type="button" class="btn-primary" style="margin-top: 0.75rem;" (click)="finish()">Continue</button>
+            <button type="button" class="btn-primary continue" (click)="finish()">Continue</button>
           </div>
         } @else if (sessionConflict()) {
           <div class="conflict-panel">
@@ -49,61 +54,86 @@ import { createPasskeyErrorMessage, getPasskeyAssertion, isPasskeySupported, Ser
                 </li>
               }
             </ul>
-            <button class="btn-primary" type="button" [disabled]="loading()" (click)="confirmSessionRemoval()">
+            <button class="btn-primary" type="button" [class.btn-spin]="loading()" [disabled]="loading()"
+                    [attr.aria-busy]="loading()" (click)="confirmSessionRemoval()">
               {{ loading() ? 'Replacing session…' : 'Delete previous & sign in' }}
             </button>
             <button type="button" class="linkish back" (click)="cancelSessionConflict()">← Cancel</button>
           </div>
         } @else if (step() === 'credentials') {
-          <form (ngSubmit)="submitCredentials()">
-            <label class="field">
-              <span>Email or username</span>
-              <input class="input" type="text" name="email" autocomplete="username"
+          <form (ngSubmit)="submitCredentials()" [attr.aria-busy]="loading()">
+            <div class="field">
+              <label for="login-email">Email or username</label>
+              <input id="login-email" class="input" type="text" name="email" autocomplete="username"
+                     autocapitalize="off" spellcheck="false"
                      [(ngModel)]="email" [disabled]="loading()" required autofocus />
-            </label>
-            <label class="field">
-              <span>Password</span>
-              <input class="input" type="password" name="password" autocomplete="current-password"
-                     [(ngModel)]="password" [disabled]="loading()" required />
-            </label>
-            <button class="btn-primary" type="submit" [disabled]="loading() || !email || !password">
+            </div>
+            <div class="field">
+              <label for="login-password">Password</label>
+              <span class="input-affix">
+                <input id="login-password" class="input" [type]="showPassword() ? 'text' : 'password'" name="password"
+                       autocomplete="current-password" aria-describedby="login-caps"
+                       [(ngModel)]="password" [disabled]="loading()" required
+                       (keyup)="checkCaps($event)" (keydown)="checkCaps($event)" (blur)="capsLock.set(false)" />
+                <button type="button" class="affix-btn" (click)="showPassword.set(!showPassword())"
+                        [attr.aria-pressed]="showPassword()" aria-controls="login-password"
+                        [attr.aria-label]="showPassword() ? 'Hide password' : 'Show password'">
+                  {{ showPassword() ? 'Hide' : 'Show' }}
+                </button>
+              </span>
+              <span id="login-caps" class="caps" aria-live="polite">
+                @if (capsLock()) { <span aria-hidden="true">⇪</span> Caps Lock is on }
+              </span>
+            </div>
+            <button class="btn-primary" type="submit" [class.btn-spin]="loading()"
+                    [disabled]="loading() || !email || !password" [attr.aria-busy]="loading()">
               {{ loading() ? 'Signing in…' : 'Sign in' }}
             </button>
           </form>
 
           @if (passkeySupported) {
             <div class="or-divider"><span>or</span></div>
-            <button class="btn-passkey" type="button" [disabled]="loading() || passkeyLoading()"
+            <button class="btn-passkey" type="button" [class.btn-spin]="passkeyLoading()"
+                    [disabled]="loading() || passkeyLoading()" [attr.aria-busy]="passkeyLoading()"
                     (click)="signInWithPasskey()">
-              🔑 {{ passkeyLoading() ? 'Waiting for passkey…' : 'Sign in with a passkey' }}
+              @if (!passkeyLoading()) { <span aria-hidden="true">🔑</span> }
+              {{ passkeyLoading() ? 'Waiting for passkey…' : 'Sign in with a passkey' }}
             </button>
           }
 
           @if (socialProviders().length) {
             <div class="or-divider"><span>or</span></div>
             @for (provider of socialProviders(); track provider.key) {
-              <button class="btn-passkey social" type="button" [disabled]="!!socialLoading()"
+              <button class="btn-passkey social" type="button" [class.btn-spin]="socialLoading() === provider.key"
+                      [disabled]="!!socialLoading()" [attr.aria-busy]="socialLoading() === provider.key"
                       (click)="signInWithProvider(provider.key)">
+                @if (socialLoading() !== provider.key) { <span aria-hidden="true">{{ providerIcon(provider.key) }}</span> }
                 {{ socialLoading() === provider.key ? 'Connecting to ' + provider.displayName + '…'
-                                                    : providerIcon(provider.key) + ' Sign in with ' + provider.displayName }}
+                                                    : 'Sign in with ' + provider.displayName }}
               </button>
             }
-            <p class="login-sub" style="margin: 0.5rem 0 0; font-size: 0.78rem;">Only works for accounts an
+            <p class="social-note">Only works for accounts an
               administrator already created with this email, and only once you've enrolled an authenticator.</p>
           }
-        } @else {
-          <form (ngSubmit)="submitTwoFactor()">
-            <label class="field">
-              <span>{{ methodLabel() }}</span>
-              <input class="input" type="text" name="code" inputmode="numeric" autocomplete="one-time-code"
-                     [(ngModel)]="code" [disabled]="loading()" required autofocus />
-            </label>
 
-            <button class="btn-primary" type="submit" [disabled]="loading() || !code">
+          <p class="request-link">Don't have an account? <a routerLink="/request-account">Request access</a></p>
+        } @else {
+          <form (ngSubmit)="submitTwoFactor()" [attr.aria-busy]="loading()">
+            <p class="login-sub step-note">Two-step verification is on for this account.</p>
+            <div class="field">
+              <label for="login-code">{{ methodLabel() }}</label>
+              <input id="login-code" #codeInput class="input code" type="text" name="code"
+                     [attr.inputmode]="method() === 'BackupCode' ? 'text' : 'numeric'" autocomplete="one-time-code"
+                     autocapitalize="off" spellcheck="false"
+                     [(ngModel)]="code" [disabled]="loading()" required autofocus />
+            </div>
+
+            <button class="btn-primary" type="submit" [class.btn-spin]="loading()"
+                    [disabled]="loading() || !code" [attr.aria-busy]="loading()">
               {{ loading() ? 'Verifying…' : 'Verify' }}
             </button>
 
-            <div class="alt-methods">
+            <div class="alt-methods" role="group" aria-label="Other ways to verify">
               @if (method() !== 'BackupCode') {
                 <button type="button" class="linkish" (click)="useMethod('BackupCode')">Use a backup code</button>
               }
@@ -126,15 +156,29 @@ import { createPasskeyErrorMessage, getPasskeyAssertion, isPasskeySupported, Ser
     </div>
   `,
   styles: [`
-    .login-wrap { display: flex; justify-content: center; padding: 3rem 1rem; }
+    .login-wrap { display: flex; justify-content: center; align-items: flex-start; min-height: 100vh; padding: var(--space-7) var(--space-4); }
     .login-card {
-      width: 100%; max-width: 380px; background: var(--surface); color: var(--text);
-      border: 1px solid var(--border); border-radius: 8px; padding: 2rem; box-shadow: var(--shadow-sm);
+      width: 100%; max-width: 400px; background: var(--surface); color: var(--text);
+      border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-6); box-shadow: var(--shadow-md);
     }
-    .login-title { margin: 0 0 0.25rem; font-size: 1.5rem; }
+    .login-brand {
+      display: grid; place-items: center; width: 2.75rem; height: 2.75rem; margin-bottom: var(--space-3);
+      border-radius: var(--radius-md); background: var(--brand-soft); font-size: 1.4rem;
+    }
+    .login-title { margin: 0 0 0.25rem; font-size: var(--text-xl); }
     .login-sub { margin: 0 0 1.5rem; color: var(--muted); font-size: 0.9rem; }
+    .step-note { margin-bottom: var(--space-4); }
+    .checking { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--muted); }
     .field { display: block; margin-bottom: 1rem; }
-    .field span { display: block; margin-bottom: 0.35rem; font-size: 0.85rem; color: var(--muted); }
+    .field > label { display: block; margin-bottom: 0.35rem; font-size: 0.85rem; font-weight: 600; color: var(--muted); }
+    .input-affix > .input { padding-right: 4.75rem; }
+    .input.code { font-family: var(--font-mono); font-size: 1.15rem; letter-spacing: 0.2em; }
+    .caps { display: flex; gap: var(--space-1); min-height: 0; margin-top: var(--space-1); color: var(--warning); font-size: var(--text-xs); font-weight: 600; }
+    .caps:empty { display: none; }
+    .error-slot:empty { display: none; }
+    .continue { margin-top: 0.75rem; }
+    .social-note { margin: 0.5rem 0 0; color: var(--muted); font-size: var(--text-xs); }
+    .request-link { margin: var(--space-5) 0 0; padding-top: var(--space-4); border-top: 1px solid var(--border); color: var(--muted); font-size: var(--text-sm); text-align: center; }
     .input {
       width: 100%; padding: 0.6rem 0.75rem; border: 1px solid var(--border); border-radius: 6px;
       font-size: 1rem; background: var(--surface); color: var(--text);
@@ -149,6 +193,7 @@ import { createPasskeyErrorMessage, getPasskeyAssertion, isPasskeySupported, Ser
     }
     .btn-primary:hover:not(:disabled) { filter: brightness(0.92); }
     .btn-primary:disabled { opacity: 0.6; cursor: default; }
+    .btn-primary, .btn-passkey { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); }
     .error-banner {
       background: var(--danger-soft); color: var(--danger); border: 1px solid var(--danger-border);
       border-radius: 6px; padding: 0.6rem 0.75rem; margin-bottom: 1rem; font-size: 0.9rem;
@@ -182,6 +227,10 @@ import { createPasskeyErrorMessage, getPasskeyAssertion, isPasskeySupported, Ser
     }
     .session-info { display: flex; flex-direction: column; font-size: 0.85rem; }
     .session-info small { color: var(--muted); }
+    @media (max-width: 480px) {
+      .login-wrap { padding: var(--space-4) var(--space-3); }
+      .login-card { padding: var(--space-5) var(--space-4); }
+    }
   `]
 })
 export class LoginComponent implements OnInit {
@@ -194,6 +243,24 @@ export class LoginComponent implements OnInit {
   readonly errorMessage = signal<string | null>(null);
   /** True while we silently test the shared SSO cookie; avoids flashing the form for signed-in users. */
   readonly checking = signal(true);
+  readonly showPassword = signal(false);
+  readonly capsLock = signal(false);
+
+  private readonly codeInput = viewChild<ElementRef<HTMLInputElement>>('codeInput');
+
+  constructor() {
+    // `autofocus` only fires on the first render of a page. The code field appears later, after the
+    // password step, so focus it explicitly — otherwise the user has to click into it.
+    effect(() => {
+      const input = this.codeInput();
+      if (input && this.step() === 'twofactor') queueMicrotask(() => input.nativeElement.focus());
+    });
+  }
+
+  /** Warn about Caps Lock while typing a password — the commonest cause of "Invalid credentials". */
+  checkCaps(event: KeyboardEvent): void {
+    this.capsLock.set(!!event.getModifierState?.('CapsLock'));
+  }
 
   ngOnInit(): void {
     const params = this.route.snapshot.queryParamMap;
@@ -379,6 +446,7 @@ export class LoginComponent implements OnInit {
     this.method.set(method);
     this.code = '';
     this.errorMessage.set(null);
+    queueMicrotask(() => this.codeInput()?.nativeElement.focus());
   }
 
   providerIcon(key: string): string {
@@ -413,6 +481,7 @@ export class LoginComponent implements OnInit {
   }
 
   reset(): void {
+    this.showPassword.set(false);
     this.step.set('credentials');
     this.code = '';
     this.twoFactorToken = '';

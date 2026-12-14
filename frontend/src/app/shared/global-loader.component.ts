@@ -65,7 +65,7 @@ import { LoadingService } from '../core/services/loading.service';
       border-left: 3px solid var(--brand);
       background: var(--surface);
       color: var(--text);
-      box-shadow: 0 12px 32px rgba(10, 16, 32, 0.22);
+      box-shadow: var(--shadow-lg);
       font-size: var(--text-sm, 0.82rem);
     }
     .adm-cold-spinner {
