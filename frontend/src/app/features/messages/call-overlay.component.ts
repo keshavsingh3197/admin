@@ -311,7 +311,7 @@ export class CallOverlayComponent {
     const video = this.call.isVideo();
     const ringing = this.call.ringingCount();
     switch (this.call.phase()) {
-      case 'incoming': return this.t(video ? 'admin.call.incomingVideo' : 'admin.call.incomingAudio');
+      case 'incoming': return this.t(video ? 'admin.call.ringingVideo' : 'admin.call.ringingAudio');
       case 'outgoing': return ringing > 1 ? this.t('admin.call.ringingPeople', { count: this.fmt.number(ringing) }) : this.t('admin.call.calling');
       case 'connecting': return this.t('admin.call.connecting');
       case 'active': {

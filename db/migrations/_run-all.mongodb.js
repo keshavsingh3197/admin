@@ -14,6 +14,7 @@ const MIGRATIONS = [
   '003_localization',
   '004_portfolio-structured-content',
   '005_normalize-usernames',
+  '006_admin-i18n-hi-en-everywhere',
 ];
 
 print(`Applying ${MIGRATIONS.length} migration(s)…`);

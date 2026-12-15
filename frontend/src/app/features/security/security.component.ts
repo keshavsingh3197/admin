@@ -10,7 +10,7 @@ import {
   StartTwoFactorDeviceEnrollmentResponse,
   TwoFactorDevice,
 } from '../../core/models/auth.models';
-import { createPasskey, createPasskeyErrorMessage, isPasskeySupported, ServerCredentialOptions } from '../../core/services/webauthn';
+import { createPasskey, passkeyErrorKey, isPasskeySupported, ServerCredentialOptions } from '../../core/services/webauthn';
 
 /**
  * Self-service account security for the signed-in identity: change password and manage the
@@ -670,14 +670,14 @@ export class SecurityComponent implements OnInit {
     });
   }
 
-  /** The browser's WebAuthn failures, in the active language; anything else keeps the shared wording. */
+  /** The browser's WebAuthn failures, in the active language; never the browser's own (English) text. */
   private passkeyError(err: unknown): string {
     if (err instanceof DOMException) {
       if (err.name === 'NotAllowedError' || err.name === 'AbortError') return this.t('admin.security.passkeyDismissed');
       if (err.name === 'InvalidStateError') return this.t('admin.security.passkeyExists');
       if (err.name === 'SecurityError') return this.t('admin.security.passkeyOriginBlocked');
     }
-    return createPasskeyErrorMessage(err, this.t('admin.security.passkeyAddFailed'));
+    return this.t(passkeyErrorKey(err, 'admin.security.passkeyAddFailed'));
   }
 
   private messageFrom(err: HttpErrorResponse, fallback: string): string {

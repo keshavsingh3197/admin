@@ -102,7 +102,7 @@ export const BUILTIN_STRINGS: Readonly<Record<string, { readonly en: string; rea
   'admin.common.unsavedChanges': { en: 'Unsaved changes', hi: 'बिना सहेजे बदलाव' },
   'admin.role.name.viewer': { en: 'Viewer', hi: 'दर्शक' },
   'admin.role.name.editor': { en: 'Editor', hi: 'संपादक' },
-  'admin.role.name.admin': { en: 'Admin', hi: 'व्यवस्थापक' },
+  'admin.role.name.admin': { en: 'Admin', hi: 'एडमिन' },
 
   // ---- Command palette ----
   'admin.palette.title': { en: 'Command palette', hi: 'कमांड पैलेट' },
