@@ -1,5 +1,4 @@
-import { Component, HostListener, OnInit, computed, inject, signal } from '@angular/core';
-import { DatePipe, DecimalPipe } from '@angular/common';
+import { Component, HostListener, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { FamilyDeviceService } from '../../core/services/family-device.service';
 import {
@@ -15,8 +14,10 @@ import {
   FamAppVersionConfig
 } from '../../core/models/family-device.models';
 import { UsersService } from '../../core/services/users.service';
+import { I18nService } from '../../core/services/i18n.service';
 import { UserListItem } from '../../core/models/user.models';
 import { LoadingStateComponent } from '../../shared/loading-state.component';
+import { DateStyle, UiMessage, formatDateTime, formatFixed, formatNumber, msgFromError, msgKey } from '../localization/locale-format';
 
 type FamilyTab = 'fleet' | 'history' | 'logs' | 'qr' | 'accounts' | 'contacts' | 'comms' | 'version';
 
@@ -29,15 +30,28 @@ const DEFAULT_CAPABILITIES: FamDeviceCapabilities = {
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** Translation keys for the severities and call directions the FamSphere API sends. */
+const SEVERITY_KEYS: Readonly<Record<string, string>> = {
+  Info: 'admin.devices.severity.info',
+  Warning: 'admin.devices.severity.warning',
+  Critical: 'admin.devices.severity.critical',
+};
+const DIRECTION_KEYS: Readonly<Record<string, string>> = {
+  Incoming: 'admin.devices.direction.incoming',
+  Outgoing: 'admin.devices.direction.outgoing',
+  Missed: 'admin.devices.direction.missed',
+};
+
 @Component({
   selector: 'app-family-devices',
-  imports: [FormsModule, DatePipe, DecimalPipe, LoadingStateComponent],
+  imports: [FormsModule, LoadingStateComponent],
   templateUrl: './family-devices.component.html',
   styleUrl: './family-devices.component.css'
 })
 export class FamilyDevicesComponent implements OnInit {
   private readonly deviceService = inject(FamilyDeviceService);
   private readonly usersService = inject(UsersService);
+  protected readonly i18n = inject(I18nService);
 
   readonly adminUsers = signal<UserListItem[]>([]);
 
@@ -51,8 +65,8 @@ export class FamilyDevicesComponent implements OnInit {
   readonly activeTab = signal<FamilyTab>('fleet');
   readonly loading = signal(false);
   readonly devicesFailed = signal(false);
-  readonly error = signal<string | null>(null);
-  readonly successMessage = signal<string | null>(null);
+  readonly error = signal<UiMessage | null>(null);
+  readonly successMessage = signal<UiMessage | null>(null);
   private successTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Settings Modal State — its own device slot, so closing the dialog doesn't clear the History tab's pick.
@@ -68,7 +82,8 @@ export class FamilyDevicesComponent implements OnInit {
   readonly deletingUserId = signal<string | null>(null);
   newEmail = '';
   newUsername = '';
-  newDisplayName = 'Google Play Reviewer';
+  /** Pre-filled in the active language once the catalogue has loaded (see the constructor). */
+  newDisplayName = '';
   newPassword = '';
   readonly provisioningUser = signal(false);
   /** Set by a submit attempt; inline field errors stay hidden on an untouched form. */
@@ -106,14 +121,14 @@ export class FamilyDevicesComponent implements OnInit {
   versionCode = 1;
   minSupportedVersionCode = 1;
   isUpdateMandatory = false;
-  releaseNotes = 'Bug fixes and performance improvements.';
+  releaseNotes = '';
   playStoreUrl = 'market://details?id=in.keshavsingh.famsphere';
 
   // Lost mode modal state
   readonly lostModalOpen = signal(false);
   readonly lostBusy = signal(false);
   readonly targetDeviceForLost = signal<FamDevice | null>(null);
-  lostMessageInput = 'This phone belongs to our family. Please call the owner immediately!';
+  lostMessageInput = '';
 
   // QR modal / state
   readonly generatedQr = signal<FamQrSession | null>(null);
@@ -133,18 +148,31 @@ export class FamilyDevicesComponent implements OnInit {
 
   /** Tab strip model; the QR tab only exists once a pairing session has been generated. */
   readonly visibleTabs = computed(() => {
+    // `label` is a translation key, resolved in the template so it follows a language switch.
     const tabs: Array<{ id: FamilyTab; icon: string; label: string; count: number | null }> = [
-      { id: 'fleet', icon: '📱', label: 'Device Fleet', count: this.totalDevicesCount() },
-      { id: 'history', icon: '🗺️', label: 'Location Breadcrumbs', count: null },
-      { id: 'logs', icon: '🛡️', label: 'Security Audit Logs', count: this.auditLogs().length },
-      { id: 'accounts', icon: '👥', label: 'Mobile App Accounts', count: this.mobileUsers().length },
-      { id: 'contacts', icon: '📇', label: 'Family Contacts', count: this.contacts().length },
-      { id: 'comms', icon: '📞', label: 'Calls & Chat', count: this.calls().length },
-      { id: 'version', icon: '🚀', label: 'App Updates & Release', count: null },
+      { id: 'fleet', icon: '📱', label: 'admin.devices.tab.fleet', count: this.totalDevicesCount() },
+      { id: 'history', icon: '🗺️', label: 'admin.devices.tab.history', count: null },
+      { id: 'logs', icon: '🛡️', label: 'admin.devices.tab.logs', count: this.auditLogs().length },
+      { id: 'accounts', icon: '👥', label: 'admin.devices.tab.accounts', count: this.mobileUsers().length },
+      { id: 'contacts', icon: '📇', label: 'admin.devices.tab.contacts', count: this.contacts().length },
+      { id: 'comms', icon: '📞', label: 'admin.devices.tab.comms', count: this.calls().length },
+      { id: 'version', icon: '🚀', label: 'admin.devices.tab.version', count: null },
     ];
-    if (this.generatedQr()) tabs.push({ id: 'qr', icon: '📷', label: 'QR Pairing Session', count: null });
+    if (this.generatedQr()) tabs.push({ id: 'qr', icon: '📷', label: 'admin.devices.tab.qr', count: null });
     return tabs;
   });
+
+  constructor() {
+    // The drafts' starting text is translated, and the catalogue may still be loading when this page
+    // is opened directly — fill them once it is ready, never over something already typed or loaded.
+    effect(() => {
+      if (!this.i18n.ready()) return;
+      untracked(() => {
+        if (!this.newDisplayName) this.newDisplayName = this.i18n.t('admin.devices.defaultReviewerName');
+        if (!this.releaseNotes) this.releaseNotes = this.i18n.t('admin.devices.defaultReleaseNotes');
+      });
+    });
+  }
 
   ngOnInit(): void {
     this.refreshAll();
@@ -152,7 +180,7 @@ export class FamilyDevicesComponent implements OnInit {
       // Filter out users who already have the MobileUser role.
       next: users => this.adminUsers.set(users.filter(u => !u.roles.includes('MobileUser'))),
       // No logging here: the payload is a list of people.
-      error: () => this.error.set('Failed to load admin users for mapping.')
+      error: () => this.error.set(msgKey('admin.devices.err.adminUsers'))
     });
   }
 
@@ -198,7 +226,7 @@ export class FamilyDevicesComponent implements OnInit {
       },
       error: err => {
         this.devicesFailed.set(true);
-        this.error.set('Failed to load family devices. ' + (err.error?.message || err.message));
+        this.error.set(this.failure('admin.devices.err.devices', err));
         this.loading.set(false);
       }
     });
@@ -276,12 +304,12 @@ export class FamilyDevicesComponent implements OnInit {
       next: (updatedDev: FamDevice) => {
         this.devices.set(this.devices().map(d => d.id === updatedDev.id ? updatedDev : d));
         if (this.selectedDevice()?.id === updatedDev.id) this.selectedDevice.set(updatedDev);
-        this.flash('Capabilities saved successfully.');
+        this.flash(msgKey('admin.devices.msg.capabilitiesSaved'));
         this.savingCapabilities.set(false);
         this.closeSettingsModal();
       },
       error: () => {
-        this.error.set('Failed to save settings.');
+        this.error.set(msgKey('admin.devices.err.capabilities'));
         this.savingCapabilities.set(false);
       }
     });
@@ -289,7 +317,7 @@ export class FamilyDevicesComponent implements OnInit {
 
   openLostModal(dev: FamDevice): void {
     this.targetDeviceForLost.set(dev);
-    this.lostMessageInput = dev.lostMessage || 'This phone is reported LOST. Please call our family.';
+    this.lostMessageInput = dev.lostMessage || this.i18n.t('admin.devices.defaultLostMessage');
     this.lostModalOpen.set(true);
     this.openDialog();
   }
@@ -316,11 +344,11 @@ export class FamilyDevicesComponent implements OnInit {
           this.selectedDevice.set(updated);
         }
         this.closeLostModal();
-        this.flash(isLost ? `Lost Mode activated for ${updated.deviceName}` : `Device ${updated.deviceName} marked found.`);
+        this.flash(msgKey(isLost ? 'admin.devices.msg.lostOn' : 'admin.devices.msg.found', { name: updated.deviceName }));
       },
       error: err => {
         this.lostBusy.set(false);
-        this.error.set('Failed to update Lost Mode: ' + (err.error?.message || err.message));
+        this.error.set(this.failure('admin.devices.err.lostMode', err));
       }
     });
   }
@@ -343,7 +371,7 @@ export class FamilyDevicesComponent implements OnInit {
       },
       error: err => {
         this.generatingQr.set(false);
-        this.error.set('Failed to create QR code: ' + (err.error?.message || err.message));
+        this.error.set(this.failure('admin.devices.err.qr', err));
       }
     });
   }
@@ -392,21 +420,22 @@ export class FamilyDevicesComponent implements OnInit {
     if (user) {
       this.newEmail = user.email || '';
       this.newUsername = user.username || '';
-      this.newDisplayName = user.displayName || 'Mobile User';
+      this.newDisplayName = user.displayName || this.i18n.t('admin.devices.defaultMobileUser');
     }
   }
 
+  /** Inline validation, as translation keys ('' = valid). */
   emailError(): string {
     if (!this.provisionSubmitted()) return '';
     const v = this.newEmail.trim();
-    if (!v) return 'Email is required.';
-    return EMAIL_PATTERN.test(v) ? '' : 'Enter a valid email address.';
+    if (!v) return 'admin.devices.err.emailRequired';
+    return EMAIL_PATTERN.test(v) ? '' : 'admin.devices.err.emailInvalid';
   }
 
   passwordError(): string {
     if (!this.provisionSubmitted()) return '';
-    if (!this.newPassword) return 'Password is required.';
-    return this.newPassword.length < 8 ? 'Use at least 8 characters.' : '';
+    if (!this.newPassword) return 'admin.devices.err.passwordRequired';
+    return this.newPassword.length < 8 ? 'admin.devices.err.passwordShort' : '';
   }
 
   provisionUser(): void {
@@ -417,27 +446,27 @@ export class FamilyDevicesComponent implements OnInit {
     this.deviceService.provisionMobileUser({
       email: this.newEmail.trim(),
       username: this.newUsername.trim() || undefined,
-      displayName: this.newDisplayName.trim() || 'Mobile User',
+      displayName: this.newDisplayName.trim() || this.i18n.t('admin.devices.defaultMobileUser'),
       password: this.newPassword
     }).subscribe({
       next: user => {
         this.mobileUsers.update(list => [user, ...list]);
         this.provisioningUser.set(false);
         this.provisionSubmitted.set(false);
-        this.flash(`Mobile user ${user.email} provisioned in database with mobile-only privileges.`, 5000);
+        this.flash(msgKey('admin.devices.msg.provisioned', { email: user.email }), 5000);
         this.newEmail = '';
         this.newUsername = '';
         this.newPassword = '';
       },
       error: err => {
-        this.error.set('Failed to provision mobile user: ' + (err.error?.error || err.message));
+        this.error.set(this.failure('admin.devices.err.provision', err, 'error'));
         this.provisioningUser.set(false);
       }
     });
   }
 
   deleteUser(user: MobileUserAccount): void {
-    if (!confirm(`Are you sure you want to delete mobile account "${user.email}"? This will revoke mobile app access immediately.`)) {
+    if (!confirm(this.i18n.t('admin.devices.confirm.deleteAccount', { email: user.email }))) {
       return;
     }
     this.deletingUserId.set(user.id);
@@ -445,11 +474,11 @@ export class FamilyDevicesComponent implements OnInit {
       next: () => {
         this.deletingUserId.set(null);
         this.mobileUsers.update(list => list.filter(u => u.id !== user.id));
-        this.flash(`Account ${user.email} deleted and sessions revoked.`);
+        this.flash(msgKey('admin.devices.msg.accountDeleted', { email: user.email }));
       },
       error: err => {
         this.deletingUserId.set(null);
-        this.error.set('Failed to delete mobile user: ' + (err.error?.error || err.message));
+        this.error.set(this.failure('admin.devices.err.deleteAccount', err, 'error'));
       }
     });
   }
@@ -519,7 +548,7 @@ export class FamilyDevicesComponent implements OnInit {
     });
   }
 
-  /** Inline validation for the version form, shown after the first publish attempt. */
+  /** Inline validation for the version form (translation keys), shown after the first publish attempt. */
   versionErrors(): { latest: string; code: string; min: string; url: string } {
     const none = { latest: '', code: '', min: '', url: '' };
     if (!this.versionSubmitted()) return none;
@@ -527,12 +556,12 @@ export class FamilyDevicesComponent implements OnInit {
     const min = Number(this.minSupportedVersionCode);
     const codeOk = Number.isInteger(code) && code >= 1;
     return {
-      latest: String(this.versionLatest ?? '').trim() ? '' : 'Version name is required.',
-      code: codeOk ? '' : 'Enter a whole number of 1 or more.',
+      latest: String(this.versionLatest ?? '').trim() ? '' : 'admin.devices.err.versionName',
+      code: codeOk ? '' : 'admin.devices.err.wholeNumber',
       min: !Number.isInteger(min) || min < 1
-        ? 'Enter a whole number of 1 or more.'
-        : (codeOk && min > code ? 'Cannot be higher than the latest version code.' : ''),
-      url: String(this.playStoreUrl ?? '').trim() ? '' : 'Store URI is required.',
+        ? 'admin.devices.err.wholeNumber'
+        : (codeOk && min > code ? 'admin.devices.err.minAboveLatest' : ''),
+      url: String(this.playStoreUrl ?? '').trim() ? '' : 'admin.devices.err.storeUri',
     };
   }
 
@@ -552,17 +581,17 @@ export class FamilyDevicesComponent implements OnInit {
       next: cfg => {
         this.appVersionConfig.set(cfg);
         this.savingVersion.set(false);
-        this.flash('App update policy and Google Play version published successfully.');
+        this.flash(msgKey('admin.devices.msg.versionPublished'));
       },
       error: err => {
-        let errMsg = err.error?.message || err.message;
+        let detail: unknown = err.error?.message;
         if (err.error?.errors) {
           const validationErrors = Object.values(err.error.errors).flat().join(' ');
           if (validationErrors) {
-            errMsg = validationErrors;
+            detail = validationErrors;
           }
         }
-        this.error.set('Failed to save version config: ' + errMsg);
+        this.error.set(this.failure('admin.devices.err.version', { error: { message: detail } }));
         this.savingVersion.set(false);
       }
     });
@@ -594,8 +623,55 @@ export class FamilyDevicesComponent implements OnInit {
     if (el?.isConnected) setTimeout(() => el.focus());
   }
 
+  /** A message in the active language: a translation key, or text as sent. */
+  say(m: UiMessage | null): string {
+    if (!m) return '';
+    return m.text ?? this.i18n.t(m.key ?? '', m.params);
+  }
+
+  num(value: number | null | undefined): string {
+    return formatNumber(value, this.i18n.locale());
+  }
+
+  /** A fixed-precision number (coordinates, accuracy) in the active language. */
+  fixed(value: number | null | undefined, minFraction: number, maxFraction = minFraction): string {
+    return formatFixed(value, this.i18n.locale(), minFraction, maxFraction);
+  }
+
+  /** A 0–100 battery level as a percentage in the active language. */
+  pct(value: number | null | undefined): string {
+    return value === null || value === undefined ? '' : formatNumber(value / 100, this.i18n.locale(), { style: 'percent' });
+  }
+
+  dt(value: string | Date | null | undefined, style: DateStyle): string {
+    return formatDateTime(value, this.i18n.locale(), style);
+  }
+
+  /** Known severities are translated; anything else the API invents is shown as sent. */
+  severityName(severity: string): string {
+    const key = SEVERITY_KEYS[severity];
+    return key ? this.i18n.t(key) : severity;
+  }
+
+  /** Known call directions are translated; anything else is shown as sent. */
+  directionName(direction: string): string {
+    const key = DIRECTION_KEYS[direction];
+    return key ? this.i18n.t(key) : direction;
+  }
+
+  /**
+   * "<what failed>: <server detail>" — the lead-in is translated, the detail is whatever the API or
+   * the network layer said (already human-readable, possibly English).
+   */
+  private failure(key: string, err: { error?: { message?: unknown; error?: unknown }; message?: string }, field: 'message' | 'error' = 'message'): UiMessage {
+    const detail = err?.error?.[field] || err?.message;
+    return typeof detail === 'string' && detail.trim()
+      ? { text: `${this.i18n.t(key)}: ${detail}` }
+      : msgFromError(undefined, key);
+  }
+
   /** Shows a success note that clears itself; a newer note restarts the timer. */
-  private flash(message: string, ms = 4000): void {
+  private flash(message: UiMessage, ms = 4000): void {
     this.successMessage.set(message);
     if (this.successTimer) clearTimeout(this.successTimer);
     this.successTimer = setTimeout(() => this.successMessage.set(null), ms);

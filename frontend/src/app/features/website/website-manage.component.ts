@@ -1,16 +1,17 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { WebsiteContentService } from '../../core/services/website.service';
 import { SettingsService } from '../../core/services/settings.service';
 import { LocalizationAdminService } from '../../core/services/localization-admin.service';
+import { I18nService } from '../../core/services/i18n.service';
 import { WebsiteContentView } from '../../core/models/website.models';
 import { ApplicationMetrics, WebsiteLinkView } from '../../core/models/settings.models';
 import { LocaleView } from '../../core/models/localization.models';
 import { ChannelsManagerComponent } from './channels-manager.component';
 import { LoadingStateComponent } from '../../shared/loading-state.component';
+import { UiMessage, formatDateTime, formatNumber, languageName, msgFromError, msgKey } from '../localization/locale-format';
 
 /**
  * The content behind the public sites: each entry is a JSON payload addressed by site key + content key
@@ -24,44 +25,44 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
   selector: 'app-website-manage',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, FormsModule, RouterLink, ChannelsManagerComponent, LoadingStateComponent],
+  imports: [FormsModule, RouterLink, ChannelsManagerComponent, LoadingStateComponent],
   template: `
     <div class="page">
       <header class="head">
         <div class="head-copy">
-          <h1 class="page-title">Ecosystem Hub &amp; Websites</h1>
-          <p class="subtitle">Manage registered applications, central creator channels, and published content.</p>
+          <h1 class="page-title">{{ i18n.t('admin.website.title') }}</h1>
+          <p class="subtitle">{{ i18n.t('admin.website.subtitle') }}</p>
         </div>
         <div class="ops">
           @if (tab() === 'content') {
             <label class="field site-pick">
-              <span>Site</span>
+              <span>{{ i18n.t('admin.website.site') }}</span>
               <select [ngModel]="site()" (ngModelChange)="selectSite($event)">
-                <option value="">All sites</option>
+                <option value="">{{ i18n.t('admin.website.allSites') }}</option>
                 @for (s of sites(); track s.id) { <option [value]="s.key">{{ s.name }} ({{ s.key }})</option> }
                 @for (k of extraSiteKeys(); track k) { <option [value]="k">{{ k }}</option> }
               </select>
             </label>
-            <button type="button" class="btn-primary" (click)="openNew()">+ New content</button>
+            <button type="button" class="btn-primary" (click)="openNew()">+ {{ i18n.t('admin.website.newContent') }}</button>
           } @else if (tab() === 'applications') {
-            <button type="button" class="btn-primary" (click)="newApplication()">+ New application</button>
+            <button type="button" class="btn-primary" (click)="newApplication()">+ {{ i18n.t('admin.website.newApplication') }}</button>
           }
         </div>
       </header>
 
-      @if (error()) {
+      @if (error(); as err) {
         <div class="banner" role="alert">
-          <span class="grow">{{ error() }}</span>
-          <button type="button" class="icon-btn dismiss" aria-label="Dismiss error" (click)="error.set(null)">×</button>
+          <span class="grow">{{ say(err) }}</span>
+          <button type="button" class="icon-btn dismiss" [attr.aria-label]="i18n.t('admin.common.dismissError')" (click)="error.set(null)">×</button>
         </div>
       }
-      <p class="sr-only" role="status" aria-live="polite">{{ message() }}</p>
+      <p class="sr-only" role="status" aria-live="polite">{{ say(message()) }}</p>
 
-      <div class="tabs" role="tablist" aria-label="Hub sections" (keydown)="onTabKey($event)">
+      <div class="tabs" role="tablist" [attr.aria-label]="i18n.t('admin.website.sections')" (keydown)="onTabKey($event)">
         @for (t of tabs; track t.id) {
           <button type="button" role="tab" [id]="'wm-tab-' + t.id" aria-controls="wm-panel"
                   [attr.aria-selected]="tab() === t.id" [attr.tabindex]="tab() === t.id ? 0 : -1"
-                  [class.active]="tab() === t.id" (click)="tab.set(t.id)">{{ t.label }}</button>
+                  [class.active]="tab() === t.id" (click)="tab.set(t.id)">{{ i18n.t(t.label) }}</button>
         }
       </div>
 
@@ -70,21 +71,21 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
         <app-channels-manager />
       } @else if (tab() === 'content') {
       <div class="grid">
-        <section class="col list" aria-label="Content entries">
+        <section class="col list" [attr.aria-label]="i18n.t('admin.website.entries')">
           @if (loading()) {
             <div class="pad">
-              <app-loading-state mode="list" [count]="4" [compact]="true" title="Loading content…" />
+              <app-loading-state mode="list" [count]="4" [compact]="true" [title]="i18n.t('admin.website.loadingContent')" />
             </div>
           } @else if (contentFailed()) {
             <div class="empty-box" role="alert">
-              <span>Could not load website content.</span>
-              <button type="button" class="btn-secondary btn-sm" (click)="load()">Try again</button>
+              <span>{{ i18n.t('admin.website.contentFailed') }}</span>
+              <button type="button" class="btn-secondary btn-sm" (click)="load()">{{ i18n.t('common.actions.retry') }}</button>
             </div>
           } @else if (!entries().length) {
             <div class="empty-box">
-              <strong>No content yet</strong>
-              <span>{{ site() ? 'This site has no entries.' : 'Create the first entry a site can fetch.' }}</span>
-              <button type="button" class="btn-secondary btn-sm" (click)="openNew()">+ New content</button>
+              <strong>{{ i18n.t('admin.website.noContent') }}</strong>
+              <span>{{ i18n.t(site() ? 'admin.website.noContentSite' : 'admin.website.noContentHint') }}</span>
+              <button type="button" class="btn-secondary btn-sm" (click)="openNew()">+ {{ i18n.t('admin.website.newContent') }}</button>
             </div>
           } @else {
             <ul class="plain">
@@ -94,11 +95,11 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
                           [attr.aria-current]="c.id === active()?.id ? 'true' : null" (click)="open(c)">
                     <span class="row-top">
                       <span class="key">{{ c.siteKey }} / {{ c.contentKey }}</span>
-                      <span class="status" [class.ok]="c.isPublished" [class.neutral]="!c.isPublished">{{ c.isPublished ? 'Published' : 'Draft' }}</span>
+                      <span class="status" [class.ok]="c.isPublished" [class.neutral]="!c.isPublished">{{ i18n.t(c.isPublished ? 'admin.website.published' : 'admin.website.draft') }}</span>
                     </span>
                     <span class="when">
                       <span class="badge neutral">{{ c.locale }}</span>
-                      v{{ c.version }} · {{ c.updatedAt | date:'d MMM yyyy, HH:mm' }}
+                      {{ i18n.t('admin.website.versionAt', { version: c.version, time: dt(c.updatedAt) }) }}
                     </span>
                   </button>
                 </li>
@@ -107,98 +108,95 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
           }
         </section>
 
-        <section class="col detail" aria-label="Content editor">
+        <section class="col detail" [attr.aria-label]="i18n.t('admin.website.editor')">
           @if (editing()) {
             <form class="form" (ngSubmit)="save()" novalidate [attr.aria-busy]="busy()">
-              <h2 class="form-title">{{ isNew() ? 'New content entry' : 'Edit ' + draft.siteKey + ' / ' + draft.contentKey }}</h2>
+              <h2 class="form-title">{{ isNew() ? i18n.t('admin.website.newEntry') : i18n.t('admin.website.editEntry', { key: draft.siteKey + ' / ' + draft.contentKey }) }}</h2>
               <div class="grid-2">
-                <label class="field"><span>Site key <abbr class="req" title="required">*</abbr></span>
+                <label class="field"><span>{{ i18n.t('admin.website.siteKey') }} <abbr class="req" [title]="i18n.t('common.label.required')">*</abbr></span>
                   <input type="text" class="mono" [(ngModel)]="draft.siteKey" name="siteKey" [readonly]="!isNew()" placeholder="portfolio"
                          required aria-required="true" [attr.aria-invalid]="!!keyError(draft.siteKey)"
                          [attr.aria-describedby]="keyError(draft.siteKey) ? 'wm-site-err' : 'wm-key-help'">
-                  @if (keyError(draft.siteKey); as e) { <small id="wm-site-err" class="err">{{ e }}</small> }
+                  @if (keyError(draft.siteKey); as e) { <small id="wm-site-err" class="err">{{ i18n.t(e) }}</small> }
                 </label>
-                <label class="field"><span>Content key <abbr class="req" title="required">*</abbr></span>
+                <label class="field"><span>{{ i18n.t('admin.website.contentKey') }} <abbr class="req" [title]="i18n.t('common.label.required')">*</abbr></span>
                   <input type="text" class="mono" [(ngModel)]="draft.contentKey" name="contentKey" [readonly]="!isNew()" placeholder="about"
                          required aria-required="true" [attr.aria-invalid]="!!keyError(draft.contentKey)"
                          [attr.aria-describedby]="keyError(draft.contentKey) ? 'wm-content-err' : 'wm-key-help'">
-                  @if (keyError(draft.contentKey); as e) { <small id="wm-content-err" class="err">{{ e }}</small> }
+                  @if (keyError(draft.contentKey); as e) { <small id="wm-content-err" class="err">{{ i18n.t(e) }}</small> }
                 </label>
               </div>
-              <label class="field"><span>Language</span>
+              <label class="field"><span>{{ i18n.t('common.label.language') }}</span>
                 <select [(ngModel)]="draft.locale" name="locale" [disabled]="!isNew()">
-                  <option value="">(default language)</option>
+                  <option value="">{{ i18n.t('admin.website.defaultLanguageOption') }}</option>
                   @for (l of locales(); track l.code) {
-                    <option [value]="l.code">{{ l.code }} — {{ l.englishName }}</option>
+                    <option [value]="l.code">{{ l.code }} — {{ langName(l.code, l.englishName) }}</option>
                   }
                 </select></label>
-              <p id="wm-key-help" class="hint">Keys are lower case letters, numbers, <code>-</code> and <code>_</code>,
-                2–64 characters. They cannot be changed once created — the key plus the language is the
-                address a site fetches. A site asking for a language with no entry here falls back to
-                the language's fallback chain, so a page never renders empty.</p>
+              <p id="wm-key-help" class="hint">{{ i18n.t('admin.website.keyHelp.before') }} <code>-</code> {{ i18n.t('admin.website.keyHelp.and') }} <code>_</code>{{ i18n.t('admin.website.keyHelp.after') }}</p>
 
-              <label class="field"><span>Payload (JSON)</span>
+              <label class="field"><span>{{ i18n.t('admin.website.payload') }}</span>
                 <textarea class="mono" rows="18" [(ngModel)]="draft.payloadJson" name="payloadJson" spellcheck="false"
                           (ngModelChange)="checkJson($event)" [attr.aria-invalid]="!!jsonError()"
                           [attr.aria-describedby]="jsonError() ? 'wm-json-err' : null"></textarea>
-                @if (jsonError()) { <small id="wm-json-err" class="err" aria-live="polite">Not valid JSON yet: {{ jsonError() }}</small> }
+                @if (jsonError()) { <small id="wm-json-err" class="err" aria-live="polite">{{ i18n.t('admin.website.jsonInvalid', { error: jsonError() }) }}</small> }
               </label>
 
               <div class="row-actions">
                 <label class="chk">
-                  <input type="checkbox" [(ngModel)]="draft.isPublished" name="isPublished"> Published (visible to the site)
+                  <input type="checkbox" [(ngModel)]="draft.isPublished" name="isPublished"> {{ i18n.t('admin.website.publishedVisible') }}
                 </label>
                 <span class="grow"></span>
-                <button type="button" class="btn-ghost btn-sm" (click)="format()">Format JSON</button>
-                <button type="button" class="btn-secondary btn-sm" (click)="cancel()">Cancel</button>
-                <button type="submit" class="btn-primary btn-sm" [class.btn-spin]="busy()" [disabled]="busy()">{{ busy() ? 'Saving…' : 'Save' }}</button>
+                <button type="button" class="btn-ghost btn-sm" (click)="format()">{{ i18n.t('admin.website.formatJson') }}</button>
+                <button type="button" class="btn-secondary btn-sm" (click)="cancel()">{{ i18n.t('common.actions.cancel') }}</button>
+                <button type="submit" class="btn-primary btn-sm" [class.btn-spin]="busy()" [disabled]="busy()">{{ busy() ? i18n.t('admin.common.saving') : i18n.t('common.actions.save') }}</button>
               </div>
-              @if (message()) { <p class="saved" aria-hidden="true">{{ message() }}</p> }
+              @if (message(); as msg) { <p class="saved" aria-hidden="true">{{ say(msg) }}</p> }
 
               @if (!isNew() && active(); as c) {
                 <div class="meta">
-                  <p class="hint">Read by the site at
+                  <p class="hint">{{ i18n.t('admin.website.readAt') }}
                     <code class="url">{{ publicUrl(c) }}</code>
-                    @if (!c.isPublished) { — <strong>not while it is a draft</strong> }
+                    @if (!c.isPublished) { — <strong>{{ i18n.t('admin.website.notWhileDraft') }}</strong> }
                   </p>
                   @if (missingLocalesFor(c).length) {
-                    <div class="hint translate">Not yet available in:
+                    <div class="hint translate">{{ i18n.t('admin.website.notYetIn') }}
                       @for (l of missingLocalesFor(c); track l.code) {
                         <button type="button" class="btn-ghost btn-sm" (click)="translateFrom(c, l.code)"
-                                [title]="'Start a ' + l.englishName + ' version from this one'">
-                          + {{ l.englishName }}
+                                [title]="i18n.t('admin.website.startVersion', { language: langName(l.code, l.englishName) })">
+                          + {{ langName(l.code, l.englishName) }}
                         </button>
                       }
                     </div>
                   }
                   <div class="danger-zone">
-                    <span class="hint">Deleting stops the site receiving this entry.</span>
+                    <span class="hint">{{ i18n.t('admin.website.deleteHint') }}</span>
                     <button type="button" class="btn-secondary btn-sm danger-btn" (click)="remove(c)"
-                            [attr.aria-label]="'Delete ' + c.siteKey + '/' + c.contentKey + ' (' + c.locale + ')'">Delete this entry</button>
+                            [attr.aria-label]="i18n.t('admin.website.deleteEntryAria', { key: c.siteKey + '/' + c.contentKey, locale: c.locale })">{{ i18n.t('admin.website.deleteEntry') }}</button>
                   </div>
                 </div>
               }
             </form>
           } @else {
             <div class="empty-box">
-              <strong>No entry selected</strong>
-              <span>Select an entry to edit it, or create a new one.</span>
+              <strong>{{ i18n.t('admin.website.noSelection') }}</strong>
+              <span>{{ i18n.t('admin.website.noSelectionHint') }}</span>
             </div>
           }
         </section>
       </div>
       } @else {
         <div class="app-layout">
-          <section class="col app-list" aria-label="Applications">
+          <section class="col app-list" [attr.aria-label]="i18n.t('admin.website.tab.applications')">
             @if (sitesLoading()) {
-              <div class="pad"><app-loading-state mode="list" [count]="4" [compact]="true" title="Loading applications…" /></div>
+              <div class="pad"><app-loading-state mode="list" [count]="4" [compact]="true" [title]="i18n.t('admin.website.loadingApps')" /></div>
             } @else if (sitesFailed()) {
               <div class="empty-box" role="alert">
-                <span>Could not load the website registry.</span>
-                <button type="button" class="btn-secondary btn-sm" (click)="loadSites()">Try again</button>
+                <span>{{ i18n.t('admin.website.sitesFailed') }}</span>
+                <button type="button" class="btn-secondary btn-sm" (click)="loadSites()">{{ i18n.t('common.actions.retry') }}</button>
               </div>
             } @else if (!sites().length) {
-              <div class="empty-box"><strong>No applications yet</strong><span>Create one with the form.</span></div>
+              <div class="empty-box"><strong>{{ i18n.t('admin.website.noApps') }}</strong><span>{{ i18n.t('admin.website.noAppsHint') }}</span></div>
             } @else {
               <ul class="plain">
                 @for (app of sites(); track app.id) {
@@ -207,31 +205,31 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
                             [attr.aria-current]="selectedApp()?.id === app.id ? 'true' : null" (click)="selectApp(app)">
                       <span class="app-ico" aria-hidden="true">{{ app.icon || '🌐' }}</span>
                       <span class="app-txt"><strong class="truncate">{{ app.name }}</strong><small class="mono">{{ app.key }}</small></span>
-                      <span class="status" [class.ok]="app.isEnabled" [class.neutral]="!app.isEnabled">{{ app.isEnabled ? 'Enabled' : 'Disabled' }}</span>
+                      <span class="status" [class.ok]="app.isEnabled" [class.neutral]="!app.isEnabled">{{ i18n.t(app.isEnabled ? 'admin.common.enabled' : 'admin.common.disabled') }}</span>
                     </button>
                   </li>
                 }
               </ul>
             }
           </section>
-          <section class="col app-detail" aria-label="Application details">
-            <h2 class="form-title">{{ editingAppId ? 'Edit ' + appDraft.name : 'New application' }}</h2>
+          <section class="col app-detail" [attr.aria-label]="i18n.t('admin.website.appDetails')">
+            <h2 class="form-title">{{ editingAppId ? i18n.t('admin.website.editApp', { name: appDraft.name }) : i18n.t('admin.website.newApplication') }}</h2>
             @if (selectedApp(); as sel) {
               @if (appMetrics(); as metrics) {
                 <div class="metric-grid">
-                  <a class="metric-tile" [routerLink]="['/users']" [queryParams]="{ app: sel.key }"><span>Users</span><strong>{{ metrics.userCount | number }}</strong></a>
-                  <a class="metric-tile" [routerLink]="['/roles']" [queryParams]="{ app: sel.key }"><span>Roles</span><strong>{{ metrics.roleCount | number }}</strong></a>
-                  <a class="metric-tile" [routerLink]="['/groups']" [queryParams]="{ app: sel.key }"><span>Groups</span><strong>{{ metrics.groupCount | number }}</strong></a>
+                  <a class="metric-tile" [routerLink]="['/users']" [queryParams]="{ app: sel.key }"><span>{{ i18n.t('admin.nav.users') }}</span><strong>{{ num(metrics.userCount) }}</strong></a>
+                  <a class="metric-tile" [routerLink]="['/roles']" [queryParams]="{ app: sel.key }"><span>{{ i18n.t('admin.nav.roles') }}</span><strong>{{ num(metrics.roleCount) }}</strong></a>
+                  <a class="metric-tile" [routerLink]="['/groups']" [queryParams]="{ app: sel.key }"><span>{{ i18n.t('admin.nav.groups') }}</span><strong>{{ num(metrics.groupCount) }}</strong></a>
                   <!-- Not a link: there is no "every user's sessions for this app" screen, and linking to
                        /profile/sessions (yours alone) was misleading — a plain stat until that page exists. -->
-                  <article class="metric-tile static"><span>Active sessions</span><strong>{{ metrics.activeSessionCount | number }}</strong></article>
-                  <a class="metric-tile" [routerLink]="['/analytics']" [queryParams]="{ app: sel.key }"><span>Analytics</span><strong aria-hidden="true">→</strong><span class="sr-only">Open analytics for {{ sel.name }}</span></a>
-                  <a class="metric-tile" [routerLink]="['/health']"><span>Health</span><strong aria-hidden="true">→</strong><span class="sr-only">Open health checks</span></a>
+                  <article class="metric-tile static"><span>{{ i18n.t('admin.analytics.activeSessions') }}</span><strong>{{ num(metrics.activeSessionCount) }}</strong></article>
+                  <a class="metric-tile" [routerLink]="['/analytics']" [queryParams]="{ app: sel.key }"><span>{{ i18n.t('admin.nav.analytics') }}</span><strong aria-hidden="true">→</strong><span class="sr-only">{{ i18n.t('admin.analytics.openFor', { name: sel.name }) }}</span></a>
+                  <a class="metric-tile" [routerLink]="['/health']"><span>{{ i18n.t('admin.nav.health') }}</span><strong aria-hidden="true">→</strong><span class="sr-only">{{ i18n.t('admin.website.openHealth') }}</span></a>
                 </div>
               } @else if (metricsFailed()) {
                 <div class="banner warn metrics-msg">
-                  <span class="grow">Could not load metrics for {{ sel.name }}.</span>
-                  <button type="button" class="btn-secondary btn-sm" (click)="loadMetrics(sel.key)">Try again</button>
+                  <span class="grow">{{ i18n.t('admin.website.metricsFailed', { name: sel.name }) }}</span>
+                  <button type="button" class="btn-secondary btn-sm" (click)="loadMetrics(sel.key)">{{ i18n.t('common.actions.retry') }}</button>
                 </div>
               } @else {
                 <div class="metric-grid" aria-hidden="true">
@@ -241,72 +239,68 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
             }
             <form class="app-form" (ngSubmit)="saveApplication()" novalidate [attr.aria-busy]="busy()">
               <div class="grid-2">
-                <label class="field"><span>Application key <abbr class="req" title="required">*</abbr></span>
+                <label class="field"><span>{{ i18n.t('admin.website.appKey') }} <abbr class="req" [title]="i18n.t('common.label.required')">*</abbr></span>
                   <input type="text" class="mono" [(ngModel)]="appDraft.key" name="appKey" [readonly]="!!editingAppId" placeholder="portfolio"
                          required aria-required="true" [attr.aria-invalid]="appErr('key')" [attr.aria-describedby]="appErr('key') ? 'wm-ak-err' : null">
-                  @if (appErr('key')) { <small id="wm-ak-err" class="err">Key is required.</small> }
+                  @if (appErr('key')) { <small id="wm-ak-err" class="err">{{ i18n.t('admin.common.keyRequired') }}</small> }
                 </label>
-                <label class="field"><span>Name <abbr class="req" title="required">*</abbr></span>
+                <label class="field"><span>{{ i18n.t('common.label.name') }} <abbr class="req" [title]="i18n.t('common.label.required')">*</abbr></span>
                   <input type="text" [(ngModel)]="appDraft.name" name="appName" placeholder="Portfolio"
                          required aria-required="true" [attr.aria-invalid]="appErr('name')" [attr.aria-describedby]="appErr('name') ? 'wm-an-err' : null">
-                  @if (appErr('name')) { <small id="wm-an-err" class="err">Name is required.</small> }
+                  @if (appErr('name')) { <small id="wm-an-err" class="err">{{ i18n.t('admin.common.nameRequired') }}</small> }
                 </label>
               </div>
               <div class="grid-2">
-                <label class="field"><span>Icon / emoji</span><input type="text" [(ngModel)]="appDraft.icon" name="appIcon" placeholder="🌐"></label>
-                <label class="field"><span>URL <abbr class="req" title="required">*</abbr></span>
+                <label class="field"><span>{{ i18n.t('admin.website.icon') }}</span><input type="text" [(ngModel)]="appDraft.icon" name="appIcon" placeholder="🌐"></label>
+                <label class="field"><span>URL <abbr class="req" [title]="i18n.t('common.label.required')">*</abbr></span>
                   <input type="url" [(ngModel)]="appDraft.url" name="appUrl" placeholder="https://example.keshavsingh.in"
                          required aria-required="true" [attr.aria-invalid]="appErr('url')" [attr.aria-describedby]="appErr('url') ? 'wm-au-err' : null">
-                  @if (appErr('url')) { <small id="wm-au-err" class="err">URL is required.</small> }
+                  @if (appErr('url')) { <small id="wm-au-err" class="err">{{ i18n.t('admin.common.urlRequired') }}</small> }
                 </label>
               </div>
-              <label class="field"><span>Description</span><input type="text" [(ngModel)]="appDraft.description" name="appDesc" placeholder="Short description for ecosystem cards and funnels"></label>
+              <label class="field"><span>{{ i18n.t('admin.website.description') }}</span><input type="text" [(ngModel)]="appDraft.description" name="appDesc" [placeholder]="i18n.t('admin.website.descriptionPlaceholder')"></label>
               <div class="grid-2">
-                <label class="field"><span>Sort order</span><input type="number" [(ngModel)]="appDraft.sortOrder" name="appSort"></label>
+                <label class="field"><span>{{ i18n.t('admin.common.sortOrder') }}</span><input type="number" [(ngModel)]="appDraft.sortOrder" name="appSort"></label>
                 <fieldset class="checks">
-                  <legend class="field-label">Visibility</legend>
-                  <label class="chk"><input type="checkbox" [(ngModel)]="appDraft.isEnabled" name="appEnabled"> Enabled</label>
-                  <label class="chk"><input type="checkbox" [(ngModel)]="appDraft.showInEcosystemBar" name="appBar"> Show in ecosystem bar</label>
+                  <legend class="field-label">{{ i18n.t('admin.website.visibility') }}</legend>
+                  <label class="chk"><input type="checkbox" [(ngModel)]="appDraft.isEnabled" name="appEnabled"> {{ i18n.t('admin.common.enabled') }}</label>
+                  <label class="chk"><input type="checkbox" [(ngModel)]="appDraft.showInEcosystemBar" name="appBar"> {{ i18n.t('admin.website.showInBar') }}</label>
                 </fieldset>
               </div>
               <div class="grid-2">
                 <label class="field">
-                  <span>Default language</span>
+                  <span>{{ i18n.t('admin.website.defaultLanguage') }}</span>
                   <select [(ngModel)]="appDraft.defaultLocale" name="appLocale">
-                    <option value="en">English (en)</option>
-                    <option value="hi">हिन्दी (hi)</option>
-                    @for (l of locales(); track l.code) {
-                      @if (l.code !== 'en' && l.code !== 'hi') {
-                        <option [value]="l.code">{{ l.englishName }} ({{ l.code }})</option>
-                      }
+                    @for (code of defaultLocaleCodes(); track code) {
+                      <option [value]="code">{{ langName(code, localeName(code)) }} ({{ code }})</option>
                     }
                   </select>
                 </label>
                 <fieldset class="checks">
-                  <legend class="field-label">Enabled languages</legend>
+                  <legend class="field-label">{{ i18n.t('admin.website.enabledLanguages') }}</legend>
                   @for (code of availableLocaleCodes(); track code) {
-                    <label class="chk" [title]="code === appDraft.defaultLocale ? 'The default language is always enabled' : ''">
+                    <label class="chk" [title]="code === appDraft.defaultLocale ? i18n.t('admin.website.defaultAlwaysOn') : ''">
                       <input type="checkbox" [checked]="isLocaleEnabledForApp(code)" (change)="toggleAppLocale(code, $event)">
-                      {{ code === 'hi' ? 'हिन्दी (hi)' : code === 'en' ? 'English (en)' : code }}
+                      {{ langName(code, localeName(code)) }} ({{ code }})
                     </label>
                   }
                 </fieldset>
               </div>
               <fieldset class="checks">
-                <legend class="field-label">Language switching</legend>
-                <label class="chk"><input type="checkbox" [(ngModel)]="appDraft.showLanguagePicker" name="appPicker"> Show language switcher</label>
-                <label class="chk"><input type="checkbox" [(ngModel)]="appDraft.allowVisitorLanguageSwitch" name="appSwitch"> Allow visitor language switch</label>
-                <label class="chk"><input type="checkbox" [(ngModel)]="appDraft.forceLocale" name="appForce"> Force default language (lock)</label>
+                <legend class="field-label">{{ i18n.t('admin.website.languageSwitching') }}</legend>
+                <label class="chk"><input type="checkbox" [(ngModel)]="appDraft.showLanguagePicker" name="appPicker"> {{ i18n.t('admin.website.showPicker') }}</label>
+                <label class="chk"><input type="checkbox" [(ngModel)]="appDraft.allowVisitorLanguageSwitch" name="appSwitch"> {{ i18n.t('admin.website.allowSwitch') }}</label>
+                <label class="chk"><input type="checkbox" [(ngModel)]="appDraft.forceLocale" name="appForce"> {{ i18n.t('admin.website.forceLocale') }}</label>
               </fieldset>
               <div class="row-actions">
-                <button type="submit" class="btn-primary" [class.btn-spin]="busy()" [disabled]="busy()">{{ editingAppId ? 'Update application' : 'Create application' }}</button>
+                <button type="submit" class="btn-primary" [class.btn-spin]="busy()" [disabled]="busy()">{{ i18n.t(editingAppId ? 'admin.website.updateApp' : 'admin.website.createApp') }}</button>
                 <span class="grow"></span>
                 @if (editingAppId) {
                   <button type="button" class="btn-secondary danger-btn" [disabled]="busy()" (click)="deleteApplication()"
-                          [attr.aria-label]="'Delete application ' + appDraft.name">Delete</button>
+                          [attr.aria-label]="i18n.t('admin.website.deleteAppAria', { name: appDraft.name })">{{ i18n.t('common.actions.delete') }}</button>
                 }
               </div>
-              @if (message()) { <p class="saved" aria-hidden="true">{{ message() }}</p> }
+              @if (message(); as msg) { <p class="saved" aria-hidden="true">{{ say(msg) }}</p> }
             </form>
           </section>
         </div>
@@ -387,6 +381,7 @@ export class WebsiteManageComponent implements OnInit {
   private api = inject(WebsiteContentService);
   private settings = inject(SettingsService);
   private localization = inject(LocalizationAdminService);
+  protected readonly i18n = inject(I18nService);
 
   /** Registered languages: content is authored one row per language for the same key. */
   locales = signal<LocaleView[]>([]);
@@ -401,8 +396,8 @@ export class WebsiteManageComponent implements OnInit {
   isNew = signal(false);
   loading = signal(false);
   busy = signal(false);
-  message = signal<string | null>(null);
-  error = signal<string | null>(null);
+  message = signal<UiMessage | null>(null);
+  error = signal<UiMessage | null>(null);
   /** Per-request failure flags, so each panel can offer its own retry instead of a blank list. */
   contentFailed = signal(false);
   sitesLoading = signal(false);
@@ -414,10 +409,11 @@ export class WebsiteManageComponent implements OnInit {
   /** Live JSON parse error for the payload textarea, '' when it parses. */
   jsonError = signal('');
 
+  /** `label` is a translation key, resolved in the template so it follows a language switch. */
   readonly tabs: ReadonlyArray<{ id: 'applications' | 'channels' | 'content'; label: string }> = [
-    { id: 'applications', label: 'Applications' },
-    { id: 'channels', label: 'Creator Channels & Socials' },
-    { id: 'content', label: 'Content' },
+    { id: 'applications', label: 'admin.website.tab.applications' },
+    { id: 'channels', label: 'admin.website.tab.channels' },
+    { id: 'content', label: 'admin.website.tab.content' },
   ];
   private static readonly KEY_PATTERN = /^[a-z0-9_-]{2,64}$/;
 
@@ -445,6 +441,39 @@ export class WebsiteManageComponent implements OnInit {
       if (loc.isEnabled && !codes.includes(loc.code)) codes.push(loc.code);
     }
     return codes;
+  }
+
+  /** Every registered language (enabled or not) a site may default to, en and hi first. */
+  defaultLocaleCodes(): string[] {
+    const codes = ['en', 'hi'];
+    for (const loc of this.locales()) {
+      if (!codes.includes(loc.code)) codes.push(loc.code);
+    }
+    return codes;
+  }
+
+  /** The registry's English name for a code — the fallback when `Intl` has no name for it. */
+  localeName(code: string): string {
+    return this.locales().find(l => l.code === code)?.englishName ?? code;
+  }
+
+  /** A language's name in the active UI language ("Hindi" on an English screen, "हिन्दी" on a Hindi one). */
+  langName(code: string, fallback?: string): string {
+    return languageName(code, this.i18n.locale(), fallback);
+  }
+
+  /** A message in the active language: a translation key, or the API's own text as sent. */
+  say(m: UiMessage | null): string {
+    if (!m) return '';
+    return m.text ?? this.i18n.t(m.key ?? '', m.params);
+  }
+
+  num(value: number | null | undefined): string {
+    return formatNumber(value, this.i18n.locale());
+  }
+
+  dt(value: string | Date | null | undefined): string {
+    return formatDateTime(value, this.i18n.locale(), 'medium');
   }
 
   isLocaleEnabledForApp(code: string): boolean {
@@ -514,12 +543,12 @@ export class WebsiteManageComponent implements OnInit {
     document.getElementById('wm-tab-' + ids[next])?.focus();
   }
 
-  /** Inline message for a new entry's key field; existing keys are read-only and never flagged. */
+  /** Inline message key for a new entry's key field; existing keys are read-only and never flagged. */
   keyError(value: string): string {
     if (!this.isNew()) return '';
     const v = value.trim();
-    if (!v) return this.submitted() ? 'Required.' : '';
-    return WebsiteManageComponent.KEY_PATTERN.test(v) ? '' : 'Use 2–64 lower case letters, numbers, - or _.';
+    if (!v) return this.submitted() ? 'common.label.required' : '';
+    return WebsiteManageComponent.KEY_PATTERN.test(v) ? '' : 'admin.website.err.keyPattern';
   }
 
   appErr(field: 'key' | 'name' | 'url'): boolean {
@@ -528,7 +557,8 @@ export class WebsiteManageComponent implements OnInit {
 
   checkJson(value: string): void {
     try { JSON.parse(value); this.jsonError.set(''); }
-    catch (e) { this.jsonError.set(e instanceof Error ? e.message : 'parse error'); }
+    // The parser's message is the engine's own (English) wording; it is shown as a detail after our text.
+    catch (e) { this.jsonError.set(e instanceof Error ? e.message : this.i18n.t('admin.website.err.parse')); }
   }
 
   /** Sites that have content but aren't in the registry, so their entries stay reachable. */
@@ -593,7 +623,7 @@ export class WebsiteManageComponent implements OnInit {
 
   saveApplication(): void {
     this.appSubmitted.set(true);
-    if (!this.appDraft.key.trim() || !this.appDraft.name.trim() || !this.appDraft.url.trim()) { this.error.set('Key, name, and URL are required.'); return; }
+    if (!this.appDraft.key.trim() || !this.appDraft.name.trim() || !this.appDraft.url.trim()) { this.error.set(msgKey('admin.website.err.appRequired')); return; }
     this.busy.set(true);
     const defaultLocale = this.appDraft.defaultLocale || 'en';
     const enabledLocales = this.appDraft.enabledLocales.includes(defaultLocale)
@@ -610,14 +640,14 @@ export class WebsiteManageComponent implements OnInit {
       enabledLocales,
     };
     const operation = this.editingAppId ? this.settings.updateWebsite(this.editingAppId, request) : this.settings.createWebsite(request);
-    operation.subscribe({ next: saved => { this.busy.set(false); this.sites.update(items => [...items.filter(item => item.id !== saved.id), saved].sort((a, b) => a.sortOrder - b.sortOrder)); this.selectApp(saved); this.message.set(`Saved application ${saved.name}.`); }, error: (err: HttpErrorResponse) => { this.busy.set(false); this.error.set(err.error?.error ?? 'Could not save the application.'); } });
+    operation.subscribe({ next: saved => { this.busy.set(false); this.sites.update(items => [...items.filter(item => item.id !== saved.id), saved].sort((a, b) => a.sortOrder - b.sortOrder)); this.selectApp(saved); this.message.set(msgKey('admin.website.msg.appSaved', { name: saved.name })); }, error: (err: HttpErrorResponse) => { this.busy.set(false); this.error.set(msgFromError(err.error?.error, 'admin.website.err.appSave')); } });
   }
 
   deleteApplication(): void {
     const app = this.selectedApp();
-    if (!app || !confirm(`Delete application "${app.name}"? Its content records are not deleted.`)) return;
+    if (!app || !confirm(this.i18n.t('admin.website.confirm.deleteApp', { name: app.name }))) return;
     this.busy.set(true);
-    this.settings.deleteWebsite(app.id).subscribe({ next: () => { this.busy.set(false); this.sites.update(items => items.filter(item => item.id !== app.id)); this.newApplication(); }, error: () => { this.busy.set(false); this.error.set('Could not delete the application.'); } });
+    this.settings.deleteWebsite(app.id).subscribe({ next: () => { this.busy.set(false); this.sites.update(items => items.filter(item => item.id !== app.id)); this.newApplication(); }, error: () => { this.busy.set(false); this.error.set(msgKey('admin.website.err.appDelete')); } });
   }
 
   load(): void {
@@ -703,14 +733,14 @@ export class WebsiteManageComponent implements OnInit {
       this.message.set(null);
       this.jsonError.set('');
     } catch {
-      this.error.set('That payload is not valid JSON.');
+      this.error.set(msgKey('admin.website.err.payloadJson'));
     }
   }
 
   save(): void {
     this.submitted.set(true);
     if (!this.draft.siteKey.trim() || !this.draft.contentKey.trim()) {
-      this.error.set('A site key and a content key are both required.');
+      this.error.set(msgKey('admin.website.err.keysRequired'));
       return;
     }
     if (this.keyError(this.draft.siteKey) || this.keyError(this.draft.contentKey)) return;
@@ -718,7 +748,7 @@ export class WebsiteManageComponent implements OnInit {
       JSON.parse(this.draft.payloadJson);
     } catch {
       // The API rejects invalid JSON too; catching it here saves a round trip and keeps the draft.
-      this.error.set('That payload is not valid JSON.');
+      this.error.set(msgKey('admin.website.err.payloadJson'));
       return;
     }
 
@@ -737,20 +767,22 @@ export class WebsiteManageComponent implements OnInit {
         this.load();
         this.open(saved);
         // After open(), which clears the message for a freshly opened entry.
-        this.message.set(`Saved ${saved.siteKey}/${saved.contentKey} [${saved.locale}] (v${saved.version}).`);
+        this.message.set(msgKey('admin.website.msg.entrySaved', {
+          key: `${saved.siteKey}/${saved.contentKey}`, locale: saved.locale, version: saved.version,
+        }));
       },
       error: (e: HttpErrorResponse) => {
         this.busy.set(false);
-        this.error.set(e.error?.error ?? 'Could not save that entry.');
+        this.error.set(msgFromError(e.error?.error, 'admin.website.err.entrySave'));
       },
     });
   }
 
   remove(entry: WebsiteContentView): void {
-    if (!confirm(`Delete ${entry.siteKey}/${entry.contentKey}? The site will stop receiving it.`)) return;
+    if (!confirm(this.i18n.t('admin.website.confirm.deleteEntry', { key: `${entry.siteKey}/${entry.contentKey}` }))) return;
     this.api.remove(entry.id).subscribe({
       next: () => { this.cancel(); this.load(); },
-      error: () => this.error.set('Could not delete that entry.'),
+      error: () => this.error.set(msgKey('admin.website.err.entryDelete')),
     });
   }
 
