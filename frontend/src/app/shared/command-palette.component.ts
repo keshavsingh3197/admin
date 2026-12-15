@@ -10,6 +10,7 @@ import { I18nService } from '../core/services/i18n.service';
 import { RbacService } from '../core/services/rbac.service';
 import { SearchResult } from '../core/models/rbac.models';
 import { NavLink } from '../core/models/navigation';
+import { searchTypeLabel } from '../core/i18n/search-types';
 
 /** One row in the palette: a page from the nav, or a record from global search. */
 interface PaletteItem {
@@ -40,24 +41,24 @@ interface PaletteItem {
   template: `
     @if (open()) {
       <div class="palette-backdrop" (click)="close()">
-        <div class="palette" role="dialog" aria-modal="true" aria-label="Command palette"
+        <div class="palette" role="dialog" aria-modal="true" [attr.aria-label]="i18n.t('admin.palette.title')"
              (click)="$event.stopPropagation()" (keydown)="trapTab($event)">
           <div class="palette-input">
             <span aria-hidden="true">🔍</span>
             <input #queryInput type="text" role="combobox" aria-expanded="true" aria-autocomplete="list"
-                   aria-label="Jump to a page or search records"
+                   [attr.aria-label]="i18n.t('admin.palette.inputLabel')"
                    aria-controls="palette-results" [attr.aria-activedescendant]="items().length ? activeId() : null"
-                   [placeholder]="'Jump to a page, or search notes, users, websites…'"
+                   [placeholder]="i18n.t('admin.palette.placeholder')"
                    autocomplete="off" spellcheck="false"
                    [ngModel]="query()" (ngModelChange)="onQuery($event)"
                    (keydown)="onKeydown($event)" />
             @if (searching()) { <span class="spinner" aria-hidden="true"></span> }
-            <button type="button" class="palette-esc" (click)="close()" aria-label="Close command palette">
+            <button type="button" class="palette-esc" (click)="close()" [attr.aria-label]="i18n.t('admin.palette.close')">
               <kbd>esc</kbd>
             </button>
           </div>
 
-          <ul class="palette-results" id="palette-results" role="listbox" aria-label="Results" #resultList>
+          <ul class="palette-results" id="palette-results" role="listbox" [attr.aria-label]="i18n.t('admin.palette.results')" #resultList>
             @for (item of items(); track item.kind + item.route + item.label; let i = $index) {
               <li role="option" [id]="'palette-item-' + i" [attr.aria-selected]="i === activeIndex()"
                   [class.active]="i === activeIndex()" [class.search-row]="item.kind === 'search'"
@@ -67,12 +68,13 @@ interface PaletteItem {
                   <span class="palette-label">{{ item.label }}</span>
                   <span class="palette-detail">{{ item.detail }}</span>
                 </span>
-                @if (item.kind === 'page') { <span class="palette-tag">Page</span> }
+                @if (item.kind === 'page') { <span class="palette-tag">{{ i18n.t('admin.palette.pageTag') }}</span> }
                 @if (i === activeIndex()) { <kbd class="palette-enter" aria-hidden="true">↵</kbd> }
               </li>
             } @empty {
               <li class="palette-empty" role="presentation">
-                {{ searching() ? 'Searching…' : (query().trim() ? 'Nothing matches “' + query().trim() + '”.' : 'No pages available.') }}
+                {{ searching() ? i18n.t('admin.palette.searching')
+                   : (query().trim() ? i18n.t('admin.palette.noMatch', { query: query().trim() }) : i18n.t('admin.palette.noPages')) }}
               </li>
             }
           </ul>
@@ -81,10 +83,10 @@ interface PaletteItem {
           <p class="sr-only" aria-live="polite" aria-atomic="true">{{ resultSummary() }}</p>
 
           <div class="palette-foot" aria-hidden="true">
-            <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
-            <span><kbd>↵</kbd> open</span>
-            <span><kbd>esc</kbd> close</span>
-            @if (searching()) { <span class="grow palette-searching">Searching records…</span> }
+            <span><kbd>↑</kbd><kbd>↓</kbd> {{ i18n.t('admin.palette.hint.navigate') }}</span>
+            <span><kbd>↵</kbd> {{ i18n.t('admin.palette.hint.open') }}</span>
+            <span><kbd>esc</kbd> {{ i18n.t('admin.palette.hint.close') }}</span>
+            @if (searching()) { <span class="grow palette-searching">{{ i18n.t('admin.palette.searchingRecords') }}</span> }
           </div>
         </div>
       </div>
@@ -160,7 +162,7 @@ interface PaletteItem {
 export class CommandPaletteComponent {
   private router = inject(Router);
   private rbac = inject(RbacService);
-  private i18n = inject(I18nService);
+  protected readonly i18n = inject(I18nService);
 
   /** Pages this identity may open — already permission-filtered by the shell. */
   readonly links = input.required<NavLink[]>();
@@ -199,7 +201,7 @@ export class CommandPaletteComponent {
       kind: 'record',
       icon: '↗',
       label: r.title,
-      detail: r.subtitle ? `${r.type} · ${r.subtitle}` : r.type,
+      detail: r.subtitle ? `${this.typeLabel(r.type)} · ${r.subtitle}` : this.typeLabel(r.type),
       route: r.route,
       score: 0,
     }));
@@ -210,8 +212,8 @@ export class CommandPaletteComponent {
     const search: PaletteItem[] = raw.length >= 2 ? [{
       kind: 'search',
       icon: '🔎',
-      label: `Search everything for “${raw}”`,
-      detail: 'Open full results on the Search page',
+      label: this.i18n.t('admin.palette.searchAll', { query: raw }),
+      detail: this.i18n.t('admin.palette.searchAllDetail'),
       route: `/search?q=${encodeURIComponent(raw)}`,
       score: -1,
     }] : [];
@@ -221,13 +223,15 @@ export class CommandPaletteComponent {
 
   /** Live-region text: how many pages and records the query produced. */
   readonly resultSummary = computed(() => {
-    if (this.searching()) return 'Searching…';
+    if (this.searching()) return this.i18n.t('admin.palette.searching');
     const items = this.items();
     const pages = items.filter(i => i.kind === 'page').length;
     const records = items.filter(i => i.kind === 'record').length;
-    if (!this.query().trim()) return `${pages} pages`;
-    if (!pages && !records) return 'No matching pages or records.';
-    return `${pages} ${pages === 1 ? 'page' : 'pages'}, ${records} ${records === 1 ? 'record' : 'records'}`;
+    const pageText = this.i18n.t(pages === 1 ? 'admin.palette.count.page' : 'admin.palette.count.pages', { count: pages });
+    if (!this.query().trim()) return pageText;
+    if (!pages && !records) return this.i18n.t('admin.palette.noResults');
+    const recordText = this.i18n.t(records === 1 ? 'admin.palette.count.record' : 'admin.palette.count.records', { count: records });
+    return `${pageText}, ${recordText}`;
   });
 
   /** The active row's DOM id, for `aria-activedescendant`. */
@@ -336,6 +340,10 @@ export class CommandPaletteComponent {
       const list = this.resultList()?.nativeElement;
       list?.querySelector<HTMLElement>(`#${this.activeId()}`)?.scrollIntoView?.({ block: 'nearest' });
     });
+  }
+
+  private typeLabel(type: string): string {
+    return searchTypeLabel(type, key => this.i18n.t(key));
   }
 
   private linkLabel(link: NavLink): string {

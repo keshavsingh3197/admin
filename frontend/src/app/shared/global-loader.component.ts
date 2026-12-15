@@ -1,12 +1,13 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { LoadingService } from '../core/services/loading.service';
+import { I18nService } from '../core/services/i18n.service';
 
 @Component({
   selector: 'app-global-loader',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (loading.active()) {
-      <div class="adm-top-bar" role="progressbar" aria-label="Loading in progress">
+      <div class="adm-top-bar" role="progressbar" [attr.aria-label]="i18n.t('admin.loader.progress')">
         <div class="adm-top-bar-fill"></div>
       </div>
     }
@@ -16,17 +17,17 @@ import { LoadingService } from '../core/services/loading.service';
         <span class="adm-cold-spinner" aria-hidden="true"></span>
         <div class="adm-cold-copy">
           <strong>
-            {{ loading.reason() === 'route' ? 'Loading admin section…' : 'Waking up Admin Console…' }}
+            {{ i18n.t(loading.reason() === 'route' ? 'admin.loader.route' : 'admin.loader.coldStart') }}
           </strong>
           <span>
-            Connecting to backend &amp; identity services ({{ loading.elapsedSec() }}s)
+            {{ i18n.t('admin.loader.connecting', { seconds: i18n.formatNumber(loading.elapsedSec()) }) }}
           </span>
         </div>
         <button
           type="button"
           class="adm-cold-close"
-          title="Hide notice"
-          aria-label="Hide loading notice"
+          [title]="i18n.t('admin.loader.hide')"
+          [attr.aria-label]="i18n.t('admin.loader.hideLabel')"
           (click)="loading.dismissSlow()"
         >&times;</button>
       </aside>
@@ -111,4 +112,5 @@ import { LoadingService } from '../core/services/loading.service';
 })
 export class GlobalLoaderComponent {
   readonly loading = inject(LoadingService);
+  protected readonly i18n = inject(I18nService);
 }

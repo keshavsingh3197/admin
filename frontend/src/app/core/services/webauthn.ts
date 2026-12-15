@@ -111,6 +111,21 @@ export function createPasskeyErrorMessage(err: unknown, fallback: string): strin
   return fallback;
 }
 
+/**
+ * The translation key for a WebAuthn failure, so the message follows the active language. A failure
+ * this cannot classify maps to `fallbackKey`; the browser's own `err.message` is deliberately not
+ * shown, because it is in the browser's language, not the one the visitor chose.
+ */
+export function passkeyErrorKey(err: unknown, fallbackKey: string): string {
+  if (err instanceof DOMException) {
+    if (err.name === 'NotAllowedError' || err.name === 'AbortError') return 'admin.passkey.error.dismissed';
+    if (err.name === 'InvalidStateError') return 'admin.passkey.error.exists';
+    if (err.name === 'SecurityError') return 'admin.passkey.error.insecure';
+  }
+  if (err instanceof Error && /cancelled/i.test(err.message)) return 'admin.passkey.error.cancelled';
+  return fallbackKey;
+}
+
 function mapDescriptors(
   list?: Array<{ type: string; id: string; transports?: string[] }>,
 ): PublicKeyCredentialDescriptor[] | undefined {

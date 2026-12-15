@@ -5,6 +5,7 @@ import { firstValueFrom } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { AuthService } from './auth.service';
 import { ChatService } from './chat.service';
+import { I18nService } from './i18n.service';
 import {
   AdminCall, CallHubEvent, CallJoin, CallLayout, CallMedia, CallPhase, CallRoom, CallSignalKind,
   CallHistoryEntry, IceServer, PeerStats, PeerView,
@@ -68,6 +69,8 @@ const CAMERA_KEY = 'admin.call.camera';
 @Injectable({ providedIn: 'root' })
 export class CallService {
   private http = inject(HttpClient);
+  /** Call messages are user-visible text: translated into the active language when they are raised. */
+  private i18n = inject(I18nService);
   private chat = inject(ChatService);
   private auth = inject(AuthService);
   private destroyRef = inject(DestroyRef);
@@ -168,7 +171,7 @@ export class CallService {
         { conversationId, media, postSummary }));
       this.applyJoin(join);
     } catch (e) {
-      this.abort(this.errorText(e, 'Could not place the call.'));
+      this.abort(this.errorText(e, 'admin.call.error.place'));
     }
   }
 
@@ -186,7 +189,7 @@ export class CallService {
     try {
       this.applyJoin(await firstValueFrom(this.http.post<CallJoin>(`${this.base}/calls/${id}/join`, {})));
     } catch (e) {
-      this.abort(this.errorText(e, 'Could not join the call.'));
+      this.abort(this.errorText(e, 'admin.call.error.join'));
     }
   }
 
@@ -203,7 +206,7 @@ export class CallService {
       this.title.set(result.meeting.title);
       this.applyJoin(result.call);
     } catch (e) {
-      this.abort(this.errorText(e, 'Could not join the meeting.'));
+      this.abort(this.errorText(e, 'admin.call.error.joinMeeting'));
     }
   }
 
@@ -222,7 +225,9 @@ export class CallService {
     this.http.post(`${this.base}/calls/${id}/leave`, {}).subscribe({ error: () => {} });
     const seconds = this.elapsed();
     this.teardown();
-    this.showEnded(seconds > 0 ? `Call ended · ${formatDuration(seconds)}` : 'Call cancelled');
+    this.showEnded(seconds > 0
+      ? this.i18n.t('admin.call.endedAfter', { duration: formatDuration(seconds) })
+      : this.i18n.t('admin.call.cancelled'));
   }
 
   /** Pulls someone else into the live call (the "add by searching" path). */
@@ -230,7 +235,7 @@ export class CallService {
     const id = this.roomId();
     if (!id) return;
     this.http.post(`${this.base}/calls/${id}/invite`, { userId }).subscribe({
-      error: (e: HttpErrorResponse) => this.message.set(e.error?.error ?? 'Could not add them to the call.'),
+      error: (e: HttpErrorResponse) => this.message.set(e.error?.error ?? this.i18n.t('admin.call.error.add')),
     });
   }
 
@@ -294,7 +299,7 @@ export class CallService {
       this.localMedia.addTrack(track);
       this.localPreview.set(new MediaStream([track]));
     } catch {
-      this.message.set('Could not switch camera.');
+      this.message.set(this.i18n.t('admin.call.error.switchCamera'));
     }
   }
 
@@ -323,7 +328,7 @@ export class CallService {
       this.localMedia.getAudioTracks().forEach(old => { old.stop(); this.localMedia?.removeTrack(old); });
       this.localMedia.addTrack(track);
     } catch {
-      this.message.set('Could not switch microphone.');
+      this.message.set(this.i18n.t('admin.call.error.switchMic'));
     }
   }
 
@@ -416,11 +421,11 @@ export class CallService {
 
   private onRoomEnded(reason: string, durationSeconds: number): void {
     const text = durationSeconds > 0
-      ? `Call ended · ${formatDuration(durationSeconds)}`
-      : reason === 'declined' ? 'Call declined'
-      : reason === 'missed' ? 'No answer'
-      : reason === 'failed' ? "Couldn't connect the call"
-      : 'Call ended';
+      ? this.i18n.t('admin.call.endedAfter', { duration: formatDuration(durationSeconds) })
+      : this.i18n.t(reason === 'declined' ? 'admin.call.declined'
+        : reason === 'missed' ? 'admin.call.noAnswer'
+        : reason === 'failed' ? 'admin.call.failed'
+        : 'admin.call.ended');
     this.teardown();
     this.showEnded(text);
   }
@@ -603,7 +608,7 @@ export class CallService {
     this.closePeer(userId);
     // Only a total loss of peers is a failed call; in a group the others carry on.
     if (this.peerMap.size > 0) {
-      this.message.set('Lost one participant — a TURN relay may be needed on this network.');
+      this.message.set(this.i18n.t('admin.call.error.peerLost'));
       return;
     }
     const id = this.roomId();
@@ -659,7 +664,7 @@ export class CallService {
       const id = this.roomId();
       if (id) this.http.post(`${this.base}/calls/${id}/media`, { media: 'video' }).subscribe({ error: () => {} });
     } catch {
-      this.message.set('Camera access was denied or no camera was found.');
+      this.message.set(this.i18n.t('admin.call.error.cameraDenied'));
     }
   }
 
@@ -695,7 +700,7 @@ export class CallService {
         return true;
       } catch {
         // No camera shouldn't kill the call — carry on as audio.
-        this.message.set('No camera available — continuing with audio only.');
+        this.message.set(this.i18n.t('admin.call.error.noCamera'));
         this.media.set('audio');
         this.cameraOn.set(false);
         this.localPreview.set(null);
@@ -707,7 +712,7 @@ export class CallService {
       void this.loadDevices();
       return true;
     } catch {
-      this.abort('Microphone access was denied or no microphone was found.');
+      this.abort(this.i18n.t('admin.call.error.micDenied'));
       return false;
     }
   }
@@ -816,7 +821,7 @@ export class CallService {
     try {
       if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
       if (!document.hidden) return;
-      new Notification(call.media === 'video' ? 'Incoming video call' : 'Incoming call',
+      new Notification(this.i18n.t(call.media === 'video' ? 'admin.call.incomingVideo' : 'admin.call.incoming'),
         { body: `${call.fromName} · ${call.title}`, tag: 'ks-call' });
     } catch { /* notifications unavailable */ }
   }
@@ -873,7 +878,9 @@ export class CallService {
     if (this.resetTimer) { clearTimeout(this.resetTimer); this.resetTimer = null; }
   }
 
-  private errorText(e: unknown, fallback: string): string {
+  /** The server's message when it sent one, else the translated fallback. */
+  private errorText(e: unknown, fallbackKey: string): string {
+    const fallback = this.i18n.t(fallbackKey);
     return e instanceof HttpErrorResponse ? (e.error?.error ?? fallback) : fallback;
   }
 }
