@@ -107,21 +107,24 @@ public sealed class ContactService
         CancellationToken ct = default)
     {
         if (!ObjectId.TryParse(id, out _)) return null;
-        var submission = await _submissions.Find(s => s.Id == id).FirstOrDefaultAsync(ct);
-        if (submission is null) return null;
 
-        submission.Replies.Add(new ContactReply
+        var reply = new ContactReply
         {
             Body = Encrypt(body.Trim()),
             SentByUserId = adminUserId,
-        });
-        submission.Status = ContactStatus.Replied;
-        submission.UpdatedAt = DateTime.UtcNow;
+        };
 
-        await _submissions.UpdateOneAsync(s => s.Id == id, Builders<ContactSubmission>.Update
-            .Set(s => s.Replies, submission.Replies)
-            .Set(s => s.Status, ContactStatus.Replied)
-            .Set(s => s.UpdatedAt, submission.UpdatedAt), cancellationToken: ct);
+        // Atomic $push (not read-modify-write of the whole array) so concurrent replies or a racing
+        // mark-sent are never silently overwritten.
+        var submission = await _submissions.FindOneAndUpdateAsync(
+            s => s.Id == id,
+            Builders<ContactSubmission>.Update
+                .Push(s => s.Replies, reply)
+                .Set(s => s.Status, ContactStatus.Replied)
+                .Set(s => s.UpdatedAt, DateTime.UtcNow),
+            new FindOneAndUpdateOptions<ContactSubmission> { ReturnDocument = ReturnDocument.After },
+            ct);
+        if (submission is null) return null;
 
         _log.LogInformation("Contact submission {SubmissionId} replied to", id);
         return ToDto(submission);
@@ -131,15 +134,20 @@ public sealed class ContactService
     public async Task<ContactSubmissionDto?> MarkReplySentAsync(string id, int replyIndex, CancellationToken ct = default)
     {
         if (!ObjectId.TryParse(id, out _)) return null;
-        var submission = await _submissions.Find(s => s.Id == id).FirstOrDefaultAsync(ct);
-        if (submission is null || replyIndex < 0 || replyIndex >= submission.Replies.Count) return null;
+        if (replyIndex < 0) return null;
 
-        submission.Replies[replyIndex].MarkedSent = true;
-        submission.UpdatedAt = DateTime.UtcNow;
-        await _submissions.UpdateOneAsync(s => s.Id == id, Builders<ContactSubmission>.Update
-            .Set(s => s.Replies, submission.Replies)
-            .Set(s => s.UpdatedAt, submission.UpdatedAt), cancellationToken: ct);
-        return ToDto(submission);
+        // Positional set on just this reply's flag, guarded by the index existing, so it cannot clobber
+        // a reply added concurrently.
+        var filter = Builders<ContactSubmission>.Filter.And(
+            Builders<ContactSubmission>.Filter.Eq(s => s.Id, id),
+            Builders<ContactSubmission>.Filter.Exists($"replies.{replyIndex}"));
+        var update = Builders<ContactSubmission>.Update
+            .Set($"replies.{replyIndex}.markedSent", true)
+            .Set(s => s.UpdatedAt, DateTime.UtcNow);
+
+        var submission = await _submissions.FindOneAndUpdateAsync(filter, update,
+            new FindOneAndUpdateOptions<ContactSubmission> { ReturnDocument = ReturnDocument.After }, ct);
+        return submission is null ? null : ToDto(submission);
     }
 
     public async Task<bool> SetStatusAsync(string id, string status, CancellationToken ct = default)

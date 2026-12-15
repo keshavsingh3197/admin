@@ -77,10 +77,20 @@ public sealed class PasskeyService
 
     // ---- Registration (authenticated) ----
 
-    public async Task<PasskeyRegisterBeginResponse> BeginRegistrationAsync(string userId, CancellationToken ct)
+    /// <summary>
+    /// Starts adding a passkey after a step-up re-authentication: the account password must be
+    /// re-entered and is verified server-side, the same as <see cref="RemoveAsync"/>. A passkey is a
+    /// persistent, passwordless sign-in credential, so a bearer token alone (stolen or replayed) must
+    /// never be enough to add one. A wrong or missing password fails closed.
+    /// </summary>
+    public async Task<PasskeyRegisterBeginResponse> BeginRegistrationAsync(string userId, string? password, CancellationToken ct)
     {
+        if (string.IsNullOrEmpty(password)) throw new PasskeyException("Enter your password to confirm.");
+
         var user = await _users.Find(u => u.Id == userId && !u.IsDeleted).FirstOrDefaultAsync(ct)
             ?? throw new PasskeyException("Account not found.");
+        if (!_passwords.Verify(password, user.PasswordHash))
+            throw new PasskeyException("Password is incorrect.");
 
         var existing = await _credentials.Find(c => c.UserId == userId).ToListAsync(ct);
         if (existing.Count >= _options.MaxCredentialsPerUser)

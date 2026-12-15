@@ -39,7 +39,7 @@ const CODE_PATTERN = /^[A-Za-z0-9_-]{3,32}$/;
 
       @if (errorMessage()) {
         <div class="banner" role="alert">
-          <span class="grow">⚠️ {{ errorMessage() }}</span>
+          <span class="grow"><span aria-hidden="true">⚠️</span> {{ errorMessage() }}</span>
           <button class="btn-sm btn-secondary" type="button" (click)="load()">{{ t('common.actions.retry') }}</button>
         </div>
       }
@@ -93,10 +93,10 @@ const CODE_PATTERN = /^[A-Za-z0-9_-]{3,32}$/;
                   <td>
                     <div class="actions">
                       <button class="icon-btn" type="button" (click)="edit(link, $event)"
-                              [attr.aria-label]="t('admin.common.editItem', { name: link.code })" [title]="t('common.actions.edit')">✏️</button>
+                              [attr.aria-label]="t('admin.common.editItem', { name: link.code })" [title]="t('common.actions.edit')"><span aria-hidden="true">✏️</span></button>
                       <button class="icon-btn danger" type="button" (click)="remove(link)"
                               [disabled]="deletingId() === link.id"
-                              [attr.aria-label]="t('admin.common.deleteItem', { name: link.code })" [title]="t('common.actions.delete')">🗑️</button>
+                              [attr.aria-label]="t('admin.common.deleteItem', { name: link.code })" [title]="t('common.actions.delete')"><span aria-hidden="true">🗑️</span></button>
                     </div>
                   </td>
                 </tr>
@@ -107,9 +107,9 @@ const CODE_PATTERN = /^[A-Za-z0-9_-]{3,32}$/;
       }
 
       @if (showForm()) {
-        <div class="scrim" (click)="cancelForm()">
+        <div class="scrim" (click)="cancelForm()" (keydown.escape)="cancelForm()">
           <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="sl-dialog-title"
-               (click)="$event.stopPropagation()" (keydown.escape)="cancelForm()">
+               (click)="$event.stopPropagation()">
             <h2 id="sl-dialog-title">{{ t(editingLink ? 'admin.shortLinks.editTitle' : 'admin.shortLinks.newTitle') }}</h2>
             <form (ngSubmit)="save()" novalidate>
               <div class="field">
@@ -291,7 +291,7 @@ export class ShortLinksComponent implements OnInit {
     this.form = {
       targetUrl: link.targetUrl,
       code: link.code,
-      expiresAtLocal: link.expiresAt ? toLocalInput(link.expiresAt) : '',
+      expiresAtLocal: link.expiresAt ? toLocalInputValue(link.expiresAt) : '',
     };
     this.openDialog(event);
   }
@@ -364,10 +364,14 @@ export class ShortLinksComponent implements OnInit {
   }
 }
 
-/** An ISO timestamp as the local "yyyy-MM-ddTHH:mm" a datetime-local input expects. */
-function toLocalInput(iso: string): string {
+/**
+ * A UTC ISO timestamp as the `yyyy-MM-ddTHH:mm` wall-clock value a `datetime-local` input expects,
+ * in the browser's zone. Slicing the ISO string instead would show UTC as if it were local time, and
+ * save() (which reads the input as local) would then shift the expiry by the UTC offset on every edit.
+ */
+export function toLocalInputValue(iso: string): string {
   const d = new Date(iso);
-  if (isNaN(d.getTime())) return '';
+  if (Number.isNaN(d.getTime())) return '';
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }

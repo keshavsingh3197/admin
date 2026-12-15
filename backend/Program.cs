@@ -143,6 +143,8 @@ builder.Services.AddScoped<AdminSeeder>();
 // OAuth: one signed state + one registered redirect URI shared by social sign-in and the Packages
 // "Connect to GitHub" flow (see OAuthStateService / OAuthController).
 builder.Services.AddSingleton<OAuthStateService>();
+// localhost redirect targets only in Development (same gate as CORS); production fails closed.
+OAuthStateService.AllowLocalhost = builder.Environment.IsDevelopment();
 builder.Services.AddSingleton<SocialLoginService>();
 
 // ---- Passkeys (WebAuthn / FIDO2) ----

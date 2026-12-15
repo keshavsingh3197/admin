@@ -210,9 +210,12 @@ export class AuthService {
 
   // ---- Passkeys (WebAuthn) ----
 
-  /** Authenticated: registration ceremonies + management. */
-  passkeyRegisterBegin(): Observable<PasskeyBeginResponse> {
-    return this.http.post<PasskeyBeginResponse>(`${this.base}/passkeys/register/begin`, {});
+  /**
+   * Authenticated: registration ceremonies + management. Step-up: adding a passkey re-verifies the
+   * account password server-side, so a bearer token alone cannot add a persistent credential.
+   */
+  passkeyRegisterBegin(password: string): Observable<PasskeyBeginResponse> {
+    return this.http.post<PasskeyBeginResponse>(`${this.base}/passkeys/register/begin`, { password });
   }
 
   passkeyRegisterComplete(handle: string, name: string | null, response: unknown): Observable<PasskeyListItem> {

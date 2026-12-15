@@ -196,14 +196,26 @@ export class DataRetentionComponent implements OnInit {
     const from = this.fromDate[d.key];
     const to = this.toDate[d.key];
     if (!from || !to || this.busy() || this.rangeInverted(d.key)) return;
+    // A bare 'YYYY-MM-DD' parses as UTC midnight; the time suffix makes these local calendar days,
+    // matching the dates shown in the confirmation. The end is the last millisecond before the
+    // following local midnight (setDate is DST-safe).
+    const start = new Date(`${from}T00:00`);
+    const end = new Date(`${to}T00:00`);
+    end.setDate(end.getDate() + 1);
+    end.setTime(end.getTime() - 1);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) {
+      this.ok.set(false);
+      this.message.set(this.t('admin.retention.rangeInverted'));
+      return;
+    }
     if (!confirm(this.t('admin.retention.confirmRange', { label: d.label, from: this.fmtDay(from), to: this.fmtDay(to) }))) return;
 
     this.busy.set(d.key);
     this.busyAction.set('range');
     this.api.purgeRange({
       domain: d.key,
-      fromUtc: new Date(`${from}T00:00:00.000Z`).toISOString(),
-      toUtc: new Date(`${to}T23:59:59.999Z`).toISOString(),
+      fromUtc: start.toISOString(),
+      toUtc: end.toISOString(),
     }).subscribe({
       next: r => { this.busy.set(null); this.busyAction.set(null); this.succeed(this.t('admin.retention.cleared', { n: this.fmtNum(r.deletedCount), label: d.label, from: this.fmtDay(from), to: this.fmtDay(to) })); this.reload(); },
       error: (err: HttpErrorResponse) => { this.busy.set(null); this.busyAction.set(null); this.fail(err, this.t('admin.retention.clearFailed')); },

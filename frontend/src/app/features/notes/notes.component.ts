@@ -358,6 +358,7 @@ export class NotesComponent implements OnInit {
   delete(note: Note) {
     const id = note.id;
     if (!id || !confirm(this.t('admin.notes.confirmDelete', { title: note.title }))) return;
+    this.errorMessage.set(null);
     this.deletingId.set(id);
     this.api.deleteNote(id).subscribe({
       next: () => {

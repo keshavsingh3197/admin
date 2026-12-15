@@ -1,4 +1,5 @@
 using Admin.Api.Models;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using System.Security.Cryptography;
 
@@ -33,8 +34,13 @@ public sealed class ShortLinkService
     public async Task<List<ShortLink>> GetAllAsync(CancellationToken ct = default) =>
         await _links.Find(_ => true).SortByDescending(x => x.CreatedAt).ToListAsync(ct);
 
-    public async Task<ShortLink?> GetByIdAsync(string id, CancellationToken ct = default) =>
-        await _links.Find(x => x.Id == id).FirstOrDefaultAsync(ct);
+    public async Task<ShortLink?> GetByIdAsync(string id, CancellationToken ct = default)
+    {
+        // A malformed id cannot match an ObjectId key; answering null (404) here keeps it from throwing
+        // a FormatException (500) while the filter is serialized.
+        if (!ObjectId.TryParse(id, out _)) return null;
+        return await _links.Find(x => x.Id == id).FirstOrDefaultAsync(ct);
+    }
 
     private async Task<ShortLink?> GetByCodeAsync(string code, CancellationToken ct = default) =>
         await _links.Find(x => x.Code == code).FirstOrDefaultAsync(ct);
@@ -48,9 +54,16 @@ public sealed class ShortLinkService
     /// <exception cref="InvalidOperationException">The requested custom code is already taken, or no
     /// unique code could be generated.</exception>
     public async Task<ShortLink> CreateAsync(
-        string targetUrl, string? customCode, DateTime? expiresAt, CancellationToken ct = default)
+        string targetUrl, string? customCode, DateTime? expiresAt, string? createdByUserId = null,
+        CancellationToken ct = default)
     {
-        var link = new ShortLink { TargetUrl = targetUrl, ExpiresAt = expiresAt, CreatedAt = DateTime.UtcNow };
+        var link = new ShortLink
+        {
+            TargetUrl = targetUrl,
+            ExpiresAt = expiresAt,
+            CreatedAt = DateTime.UtcNow,
+            CreatedByUserId = createdByUserId,
+        };
 
         if (!string.IsNullOrWhiteSpace(customCode))
         {
@@ -83,19 +96,23 @@ public sealed class ShortLinkService
         throw new InvalidOperationException("Could not generate a unique short code. Please try again.");
     }
 
-    public async Task<bool> UpdateAsync(string id, string targetUrl, DateTime? expiresAt, CancellationToken ct = default)
+    /// <summary>Repoints a link. Returns the link as it was <em>before</em> the change (so the caller
+    /// can audit the old target), or null if no such link exists.</summary>
+    public async Task<ShortLink?> UpdateAsync(string id, string targetUrl, DateTime? expiresAt, CancellationToken ct = default)
     {
+        if (!ObjectId.TryParse(id, out _)) return null;
         var update = Builders<ShortLink>.Update
             .Set(x => x.TargetUrl, targetUrl)
             .Set(x => x.ExpiresAt, expiresAt);
-        var result = await _links.UpdateOneAsync(x => x.Id == id, update, cancellationToken: ct);
-        return result.IsAcknowledged && result.MatchedCount > 0;
+        return await _links.FindOneAndUpdateAsync(x => x.Id == id, update,
+            new FindOneAndUpdateOptions<ShortLink> { ReturnDocument = ReturnDocument.Before }, ct);
     }
 
-    public async Task<bool> DeleteAsync(string id, CancellationToken ct = default)
+    /// <summary>Deletes a link and returns what was deleted, or null if no such link exists.</summary>
+    public async Task<ShortLink?> DeleteAsync(string id, CancellationToken ct = default)
     {
-        var result = await _links.DeleteOneAsync(x => x.Id == id, ct);
-        return result.IsAcknowledged && result.DeletedCount > 0;
+        if (!ObjectId.TryParse(id, out _)) return null;
+        return await _links.FindOneAndDeleteAsync(x => x.Id == id, cancellationToken: ct);
     }
 
     /// <summary>Resolves a code to its target for the redirect and records the hit, or null if the code

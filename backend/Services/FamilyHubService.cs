@@ -1,4 +1,5 @@
 using Admin.Api.Models;
+using KeshavSingh.Security;
 using MongoDB.Driver;
 
 namespace Admin.Api.Services;
@@ -16,12 +17,14 @@ public sealed class FamilyHubService
     private readonly IMongoCollection<User> _users;
     private readonly GroupService _groups;
     private readonly AdminAuditService _audit;
+    private readonly DataProtector _protector;
     private readonly ILogger<FamilyHubService> _logger;
 
     public FamilyHubService(
         MongoDbService db,
         GroupService groups,
         AdminAuditService audit,
+        DataProtector protector,
         ILogger<FamilyHubService> logger)
     {
         _tasks = db.GetCollection<FamilyTask>("family_tasks");
@@ -31,6 +34,7 @@ public sealed class FamilyHubService
         _users = db.GetCollection<User>("users");
         _groups = groups;
         _audit = audit;
+        _protector = protector;
         _logger = logger;
     }
 
@@ -64,14 +68,21 @@ public sealed class FamilyHubService
         var tasks = await _tasks.Find(t => t.FamilyId == familyId).SortByDescending(t => t.UpdatedAt).ToListAsync();
         var events = await _events.Find(e => e.FamilyId == familyId).SortBy(e => e.Date).ToListAsync();
         var vault = await _vault.Find(v => v.FamilyId == familyId).SortByDescending(v => v.UpdatedAt).ToListAsync();
+        // Vault secrets are encrypted at rest; the owning family's clients always receive plaintext.
+        foreach (var item in vault)
+        {
+            item.SecretValue = RevealSecret(item.SecretValue);
+        }
 
-        // If no members are stored yet, seed the current user as the default primary member
+        // If no members are stored yet, seed the current user as the default primary member.
+        // The id is deterministic so concurrent first loads converge on one document instead of
+        // inserting duplicate primary members.
         if (members.Count == 0)
         {
             var user = await _users.Find(u => u.Id == userId).FirstOrDefaultAsync();
             var primaryMember = new FamilyMemberProfile
             {
-                Id = $"m-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}",
+                Id = $"m-{familyId}-{userId}",
                 FamilyId = familyId,
                 UserId = userId,
                 Name = user?.DisplayName ?? "Family Admin",
@@ -83,8 +94,16 @@ public sealed class FamilyHubService
                 UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             };
 
-            await _members.InsertOneAsync(primaryMember);
-            members.Add(primaryMember);
+            try
+            {
+                await _members.InsertOneAsync(primaryMember);
+                members.Add(primaryMember);
+            }
+            catch (MongoWriteException ex) when (ex.WriteError?.Category == ServerErrorCategory.DuplicateKey)
+            {
+                // A concurrent request seeded it first; read back whatever is now stored.
+                members = await _members.Find(m => m.FamilyId == familyId).ToListAsync();
+            }
         }
 
         var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -113,10 +132,12 @@ public sealed class FamilyHubService
                 if (task.UpdatedAt == 0) task.UpdatedAt = nowMs;
                 if (task.CreatedAt == 0) task.CreatedAt = nowMs;
 
-                await _tasks.ReplaceOneAsync(
-                    t => t.Id == task.Id && t.FamilyId == familyId,
-                    task,
-                    new ReplaceOptions { IsUpsert = true });
+                await UpsertWithCollisionRetryAsync(
+                    () => _tasks.ReplaceOneAsync(
+                        t => t.Id == task.Id && t.FamilyId == familyId,
+                        task,
+                        new ReplaceOptions { IsUpsert = true }),
+                    () => task.Id = FamilyScopedId(task.Id, familyId));
             }
         }
 
@@ -133,10 +154,12 @@ public sealed class FamilyHubService
                 if (evt.UpdatedAt == 0) evt.UpdatedAt = nowMs;
                 if (evt.CreatedAt == 0) evt.CreatedAt = nowMs;
 
-                await _events.ReplaceOneAsync(
-                    e => e.Id == evt.Id && e.FamilyId == familyId,
-                    evt,
-                    new ReplaceOptions { IsUpsert = true });
+                await UpsertWithCollisionRetryAsync(
+                    () => _events.ReplaceOneAsync(
+                        e => e.Id == evt.Id && e.FamilyId == familyId,
+                        evt,
+                        new ReplaceOptions { IsUpsert = true }),
+                    () => evt.Id = FamilyScopedId(evt.Id, familyId));
             }
         }
 
@@ -151,11 +174,14 @@ public sealed class FamilyHubService
                 vaultItem.FamilyId = familyId;
                 vaultItem.UpdatedByUserId = userId;
                 if (vaultItem.UpdatedAt == 0) vaultItem.UpdatedAt = nowMs;
+                vaultItem.SecretValue = ProtectSecret(vaultItem.SecretValue);
 
-                await _vault.ReplaceOneAsync(
-                    v => v.Id == vaultItem.Id && v.FamilyId == familyId,
-                    vaultItem,
-                    new ReplaceOptions { IsUpsert = true });
+                await UpsertWithCollisionRetryAsync(
+                    () => _vault.ReplaceOneAsync(
+                        v => v.Id == vaultItem.Id && v.FamilyId == familyId,
+                        vaultItem,
+                        new ReplaceOptions { IsUpsert = true }),
+                    () => vaultItem.Id = FamilyScopedId(vaultItem.Id, familyId));
             }
         }
 
@@ -170,10 +196,12 @@ public sealed class FamilyHubService
                 member.FamilyId = familyId;
                 if (member.UpdatedAt == 0) member.UpdatedAt = nowMs;
 
-                await _members.ReplaceOneAsync(
-                    m => m.Id == member.Id && m.FamilyId == familyId,
-                    member,
-                    new ReplaceOptions { IsUpsert = true });
+                await UpsertWithCollisionRetryAsync(
+                    () => _members.ReplaceOneAsync(
+                        m => m.Id == member.Id && m.FamilyId == familyId,
+                        member,
+                        new ReplaceOptions { IsUpsert = true }),
+                    () => member.Id = FamilyScopedId(member.Id, familyId));
             }
         }
 
@@ -197,8 +225,10 @@ public sealed class FamilyHubService
             details += $" Coords: {request.Latitude:F5},{request.Longitude:F5}";
         }
 
+        // The details (message, contact names, coordinates) are personal data: they live only in the
+        // access-controlled audit store, never in the application log.
         await _audit.RecordAsync("family.emergency_sos", target: familyId, details: details, success: true);
-        _logger.LogWarning("🚨 Emergency SOS Triggered by user {UserId}: {Details}", userId, details);
+        _logger.LogWarning("SOS triggered by {UserId} for family {FamilyId}", userId, familyId);
     }
 
     /// <summary>
@@ -239,6 +269,63 @@ public sealed class FamilyHubService
         var (familyId, _) = await ResolveFamilyScopeAsync(userId);
         var res = await _members.DeleteOneAsync(m => m.Id == memberId && m.FamilyId == familyId);
         return res.DeletedCount > 0;
+    }
+
+    /// <summary>
+    /// Deterministic replacement id for an item whose client id is already taken outside this family.
+    /// Deterministic so that a client re-sending the same item on every sync converges on one document
+    /// instead of creating a new copy each time.
+    /// </summary>
+    private static string FamilyScopedId(string originalId, string familyId) => $"{originalId}-{familyId}";
+
+    /// <summary>
+    /// Runs a family-scoped upsert. Ids are client-generated, so an id can already belong to another
+    /// family's document (e.g. items first written under a personal scope before the user joined a Family
+    /// Circle). The FamilyId filter then misses and the upsert's insert collides on <c>_id</c>; instead of
+    /// aborting the whole sync, the item is re-keyed to a family-scoped id and upserted once more. The other
+    /// family's document is never touched. If the fallback id collides too, the item is skipped.
+    /// </summary>
+    private async Task UpsertWithCollisionRetryAsync(Func<Task> upsert, Action reassignId)
+    {
+        try
+        {
+            await upsert();
+            return;
+        }
+        catch (MongoWriteException ex) when (ex.WriteError?.Category == ServerErrorCategory.DuplicateKey)
+        {
+            _logger.LogWarning("FamilyHub sync item id collided with a record outside the caller's family; using a family-scoped id.");
+        }
+
+        reassignId();
+        try
+        {
+            await upsert();
+        }
+        catch (MongoWriteException ex) when (ex.WriteError?.Category == ServerErrorCategory.DuplicateKey)
+        {
+            _logger.LogWarning("FamilyHub sync item skipped: its family-scoped id is also taken outside the caller's family.");
+        }
+    }
+
+    private string ProtectSecret(string? plaintext) =>
+        string.IsNullOrEmpty(plaintext) ? string.Empty : _protector.Encrypt(plaintext);
+
+    /// <summary>
+    /// Decrypts a stored vault secret. Rows written before encryption-at-rest hold plaintext, which does
+    /// not decrypt; those are returned unchanged and become encrypted on their next sync.
+    /// </summary>
+    private string RevealSecret(string? stored)
+    {
+        if (string.IsNullOrEmpty(stored)) return string.Empty;
+        try
+        {
+            return _protector.Decrypt(stored);
+        }
+        catch (Exception ex) when (ex is FormatException or System.Security.Cryptography.CryptographicException or ArgumentException)
+        {
+            return stored; // Legacy plaintext row.
+        }
     }
 }
 

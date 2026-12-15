@@ -33,9 +33,14 @@ public sealed class PasskeyController : ControllerBase
 
     // ---- Registration (authenticated self-service) ----
 
+    /// <summary>Starts adding a passkey. Requires step-up re-auth (the account password) in the
+    /// body; a missing or wrong password is a 400 with the same <c>{ error }</c> shape as
+    /// <see cref="Remove"/>. Rate-limited because it verifies the password.</summary>
     [HttpPost("register/begin")]
-    public async Task<ActionResult<PasskeyRegisterBeginResponse>> RegisterBegin(CancellationToken ct)
-        => await Guard(() => _passkeys.BeginRegistrationAsync(User.GetUserId(), ct));
+    [EnableRateLimiting("auth")]
+    public async Task<ActionResult<PasskeyRegisterBeginResponse>> RegisterBegin(
+        [FromBody] PasskeyRegisterBeginRequest? req, CancellationToken ct)
+        => await Guard(() => _passkeys.BeginRegistrationAsync(User.GetUserId(), req?.Password, ct));
 
     [HttpPost("register/complete")]
     public async Task<ActionResult<PasskeyListItem>> RegisterComplete(
@@ -58,6 +63,7 @@ public sealed class PasskeyController : ControllerBase
     /// <summary>Removes a passkey. Requires step-up re-auth (the account password) in the body,
     /// which is why this is a POST rather than a bare DELETE.</summary>
     [HttpPost("{id}/remove")]
+    [EnableRateLimiting("auth")]
     public async Task<IActionResult> Remove(string id, PasskeyRemoveRequest req, CancellationToken ct)
     {
         try
@@ -88,6 +94,11 @@ public sealed class PasskeyController : ControllerBase
         try
         {
             var user = await _passkeys.CompleteLoginAsync(req, ct);
+            // Same single-app confinement as password login (SsoController): a MobileUser or
+            // StudioUser must not obtain a session for another app through a passkey.
+            var appKey = Request.Query["app"].ToString();
+            if (AppRestrictedLogin.IsRestrictedAppUser(user.Roles, appKey, out var refusal))
+                return StatusCode(StatusCodes.Status403Forbidden, new { error = refusal });
             return Ok(await _sessions.IssueAsync(user, Response, ct));
         }
         catch (PasskeyException ex)
@@ -117,3 +128,6 @@ public sealed class PasskeyController : ControllerBase
         return null;
     }
 }
+
+/// <summary>Step-up body for <c>POST /api/passkeys/register/begin</c>: the account password.</summary>
+public sealed record PasskeyRegisterBeginRequest(string? Password);

@@ -166,7 +166,7 @@ import { LocaleFormat } from '../inbox/locale-format';
               <option [value]="6">{{ t('admin.finance.lastMonths', { count: fmt.number(6) }) }}</option>
               <option [value]="12">{{ t('admin.finance.lastMonths', { count: fmt.number(12) }) }}</option>
             </select>
-            <a class="btn-secondary sm" routerLink="/finance/manage">{{ t('admin.finance.importStatement') }}</a>
+            <a class="btn-secondary btn-sm" routerLink="/finance/manage">{{ t('admin.finance.importStatement') }}</a>
           </span>
         </div>
 

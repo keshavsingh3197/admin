@@ -1,8 +1,12 @@
-import { Component, DestroyRef, ElementRef, HostListener, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, HostListener, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { RouterOutlet, RouterLink, RouterLinkActive, Router } from '@angular/router';
 import { NavigationCancel, NavigationEnd, NavigationError } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subscription, filter, timer } from 'rxjs';
 import { AuthService } from './core/services/auth.service';
+import { AccountRequestsService } from './core/services/account-requests.service';
+import { ContactInboxService } from './core/services/contact.service';
+import { VisitorChatService } from './core/services/visitor-chat.service';
 import { AnalyticsService } from './core/services/analytics.service';
 import { ChatService } from './core/services/chat.service';
 import { CallService } from './core/services/call.service';
@@ -16,7 +20,10 @@ import { AvatarComponent } from './shared/avatar.component';
 import { CommandPaletteComponent } from './shared/command-palette.component';
 import { GlobalLoaderComponent } from './shared/global-loader.component';
 import { LanguagePickerComponent } from './shared/language-picker.component';
-import { NAV_GROUPS, NavGroup, NavLink } from './core/models/navigation';
+import { NAV_GROUPS, NavBadgeSource, NavGroup, NavLink } from './core/models/navigation';
+
+/** How often the sidebar's pending-work badges refresh. Light on purpose: they are hints. */
+const NAV_BADGE_POLL_MS = 60_000;
 
 /**
  * The application shell: a grouped sidebar, a context topbar, and the routed page.
@@ -48,7 +55,18 @@ export class App {
   protected readonly config = inject(ConfigService);
   protected readonly i18n = inject(I18nService);
   private rbac = inject(RbacService);
+  private accountRequests = inject(AccountRequestsService);
+  private contactInbox = inject(ContactInboxService);
+  private visitorChat = inject(VisitorChatService);
   protected readonly keys = CONFIG_KEYS;
+
+  /** Pending account requests, for the sidebar badge (Admin only; 0 when unknown). */
+  private readonly pendingAccountRequests = signal(0);
+  /** Visitors waiting for a reply, for the Inbox badge (Admin only; 0 when unknown). */
+  private readonly waitingVisitors = signal(0);
+  /** Unread contact-form messages, for the Inbox badge (Admin only; 0 when unknown). */
+  private readonly unreadContact = signal(0);
+  private badgePoll: Subscription | null = null;
 
   /** This user's `page.*` grants (see PermissionCatalog) — Admin role sees everything regardless. */
   readonly pagePermissions = signal<string[]>([]);
@@ -159,6 +177,15 @@ export class App {
       });
     });
 
+    // Pending-work badges: Admins only, polled on sign-in and then every minute while the tab is
+    // visible. Stops on sign-out and when the shell is destroyed. Failures are silent — a missing
+    // badge is not worth an error banner.
+    effect(() => {
+      const admin = this.auth.isAuthenticated() && this.auth.hasRole('Admin');
+      untracked(() => (admin ? this.startBadgePolling() : this.stopBadgePolling()));
+    });
+    this.destroyRef.onDestroy(() => this.stopBadgePolling());
+
     this.router.events
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((event) => {
@@ -185,7 +212,53 @@ export class App {
   }
 
   logout(): void {
-    this.auth.logout().subscribe({ next: () => this.router.navigate(['/login']) });
+    // AuthService clears the in-memory session on success AND on failure, so route to /login either
+    // way — otherwise a failed server call leaves the user on a protected page with no identity.
+    const toLogin = () => void this.router.navigate(['/login']);
+    this.auth.logout().subscribe({ next: toLogin, error: toLogin });
+  }
+
+  /** The pending-work count to show next to a sidebar link, or 0 for none. Admin only. */
+  badgeCount(link: NavLink): number {
+    if (!link.badge || !this.auth.hasRole('Admin')) return 0;
+    return this.badgeValue(link.badge);
+  }
+
+  private badgeValue(source: NavBadgeSource): number {
+    switch (source) {
+      case 'accountRequests': return this.pendingAccountRequests();
+      case 'inbox': return this.waitingVisitors() + this.unreadContact();
+    }
+  }
+
+  private startBadgePolling(): void {
+    if (this.badgePoll) return;
+    this.badgePoll = timer(0, NAV_BADGE_POLL_MS)
+      .pipe(filter(() => typeof document === 'undefined' || !document.hidden))
+      .subscribe(() => this.refreshBadges());
+  }
+
+  private stopBadgePolling(): void {
+    this.badgePoll?.unsubscribe();
+    this.badgePoll = null;
+    this.pendingAccountRequests.set(0);
+    this.waitingVisitors.set(0);
+    this.unreadContact.set(0);
+  }
+
+  private refreshBadges(): void {
+    this.accountRequests.summary({ silent: true }).subscribe({
+      next: s => this.pendingAccountRequests.set(s.pending),
+      error: () => {},
+    });
+    this.visitorChat.summary({ silent: true }).subscribe({
+      next: s => this.waitingVisitors.set(s.waiting),
+      error: () => {},
+    });
+    this.contactInbox.summary({ silent: true }).subscribe({
+      next: s => this.unreadContact.set(s.unread),
+      error: () => {},
+    });
   }
 
   /**
@@ -218,10 +291,17 @@ export class App {
     return (text === link.labelKey && link.fallback) ? link.fallback : text;
   }
 
-  /** A human label for a denied `page.*` key, for the access-denied banner — falls back to the raw key. */
+  /**
+   * A human label for a denied `page.*` key, for the access-denied banner. `?denied=` is
+   * attacker-controllable, so free text is never echoed: an unknown value that is not a plain
+   * `page.*` key gets a generic label (content-spoofing guard).
+   */
   private labelForPermission(permissionKey: string): string {
     const link = NAV_GROUPS.flatMap(g => g.links).find(l => l.permissionKey === permissionKey);
-    return link ? this.linkLabel(link) : permissionKey;
+    if (link) return this.linkLabel(link);
+    return /^page\.[A-Za-z]{1,40}$/.test(permissionKey)
+      ? permissionKey
+      : this.i18n.t('admin.shell.thisPage');
   }
 
   dismissAccessDenied(): void {

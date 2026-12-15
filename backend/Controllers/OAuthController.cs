@@ -1,5 +1,7 @@
+using Admin.Api.Auth;
 using Admin.Api.Services;
 using KeshavSingh.Auth;
+using KeshavSingh.Auth.Abstractions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -30,13 +32,36 @@ public sealed class OAuthController : ControllerBase
     private readonly SocialLoginService _social;
     private readonly SettingsService _settings;
     private readonly AuthEngine _auth;
+    private readonly IAuthUserStore _users;
+    private readonly ILogger<OAuthController> _logger;
 
-    public OAuthController(OAuthStateService state, SocialLoginService social, SettingsService settings, AuthEngine auth)
+    /// <summary>
+    /// The fixed reasons a social sign-in can end with. Only these codes ever reach the login page's
+    /// <c>?socialError=</c>; the page maps them to its own copy, so the query string can never carry
+    /// free-form text onto the trusted origin (content spoofing) or leak internal detail.
+    /// </summary>
+    public static class SocialErrorCodes
+    {
+        public const string Cancelled = "cancelled";
+        public const string Unavailable = "unavailable";
+        public const string NoVerifiedEmail = "no_verified_email";
+        public const string Failed = "failed";
+    }
+
+    public OAuthController(
+        OAuthStateService state,
+        SocialLoginService social,
+        SettingsService settings,
+        AuthEngine auth,
+        IAuthUserStore users,
+        ILogger<OAuthController> logger)
     {
         _state = state;
         _social = social;
         _settings = settings;
         _auth = auth;
+        _users = users;
+        _logger = logger;
     }
 
     [HttpGet("callback")]
@@ -61,20 +86,33 @@ public sealed class OAuthController : ControllerBase
     /// </summary>
     private async Task<IActionResult> CompleteSocialLoginAsync(OAuthState payload, string? code, string? error, CancellationToken ct)
     {
-        var providerName = SocialLoginService.DisplayName(payload.Provider);
         if (!string.IsNullOrEmpty(error) || string.IsNullOrWhiteSpace(code))
-            return SocialError(payload, $"Sign-in with {providerName} was cancelled.");
+            return SocialError(payload, SocialErrorCodes.Cancelled);
         if (!_social.IsUsable(payload.Provider))
-            return SocialError(payload, $"Sign-in with {providerName} is not available.");
+            return SocialError(payload, SocialErrorCodes.Unavailable);
 
         var accessToken = await _social.ExchangeCodeAsync(payload.Provider, code, payload.RedirectUri, ct);
         var email = accessToken is null ? null : await _social.FetchVerifiedEmailAsync(payload.Provider, accessToken, ct);
         if (email is null)
-            return SocialError(payload, $"Could not read a verified email address from your {providerName} account.");
+            return SocialError(payload, SocialErrorCodes.NoVerifiedEmail);
 
         try
         {
+            // Same single-app confinement as password and passkey login: a MobileUser or
+            // StudioUser must not get a step token (and so a session) for another app. Checked
+            // before the engine mints the step token, so a refused sign-in never produces one.
+            // An unknown account falls through to the engine, which audits and refuses it.
+            var account = await _users.FindByLoginAsync(email, ct);
+            if (account is not null && AppRestrictedLogin.IsRestrictedAppUser(account.Roles, payload.AppKey, out _))
+            {
+                _logger.LogWarning(
+                    "Social sign-in refused by app confinement. Provider={Provider} AppKey={AppKey}",
+                    payload.Provider, payload.AppKey);
+                return SocialError(payload, SocialErrorCodes.Failed);
+            }
+
             var result = await _auth.AuthenticateSocialAsync(email, payload.AppKey);
+
             var returnParam = payload.ReturnUrl is null ? "" : $"&return={Uri.EscapeDataString(payload.ReturnUrl)}";
             return Redirect($"{payload.Origin}/login"
                 + $"?twoFactorToken={Uri.EscapeDataString(result.TwoFactorToken!)}"
@@ -84,7 +122,11 @@ public sealed class OAuthController : ControllerBase
         }
         catch (AuthException ex)
         {
-            return SocialError(payload, ex.Message);
+            // The engine already audits the refusal; log only the reason class, never the email
+            // (personal data) or the message, and send the page a fixed code.
+            _logger.LogInformation(
+                "Social sign-in refused. Provider={Provider} Status={Status}", payload.Provider, ex.StatusCode);
+            return SocialError(payload, SocialErrorCodes.Failed);
         }
     }
 
@@ -104,6 +146,7 @@ public sealed class OAuthController : ControllerBase
         return Redirect($"{payload.Origin}/settings?github=connected");
     }
 
-    private RedirectResult SocialError(OAuthState payload, string message) =>
-        Redirect($"{payload.Origin}/login?socialError={Uri.EscapeDataString(message)}");
+    /// <summary>Redirects to the originating login page with one of <see cref="SocialErrorCodes"/>.</summary>
+    private RedirectResult SocialError(OAuthState payload, string code) =>
+        Redirect($"{payload.Origin}/login?socialError={Uri.EscapeDataString(code)}");
 }

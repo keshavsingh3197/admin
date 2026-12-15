@@ -282,7 +282,14 @@ import { createPasskey, passkeyErrorKey, isPasskeySupported, ServerCredentialOpt
                 <input id="sec-pkname" class="input" type="text" name="pkname" maxlength="60" [placeholder]="t('admin.security.passkeyNamePlaceholder')"
                        [(ngModel)]="newPasskeyName" [disabled]="passkeyBusy()" />
               </div>
-              <button class="btn-primary" [class.btn-spin]="passkeyBusy()" type="button" [disabled]="passkeyBusy()" (click)="addPasskey()">
+              <!-- A passkey is a lasting way in, so adding one costs the password — the same bar as
+                   removing one or adding an authenticator. -->
+              <div class="field grow">
+                <label class="field-label" for="sec-addpkpw">{{ t('admin.security.confirmPassword') }} <span class="req" aria-hidden="true">*</span></label>
+                <input id="sec-addpkpw" class="input" type="password" name="addpkpw" autocomplete="current-password"
+                       [(ngModel)]="addPasskeyPassword" [disabled]="passkeyBusy()" required (keydown.enter)="addPasskey()" />
+              </div>
+              <button class="btn-primary" [class.btn-spin]="passkeyBusy()" type="button" [disabled]="passkeyBusy() || !addPasskeyPassword" (click)="addPasskey()">
                 {{ passkeyBusy() ? t('admin.security.waitingForDevice') : t('admin.security.addPasskey') }}
               </button>
             </div>
@@ -579,6 +586,8 @@ export class SecurityComponent implements OnInit {
   readonly passkeyMessage = signal<string | null>(null);
   readonly passkeyOk = signal(false);
   newPasskeyName = '';
+  /** Step-up password for adding a passkey; cleared after every attempt. */
+  addPasskeyPassword = '';
   /** Id of the passkey currently awaiting a step-up password confirmation, if any. */
   readonly removingId = signal<string | null>(null);
   removePassword = '';
@@ -614,10 +623,14 @@ export class SecurityComponent implements OnInit {
 
   /** Registers a new passkey on this device via a WebAuthn create() ceremony. */
   async addPasskey(): Promise<void> {
+    if (!this.addPasskeyPassword) return;
+    const password = this.addPasskeyPassword;
+    // Do not keep the password around longer than the begin call needs it.
+    this.addPasskeyPassword = '';
     this.passkeyBusy.set(true);
     this.passkeyMessage.set(null);
     try {
-      const begin = await firstValueFrom(this.auth.passkeyRegisterBegin());
+      const begin = await firstValueFrom(this.auth.passkeyRegisterBegin(password));
       const attestation = await createPasskey(begin.options as unknown as ServerCredentialOptions);
       const created = await firstValueFrom(
         this.auth.passkeyRegisterComplete(begin.handle, this.newPasskeyName.trim() || null, attestation));

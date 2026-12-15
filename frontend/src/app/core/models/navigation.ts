@@ -22,8 +22,10 @@ export interface NavLink {
   icon: string;
   /**
    * The `PermissionCatalog` "page.*" key that gates this page server-side (see
-   * `RequirePagePermissionAttribute`). Undefined means every signed-in user can see it (nothing
-   * server-side gates it beyond `[Authorize]`). Admin role always sees everything regardless.
+   * `RequirePagePermissionAttribute`) and on its route (`pagePermissionGuard`). Undefined means every
+   * signed-in user can see it (nothing server-side gates it beyond `[Authorize]`). Admin role always
+   * sees everything regardless. Never set it on an {@link adminOnly} entry: those routes ignore page
+   * grants, so a key there would only suggest a grant opens a page it does not.
    */
   permissionKey?: string;
   /**
@@ -38,7 +40,15 @@ export interface NavLink {
   adminOnly?: boolean;
   /** Extra words the command palette matches on, for pages people call something else. */
   keywords?: string[];
+  /**
+   * Which pending-work count the sidebar shows next to this link (Admins only; see `App`). The
+   * count is a hint polled in the background — the page itself remains the source of truth.
+   */
+  badge?: NavBadgeSource;
 }
+
+/** Background counts the shell can show as a sidebar badge. */
+export type NavBadgeSource = 'accountRequests' | 'inbox';
 
 export interface NavGroup {
   /** Section heading in the sidebar. Deliberately short — it sits above the links in small caps. */
@@ -58,7 +68,7 @@ export const NAV_GROUPS: NavGroup[] = [
     fallback: 'Workspace',
     links: [
       // One entry for every conversation — team chat, visitors and the contact form are tabs inside it.
-      { path: '/inbox', labelKey: 'admin.nav.inbox', icon: '💬', permissionKey: 'page.inbox', keywords: ['chat', 'messages', 'visitors', 'contact'] },
+      { path: '/inbox', labelKey: 'admin.nav.inbox', icon: '💬', permissionKey: 'page.inbox', badge: 'inbox', keywords: ['chat', 'messages', 'visitors', 'contact'] },
       { path: '/meetings', labelKey: 'admin.nav.meetings', icon: '📅', keywords: ['calendar', 'call', 'schedule'] },
       { path: '/notes', labelKey: 'admin.nav.notes', icon: '📝', permissionKey: 'page.notes' },
       { path: '/files', labelKey: 'admin.nav.files', icon: '📁', permissionKey: 'page.files', keywords: ['documents', 'storage', 'upload'] },
@@ -78,10 +88,10 @@ export const NAV_GROUPS: NavGroup[] = [
     labelKey: 'admin.nav.group.people',
     fallback: 'People',
     links: [
-      { path: '/users', adminOnly: true, labelKey: 'admin.nav.users', icon: '👤', permissionKey: 'page.users', keywords: ['accounts', 'members'] },
-      { path: '/account-requests', adminOnly: true, labelKey: 'admin.nav.accountRequests', icon: '🙋', keywords: ['signup', 'pending', 'approve'] },
-      { path: '/groups', adminOnly: true, labelKey: 'admin.nav.groups', icon: '👪', permissionKey: 'page.groups', keywords: ['teams', 'family'] },
-      { path: '/roles', adminOnly: true, labelKey: 'admin.nav.roles', icon: '🎫', permissionKey: 'page.roles', keywords: ['permissions', 'rbac', 'access'] },
+      { path: '/users', adminOnly: true, labelKey: 'admin.nav.users', icon: '👤', keywords: ['accounts', 'members'] },
+      { path: '/account-requests', adminOnly: true, labelKey: 'admin.nav.accountRequests', icon: '🙋', badge: 'accountRequests', keywords: ['signup', 'pending', 'approve'] },
+      { path: '/groups', adminOnly: true, labelKey: 'admin.nav.groups', icon: '👪', keywords: ['teams', 'family'] },
+      { path: '/roles', adminOnly: true, labelKey: 'admin.nav.roles', icon: '🎫', keywords: ['permissions', 'rbac', 'access'] },
     ],
   },
   {
@@ -95,13 +105,13 @@ export const NAV_GROUPS: NavGroup[] = [
     labelKey: 'admin.nav.group.platform',
     fallback: 'Platform',
     links: [
-      { path: '/analytics', adminOnly: true, labelKey: 'admin.nav.analytics', icon: '📊', permissionKey: 'page.analytics', keywords: ['visits', 'traffic', 'stats'] },
+      { path: '/analytics', adminOnly: true, labelKey: 'admin.nav.analytics', icon: '📊', keywords: ['visits', 'traffic', 'stats'] },
       { path: '/audit', labelKey: 'admin.nav.audit', icon: '🧾', permissionKey: 'page.audit', keywords: ['log', 'history', 'who did what', 'events', 'security'] },
       { path: '/database', adminOnly: true, labelKey: 'admin.nav.database', icon: '🗃️', keywords: ['mongo', 'console', 'query', 'backup'] },
       { path: '/data-retention', adminOnly: true, labelKey: 'admin.nav.dataRetention', icon: '🗄️', keywords: ['purge', 'privacy', 'cleanup'] },
-      { path: '/health', adminOnly: true, labelKey: 'admin.nav.health', icon: '❤️', permissionKey: 'page.health', keywords: ['status', 'diagnostics', 'uptime'] },
+      { path: '/health', adminOnly: true, labelKey: 'admin.nav.health', icon: '❤️', keywords: ['status', 'diagnostics', 'uptime'] },
       { path: '/packages', adminOnly: true, labelKey: 'admin.nav.packages', icon: '📦', keywords: ['versions', 'nuget', 'npm', 'releases'] },
-      { path: '/settings', adminOnly: true, labelKey: 'admin.nav.settings', icon: '⚙️', permissionKey: 'page.settings', keywords: ['configuration', 'branding', 'auth'] },
+      { path: '/settings', adminOnly: true, labelKey: 'admin.nav.settings', icon: '⚙️', keywords: ['configuration', 'branding', 'auth'] },
     ],
   },
 ];

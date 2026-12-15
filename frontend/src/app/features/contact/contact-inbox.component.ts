@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -16,6 +16,9 @@ const FILTERS: { key: ContactStatus | 'all'; label: string }[] = [
   { key: 'spam', label: 'admin.contact.status.spam' },
   { key: 'archived', label: 'admin.contact.status.archived' },
 ];
+
+/** How long a transient error banner stays up before clearing itself, in milliseconds. */
+const ERROR_TOAST_MS = 6_000;
 
 /**
  * Messages sent through the portfolio's "Contact me" form, and the reply thread for each one.
@@ -260,6 +263,15 @@ export class ContactInboxComponent implements OnInit {
     return label ? this.t(label) : '';
   });
 
+  constructor() {
+    // A transient action error clears itself after a few seconds (load failures stay up with Retry).
+    effect(onCleanup => {
+      if (!this.error() || this.loadFailed()) return;
+      const timer = setTimeout(() => this.error.set(null), ERROR_TOAST_MS);
+      onCleanup(() => clearTimeout(timer));
+    });
+  }
+
   ngOnInit(): void { this.load(); }
 
   statusLabel(status: ContactStatus): string {
@@ -288,6 +300,7 @@ export class ContactInboxComponent implements OnInit {
   load(): void {
     this.loading.set(true);
     this.loadFailed.set(false);
+    this.error.set(null);
     this.api.summary({ silent: true }).subscribe({
       next: sum => this.totalUnread.set(sum.unread),
       error: () => this.totalUnread.set(null),
@@ -323,6 +336,7 @@ export class ContactInboxComponent implements OnInit {
   sendReply(s: ContactSubmission): void {
     const body = this.draft.trim();
     if (!body || this.busy()) return;
+    this.error.set(null);
     this.busy.set(true);
     this.api.reply(s.id, body).subscribe({
       next: updated => {
@@ -340,6 +354,7 @@ export class ContactInboxComponent implements OnInit {
   }
 
   markSent(s: ContactSubmission, index: number): void {
+    this.error.set(null);
     this.api.markReplySent(s.id, index).subscribe({
       next: updated => this.active.set(updated),
       error: () => this.error.set(this.t('admin.contact.err.markSent')),
@@ -347,6 +362,7 @@ export class ContactInboxComponent implements OnInit {
   }
 
   setStatus(s: ContactSubmission, status: ContactStatus): void {
+    this.error.set(null);
     this.busy.set(true);
     this.api.setStatus(s.id, status).subscribe({
       next: () => {
@@ -360,6 +376,7 @@ export class ContactInboxComponent implements OnInit {
 
   remove(s: ContactSubmission): void {
     if (!confirm(this.t('admin.contact.confirmDelete', { name: s.name }))) return;
+    this.error.set(null);
     this.busy.set(true);
     this.api.remove(s.id).subscribe({
       next: () => {

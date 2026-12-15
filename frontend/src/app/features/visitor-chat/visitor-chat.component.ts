@@ -1,5 +1,5 @@
 import {
-  ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnInit, computed, inject, signal, viewChild,
+  ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnInit, computed, effect, inject, signal, viewChild,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -26,6 +26,15 @@ const FILTERS: { key: VisitorChatStatus | 'all'; label: string }[] = [
 /** How often the queue and the open conversation refresh, in milliseconds. */
 const QUEUE_POLL_MS = 6_000;
 const THREAD_POLL_MS = 3_000;
+/** How long a transient error banner stays up before clearing itself, in milliseconds. */
+const ERROR_TOAST_MS = 6_000;
+
+/** `current` plus whichever of `incoming` it doesn't already hold (matched by id), in order. */
+function appendNew(current: VisitorChatMessageView[], incoming: VisitorChatMessageView[]): VisitorChatMessageView[] {
+  const seen = new Set(current.map(m => m.id));
+  const fresh = incoming.filter(m => !seen.has(m.id));
+  return fresh.length ? [...current, ...fresh] : current;
+}
 
 /**
  * Live chat with people on the public sites — the bubble on the portfolio, answered from here. Kept
@@ -281,6 +290,17 @@ export class VisitorChatComponent implements OnInit {
 
   /** Typing pings are throttled: one every few seconds is enough to keep the dot alive. */
   private readonly typing$ = new Subject<string>();
+  /** True while a thread poll is outstanding, so a slow network doesn't stack overlapping polls. */
+  private pollInFlight = false;
+
+  constructor() {
+    // A transient action error clears itself after a few seconds (load failures stay up with Retry).
+    effect(onCleanup => {
+      if (!this.error() || this.loadFailed()) return;
+      const timer = setTimeout(() => this.error.set(null), ERROR_TOAST_MS);
+      onCleanup(() => clearTimeout(timer));
+    });
+  }
 
   isAdmin(): boolean { return this.auth.hasRole('Admin'); }
 
@@ -312,6 +332,7 @@ export class VisitorChatComponent implements OnInit {
   load(): void {
     this.loading.set(true);
     this.loadFailed.set(false);
+    this.error.set(null);
     this.fetchQueue(() => this.loading.set(false));
   }
 
@@ -370,19 +391,26 @@ export class VisitorChatComponent implements OnInit {
 
   private refreshThread(): void {
     const session = this.active();
-    if (!session) return;
+    if (!session || this.pollInFlight) return;
     const after = this.messages().at(-1)?.id ?? null;
+    this.pollInFlight = true;
     this.api.poll(session.id, after).subscribe({
-      next: thread => this.apply(thread, false),
-      error: () => {},
+      next: thread => { this.pollInFlight = false; this.apply(thread, false); },
+      error: () => { this.pollInFlight = false; },
     });
   }
 
-  /** Appends what arrived (or replaces the thread when it was just opened) and refreshes the header. */
+  /**
+   * Appends what arrived (or replaces the thread when it was just opened) and refreshes the header.
+   * A response for a conversation the operator has since left is dropped, so two visitors' threads
+   * never mix; and messages are de-duplicated by id, because a poll that was already in flight when a
+   * reply was sent can return that same reply.
+   */
   private apply(thread: VisitorChatThread, replace: boolean): void {
+    if (this.active()?.id !== thread.session.id) return;
     this.active.set(thread.session);
     if (!replace && !thread.messages.length) return;
-    this.messages.update(current => replace ? thread.messages : [...current, ...thread.messages]);
+    this.messages.update(current => replace ? thread.messages : appendNew(current, thread.messages));
     this.scrollToLatest(replace);
   }
 
@@ -397,13 +425,16 @@ export class VisitorChatComponent implements OnInit {
   send(session: VisitorChatSessionView): void {
     const body = this.draft.trim();
     if (!body || this.busy()) return;
+    this.error.set(null);
     this.busy.set(true);
     this.api.reply(session.id, body).subscribe({
       next: message => {
         this.draft = '';
         this.busy.set(false);
-        this.messages.update(current => [...current, message]);
-        this.scrollToLatest(true);
+        if (this.active()?.id === session.id) {
+          this.messages.update(current => appendNew(current, [message]));
+          this.scrollToLatest(true);
+        }
         this.refreshQueue();
       },
       error: (e: HttpErrorResponse) => {
@@ -419,6 +450,7 @@ export class VisitorChatComponent implements OnInit {
 
   setStatus(session: VisitorChatSessionView, status: VisitorChatStatus): void {
     if (status === 'blocked' && !confirm(this.t('admin.visitorChat.confirmBlock'))) return;
+    this.error.set(null);
     this.busy.set(true);
     this.api.setStatus(session.id, status).subscribe({
       next: () => { this.busy.set(false); this.load(); },
@@ -428,6 +460,7 @@ export class VisitorChatComponent implements OnInit {
 
   remove(session: VisitorChatSessionView): void {
     if (!confirm(this.t('admin.visitorChat.confirmDelete'))) return;
+    this.error.set(null);
     this.busy.set(true);
     this.api.remove(session.id).subscribe({
       next: () => { this.busy.set(false); this.closeDetail(); this.load(); },

@@ -8,6 +8,7 @@ using KeshavSingh.Security;
 using KeshavSingh.Storage;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace Admin.Api.Controllers;
@@ -91,18 +92,29 @@ public sealed class UsersController : ControllerBase
         {
             // Lower-cased on write so the unique index and the login lookup agree.
             var username = string.IsNullOrWhiteSpace(request.Username) ? null : request.Username.Trim().ToLowerInvariant();
+            // Deleted accounts are included: soft delete keeps the row, and the unique index with it.
             if (username is not null &&
-                await _users.Find(u => u.Username == username && u.Id != userId && !u.IsDeleted).AnyAsync())
+                await _users.Find(u => u.Username == username && u.Id != userId).AnyAsync())
                 return Conflict(new { error = "That username is already taken." });
-            update = update.Set(u => u.Username, username);
+            // Cleared → remove the field rather than store null: the sparse unique index skips a
+            // missing field but still indexes an explicit null, so two nulls would collide.
+            update = username is null ? update.Unset(u => u.Username) : update.Set(u => u.Username, username);
         }
 
         if (request.PhoneNumber is not null)
             update = update.Set(u => u.PhoneNumber,
                 string.IsNullOrWhiteSpace(request.PhoneNumber) ? null : request.PhoneNumber.Trim());
 
-        var user = await _users.FindOneAndUpdateAsync<User>(u => u.Id == userId, update,
-            new FindOneAndUpdateOptions<User> { ReturnDocument = ReturnDocument.After });
+        User? user;
+        try
+        {
+            user = await _users.FindOneAndUpdateAsync<User>(u => u.Id == userId, update,
+                new FindOneAndUpdateOptions<User> { ReturnDocument = ReturnDocument.After });
+        }
+        catch (MongoCommandException e) when (e.Code == DuplicateKeyCode)
+        {
+            return Conflict(new { error = "That username is already taken." });
+        }
         if (user is null) return Unauthorized();
         var groupIds = (await _groups.ListForUserAsync(userId)).Select(g => g.Id).ToList();
         return Ok(Map(user, groupIds));
@@ -164,6 +176,7 @@ public sealed class UsersController : ControllerBase
     [HttpGet("{id}/avatar")]
     public async Task<IActionResult> GetAvatar(string id)
     {
+        if (!IsObjectId(id)) return NotFound();
         var user = await _users.Find(u => u.Id == id && !u.IsDeleted).FirstOrDefaultAsync();
         if (user?.AvatarKey is null) return NotFound();
 
@@ -187,6 +200,7 @@ public sealed class UsersController : ControllerBase
     [Authorize(Roles = Roles.Admin)]
     public async Task<ActionResult<UserListItem>> Get(string id)
     {
+        if (!IsObjectId(id)) return NotFound();
         var user = await _users.Find(u => u.Id == id && !u.IsDeleted).FirstOrDefaultAsync();
         if (user is null) return NotFound();
         var groupIds = (await _groups.ListForUserAsync(id)).Select(g => g.Id).ToList();
@@ -207,9 +221,17 @@ public sealed class UsersController : ControllerBase
         if (!await _customRoles.AllKeysExistAsync(customRoleKeys))
             return BadRequest(new { error = "One or more selected custom roles no longer exist. Refresh and try again." });
 
-        if (await _users.Find(u => u.Email == email && !u.IsDeleted).AnyAsync())
-            return Conflict(new { error = "A user with that email already exists." });
-        if (username is not null && await _users.Find(u => u.Username == username && !u.IsDeleted).AnyAsync())
+        // Deleted accounts are checked too: soft delete keeps the row, and the unique email/username
+        // indexes with it, so skipping them here would only turn a clear 409 into an E11000 → 500.
+        var existingEmail = await _users.Find(u => u.Email == email).Project(u => u.IsDeleted).ToListAsync();
+        if (existingEmail.Count > 0)
+            return Conflict(new
+            {
+                error = existingEmail.All(d => d)
+                    ? "This email belongs to a deleted account."
+                    : "A user with that email already exists.",
+            });
+        if (username is not null && await _users.Find(u => u.Username == username).AnyAsync())
             return Conflict(new { error = "That username is already taken." });
 
         var user = new User
@@ -225,7 +247,15 @@ public sealed class UsersController : ControllerBase
             // enrol 2FA) on first sign-in.
             MustChangePassword = true,
         };
-        await _users.InsertOneAsync(user);
+        try
+        {
+            await _users.InsertOneAsync(user);
+        }
+        catch (MongoWriteException e) when (e.WriteError?.Category == ServerErrorCategory.DuplicateKey)
+        {
+            // A concurrent create won the race past the checks above.
+            return Conflict(new { error = "A user with that email or username already exists." });
+        }
         await _audit.RecordAsync(AdminAuditEvents.UserCreated, email,
             $"Roles: {string.Join(", ", roles)}");
         return CreatedAtAction(nameof(Get), new { id = user.Id }, Map(user, Array.Empty<string>()));
@@ -235,6 +265,32 @@ public sealed class UsersController : ControllerBase
     [Authorize(Roles = Roles.Admin)]
     public async Task<ActionResult<UserListItem>> Update(string id, UpdateUserRequest request)
     {
+        if (!IsObjectId(id)) return NotFound();
+        // Soft-deleted accounts are gone as far as this API is concerned (Get/Delete already 404).
+        var existing = await _users.Find(u => u.Id == id && !u.IsDeleted).FirstOrDefaultAsync();
+        if (existing is null) return NotFound();
+
+        // Lock-out guard. Work out whether this change would take Admin away from the target, either
+        // by deactivating it or by dropping the Admin role, and refuse it for the caller's own
+        // account and for the last active Admin — otherwise nobody could manage accounts afterwards.
+        List<string>? normalizedRoles = null;
+        if (request.Roles is not null)
+        {
+            normalizedRoles = NormalizeRoles(request.Roles);
+            if (normalizedRoles is null) return BadRequest(new { error = "One or more roles are invalid." });
+        }
+        var isSelf = id == User.GetUserId();
+        if (isSelf && request.IsActive == false)
+            return BadRequest(new { error = "You cannot deactivate your own account." });
+        if (isSelf && normalizedRoles is not null && !normalizedRoles.Contains(Roles.Admin))
+            return BadRequest(new { error = "You cannot remove your own Admin role." });
+
+        var wasActiveAdmin = existing.IsActive && existing.Roles.Contains(Roles.Admin);
+        var losesAdmin = request.IsActive == false ||
+                         (normalizedRoles is not null && !normalizedRoles.Contains(Roles.Admin));
+        if (wasActiveAdmin && losesAdmin && !await AnotherActiveAdminExistsAsync(id))
+            return BadRequest(new { error = "This is the last active Admin. Grant Admin to another account first." });
+
         var update = Builders<User>.Update.Set(u => u.UpdatedAt, DateTime.UtcNow);
         // What CHANGED, for the audit trail — field names only, never the values, which would put
         // a phone number or a display name into a log that other operators can read.
@@ -250,10 +306,12 @@ public sealed class UsersController : ControllerBase
         {
             // Lower-cased on write so the unique index and the login lookup agree.
             var username = string.IsNullOrWhiteSpace(request.Username) ? null : request.Username.Trim().ToLowerInvariant();
+            // Deleted accounts are included: soft delete keeps the row, and the unique index with it.
             if (username is not null &&
-                await _users.Find(u => u.Username == username && u.Id != id && !u.IsDeleted).AnyAsync())
+                await _users.Find(u => u.Username == username && u.Id != id).AnyAsync())
                 return Conflict(new { error = "That username is already taken." });
-            update = update.Set(u => u.Username, username);
+            // Unset rather than store null — see UpdateMyProfile.
+            update = username is null ? update.Unset(u => u.Username) : update.Set(u => u.Username, username);
             changed.Add("username");
         }
 
@@ -264,10 +322,8 @@ public sealed class UsersController : ControllerBase
             changed.Add("phone number");
         }
 
-        if (request.Roles is not null)
+        if (normalizedRoles is { } roles)
         {
-            var roles = NormalizeRoles(request.Roles);
-            if (roles is null) return BadRequest(new { error = "One or more roles are invalid." });
             update = update.Set(u => u.Roles, roles);
             // Roles ARE the authorization decision, so unlike the other fields the new value is the
             // whole point of auditing the change.
@@ -287,13 +343,23 @@ public sealed class UsersController : ControllerBase
         if (request.IsActive is { } active)
         {
             update = update.Set(u => u.IsActive, active);
-            if (!active) await RevokeSessionsAsync(id); // Deactivating ends the user's sessions now.
             changed.Add(active ? "reactivated" : "deactivated; sessions revoked");
         }
 
-        var user = await _users.FindOneAndUpdateAsync<User>(u => u.Id == id, update,
-            new FindOneAndUpdateOptions<User> { ReturnDocument = ReturnDocument.After });
+        User? user;
+        try
+        {
+            user = await _users.FindOneAndUpdateAsync<User>(u => u.Id == id && !u.IsDeleted, update,
+                new FindOneAndUpdateOptions<User> { ReturnDocument = ReturnDocument.After });
+        }
+        catch (MongoCommandException e) when (e.Code == DuplicateKeyCode)
+        {
+            return Conflict(new { error = "That username is already taken." });
+        }
         if (user is null) return NotFound();
+
+        // Deactivating ends the user's sessions now — only once the update has actually applied.
+        if (request.IsActive == false) await RevokeSessionsAsync(id);
 
         // Roles, custom roles and active state all feed the cached access set — a revocation has to
         // land now, not whenever the entry happens to expire.
@@ -310,7 +376,8 @@ public sealed class UsersController : ControllerBase
     [Authorize(Roles = Roles.Admin)]
     public async Task<IActionResult> ResetPassword(string id, ResetPasswordRequest request)
     {
-        var result = await _users.UpdateOneAsync(u => u.Id == id, Builders<User>.Update
+        if (!IsObjectId(id)) return NotFound();
+        var result = await _users.UpdateOneAsync(u => u.Id == id && !u.IsDeleted, Builders<User>.Update
             .Set(u => u.PasswordHash, _passwords.Hash(request.NewPassword))
             .Set(u => u.MustChangePassword, true)
             .Set(u => u.UpdatedAt, DateTime.UtcNow));
@@ -326,8 +393,14 @@ public sealed class UsersController : ControllerBase
     [Authorize(Roles = Roles.Admin)]
     public async Task<IActionResult> Delete(string id)
     {
+        if (!IsObjectId(id)) return NotFound();
         if (id == User.GetUserId())
             return BadRequest(new { error = "You cannot delete your own account." });
+
+        var target = await _users.Find(u => u.Id == id && !u.IsDeleted).FirstOrDefaultAsync();
+        if (target is null) return NotFound();
+        if (target.IsActive && target.Roles.Contains(Roles.Admin) && !await AnotherActiveAdminExistsAsync(id))
+            return BadRequest(new { error = "This is the last active Admin. Grant Admin to another account first." });
 
         // Soft delete: keep the record for audit, mark inactive, and revoke sessions.
         var result = await _users.UpdateOneAsync(u => u.Id == id && !u.IsDeleted, Builders<User>.Update
@@ -344,6 +417,17 @@ public sealed class UsersController : ControllerBase
     [HttpGet("/api/roles")]
     [Authorize(Roles = Roles.Admin)]
     public ActionResult<IReadOnlyList<string>> ListRoles() => Ok(Roles.All.OrderBy(r => r).ToList());
+
+    /// <summary>Mongo's duplicate-key error code, as surfaced by findAndModify (a command, not a write).</summary>
+    private const int DuplicateKeyCode = 11000;
+
+    /// <summary>User ids are ObjectIds; anything else can't match and would otherwise throw a
+    /// FormatException while the filter is serialised (a 500 instead of a 404).</summary>
+    private static bool IsObjectId(string id) => ObjectId.TryParse(id, out _);
+
+    /// <summary>Whether an active, non-deleted Admin other than <paramref name="exceptUserId"/> exists.</summary>
+    private Task<bool> AnotherActiveAdminExistsAsync(string exceptUserId) =>
+        _users.Find(u => u.Id != exceptUserId && u.IsActive && !u.IsDeleted && u.Roles.Contains(Roles.Admin)).AnyAsync();
 
     private Task RevokeSessionsAsync(string userId) =>
         _tokens.UpdateManyAsync(r => r.UserId == userId && r.RevokedAt == null,

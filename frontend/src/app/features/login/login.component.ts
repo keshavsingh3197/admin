@@ -8,6 +8,20 @@ import { SessionConflictInfo, SocialProvider, TwoFactorMethod } from '../../core
 import { I18nService } from '../../core/services/i18n.service';
 import { LanguagePickerComponent } from '../../shared/language-picker.component';
 import { getPasskeyAssertion, passkeyErrorKey, isPasskeySupported, ServerCredentialOptions } from '../../core/services/webauthn';
+import { environment } from '../../../environments/environment';
+
+/**
+ * Fixed translation keys for the `?socialError=<code>` values the OAuth callback redirects with.
+ * The query string is attacker-controllable, so it is only ever used as a lookup key — never shown
+ * verbatim (content-spoofing guard). Unknown values get the generic fallback key.
+ */
+const SOCIAL_ERROR_KEYS: ReadonlyMap<string, string> = new Map([
+  ['cancelled', 'admin.login.error.socialCancelled'],
+  ['unavailable', 'admin.login.error.socialUnavailable'],
+  ['no_verified_email', 'admin.login.error.socialNoVerifiedEmail'],
+  ['failed', 'admin.login.error.socialFailed'],
+]);
+const SOCIAL_ERROR_FALLBACK_KEY = 'admin.login.error.socialFailed';
 
 /**
  * Central sign-in for the identity provider. Step 1 is email + password; if the account has
@@ -22,7 +36,9 @@ import { getPasskeyAssertion, passkeyErrorKey, isPasskeySupported, ServerCredent
     <div class="login-wrap">
       <div class="login-card">
         <div class="login-top">
-          <div class="login-brand" aria-hidden="true">🛡️</div>
+          <div class="login-brand" aria-hidden="true">
+            <img class="login-logo" src="favicon.svg" alt="" aria-hidden="true" width="32" height="32">
+          </div>
           <app-language-picker [compact]="true" />
         </div>
         <h1 class="login-title">{{ i18n.t('admin.login.title') }}</h1>
@@ -170,6 +186,7 @@ import { getPasskeyAssertion, passkeyErrorKey, isPasskeySupported, ServerCredent
       display: grid; place-items: center; width: 2.75rem; height: 2.75rem; margin-bottom: var(--space-3);
       border-radius: var(--radius-md); background: var(--brand-soft); font-size: 1.4rem;
     }
+    .login-logo { width: 32px; height: 32px; border-radius: 8px; display: block; }
     .login-title { margin: 0 0 0.25rem; font-size: var(--text-xl); }
     .login-sub { margin: 0 0 1.5rem; color: var(--muted); font-size: 0.9rem; }
     .step-note { margin-bottom: var(--space-4); }
@@ -294,13 +311,21 @@ export class LoginComponent implements OnInit {
       this.method.set('Totp');
       this.step.set('twofactor');
       this.checking.set(false);
+      // The pending 2FA token now lives in component state; drop it (and its companions) from the
+      // address bar and history entry. ?return= is kept because finish() reads it afterwards.
+      this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: { twoFactorToken: null, emailFallback: null, smsFallback: null },
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      });
       return;
     }
     // Which social buttons exist is an Admin setting, so ask rather than hard-code them.
     this.auth.socialProviders().subscribe({ next: p => this.socialProviders.set(p), error: () => this.socialProviders.set([]) });
 
     if (socialError) {
-      this.errorMessage.set({ text: socialError });
+      this.errorMessage.set({ key: SOCIAL_ERROR_KEYS.get(socialError) ?? SOCIAL_ERROR_FALLBACK_KEY });
       this.checking.set(false);
       return;
     }
@@ -517,12 +542,19 @@ export class LoginComponent implements OnInit {
     this.router.navigateByUrl('/');
   }
 
-  /** Allowlist: same host (dev) or any keshavsingh.in subdomain. Never an arbitrary origin. */
+  /**
+   * Allowlist: same host (dev) or any keshavsingh.in subdomain over https. Never an arbitrary
+   * origin, never plain http off the current host, and never the API origin itself — the API
+   * serves the anonymous /s/{code} short-link redirector, so allowing it would chain into an open
+   * redirect. ?return= should only ever point at an SPA.
+   */
   private isAllowedExternal(url: string): boolean {
     try {
       const u = new URL(url);
-      if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
       const host = u.hostname;
+      const sameHostHttp = u.protocol === 'http:' && host === window.location.hostname;
+      if (u.protocol !== 'https:' && !sameHostHttp) return false;
+      if (u.origin === new URL(environment.apiUrl).origin) return false;
       return host === window.location.hostname
         || host === 'keshavsingh.in'
         || host.endsWith('.keshavsingh.in');

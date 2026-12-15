@@ -1,4 +1,5 @@
 using Admin.Api.Models;
+using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace Admin.Api.Services;
@@ -15,8 +16,13 @@ public class NoteService
     public async Task<List<Note>> GetAllAsync(string userId) =>
         await _notes.Find(n => n.UserId == userId).SortByDescending(n => n.UpdatedAt).ToListAsync();
 
-    public async Task<Note?> GetByIdAsync(string id, string userId) =>
-        await _notes.Find(n => n.Id == id && n.UserId == userId).FirstOrDefaultAsync();
+    // Every id-taking method rejects a malformed id up front: Note.Id is an ObjectId key, so a non-hex
+    // route value would otherwise throw a FormatException (500) while the filter is serialized.
+    public async Task<Note?> GetByIdAsync(string id, string userId)
+    {
+        if (!ObjectId.TryParse(id, out _)) return null;
+        return await _notes.Find(n => n.Id == id && n.UserId == userId).FirstOrDefaultAsync();
+    }
 
     public async Task<Note> CreateAsync(Note note, string userId)
     {
@@ -30,6 +36,7 @@ public class NoteService
 
     public async Task<bool> UpdateAsync(string id, string userId, Note note)
     {
+        if (!ObjectId.TryParse(id, out _)) return false;
         note.Id = id;
         note.UserId = userId;
         note.UpdatedAt = DateTime.UtcNow;
@@ -39,6 +46,7 @@ public class NoteService
 
     public async Task<bool> DeleteAsync(string id, string userId)
     {
+        if (!ObjectId.TryParse(id, out _)) return false;
         var result = await _notes.DeleteOneAsync(n => n.Id == id && n.UserId == userId);
         return result.IsAcknowledged && result.DeletedCount > 0;
     }

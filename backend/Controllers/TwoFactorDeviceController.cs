@@ -3,6 +3,7 @@ using Admin.Api.Services;
 using KeshavSingh.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Admin.Api.Controllers;
 
@@ -29,6 +30,7 @@ public sealed class TwoFactorDeviceController : ControllerBase
     /// <summary>Adding a device to an account that already has 2FA requires the password — the
     /// response carries the account's live TOTP secret.</summary>
     [HttpPost("enroll/start")]
+    [EnableRateLimiting("auth")] // verifies the account password; throttle guessing
     public async Task<ActionResult<StartTwoFactorDeviceEnrollmentResponse>> StartEnrollment(
         StartTwoFactorDeviceEnrollmentRequest? request, CancellationToken ct)
         => Ok(await _devices.StartEnrollmentAsync(User.GetUserId(), request?.Password, ct));
@@ -45,6 +47,7 @@ public sealed class TwoFactorDeviceController : ControllerBase
             ct));
 
     [HttpPost("{id}/remove")]
+    [EnableRateLimiting("auth")] // verifies the account password; throttle guessing
     public async Task<IActionResult> Remove(string id, RemoveTwoFactorDeviceRequest request, CancellationToken ct)
         => await _devices.RemoveAsync(User.GetUserId(), id, request.Password, ct) ? NoContent() : NotFound();
 

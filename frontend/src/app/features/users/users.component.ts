@@ -44,8 +44,9 @@ const ROLE_LABEL_KEYS: Record<string, string> = {
         </div>
       }
 
+      <!-- While a modal is open the banner renders inside it instead, so the feedback is not hidden behind the overlay. -->
       <div aria-live="polite" aria-atomic="true">
-        @if (message()) {
+        @if (message() && !showCreate() && !editingUser()) {
           <div class="banner" [class.ok]="ok()">
             <span class="grow">{{ message() }}</span>
             <button class="btn-link dismiss" type="button" [attr.aria-label]="t('common.actions.dismissMessage')" (click)="message.set(null)">✕</button>
@@ -93,7 +94,7 @@ const ROLE_LABEL_KEYS: Record<string, string> = {
       }
 
       <brand-modal [open]="showCreate()" [heading]="t('admin.users.new')" (closed)="closeCreate()">
-        <form (ngSubmit)="create()" novalidate>
+        <form (ngSubmit)="create()" autocomplete="off" novalidate>
           <div class="grid">
             <div class="field">
               <label class="field-label" for="u-c-email">{{ t('common.label.email') }} <span class="req" aria-hidden="true">*</span></label>
@@ -166,7 +167,7 @@ const ROLE_LABEL_KEYS: Record<string, string> = {
             </div>
             <fieldset class="choices">
               <legend>{{ t('admin.users.systemRoles') }}</legend>
-              @for (r of allRoles(); track r) { <label class="chk"><input type="checkbox" [checked]="eRoles.has(r)" (change)="toggleRole(eRoles, r)" /> {{ roleLabel(r) }}</label> }
+              @for (r of allRoles(); track r) { <label class="chk" [attr.title]="isSelfAdminRole(u, r) ? selfHint() : null"><input type="checkbox" [checked]="eRoles.has(r)" [disabled]="isSelfAdminRole(u, r)" (change)="toggleRole(eRoles, r)" /> {{ roleLabel(r) }}</label> }
             </fieldset>
             <fieldset class="choices">
               <legend>{{ t('admin.users.customRoles') }}</legend>
@@ -175,7 +176,7 @@ const ROLE_LABEL_KEYS: Record<string, string> = {
             </fieldset>
             <fieldset class="choices">
               <legend>{{ t('admin.users.groups') }} <span class="opt">({{ t('admin.users.savedImmediately') }})</span></legend>
-              @for (g of groups(); track g.id) { <label class="chk"><input type="checkbox" [checked]="eGroups.has(g.id)" [disabled]="busy()" (change)="toggleGroup(u, g)" /> {{ g.name }}</label> }
+              @for (g of groups(); track g.id) { <label class="chk"><input type="checkbox" [checked]="eGroups.has(g.id)" [disabled]="busy()" (change)="toggleGroup(u, g, $event)" /> {{ g.name }}</label> }
               @if (!groups().length) { <span class="muted">{{ t('admin.users.noGroups') }}</span> }
             </fieldset>
             @if (message()) { <div class="banner modal-msg" [class.ok]="ok()">{{ message() }}</div> }
@@ -192,7 +193,7 @@ const ROLE_LABEL_KEYS: Record<string, string> = {
                 <strong>{{ u.isActive ? t('admin.users.deactivateAccount') : t('admin.users.activateAccount') }}</strong>
                 <p class="hint">{{ u.isActive ? t('admin.users.deactivateHint') : t('admin.users.activateHint') }}</p>
               </div>
-              <button class="btn-secondary" type="button" [disabled]="busy()" (click)="toggleActive(u)">{{ u.isActive ? t('admin.users.deactivate') : t('admin.users.activate') }}</button>
+              <button class="btn-secondary" type="button" [disabled]="busy() || (u.isActive && isSelf(u))" [attr.title]="u.isActive && isSelf(u) ? selfHint() : null" (click)="toggleActive(u)">{{ u.isActive ? t('admin.users.deactivate') : t('admin.users.activate') }}</button>
             </div>
             <div class="action-row">
               <div class="grow">
@@ -206,10 +207,11 @@ const ROLE_LABEL_KEYS: Record<string, string> = {
             <div class="action-row danger-zone">
               <div>
                 <strong>{{ t('admin.users.delete') }}</strong>
-                <p class="hint">{{ u.id === selfId() ? t('admin.users.cannotDeleteSelf') : t('admin.users.deleteHint') }}</p>
+                <p class="hint">{{ isSelf(u) ? t('admin.users.cannotDeleteSelf') : t('admin.users.deleteHint') }}</p>
               </div>
-              <button class="btn-danger" type="button" [disabled]="busy() || u.id === selfId()" (click)="remove(u)">{{ t('admin.users.delete') }}</button>
+              <button class="btn-danger" type="button" [disabled]="busy() || isSelf(u)" [attr.title]="isSelf(u) ? selfHint() : null" (click)="remove(u)">{{ t('admin.users.delete') }}</button>
             </div>
+            @if (isSelf(u)) { <p class="hint">{{ selfHint() }}</p> }
           </section>
         }
       </brand-modal>
@@ -284,6 +286,11 @@ export class UsersComponent implements OnInit {
   fmtNum(n: number): string { return new Intl.NumberFormat(this.intlLocale()).format(n); }
   fmtDate(value: string): string { const d = new Date(value); return Number.isNaN(d.getTime()) ? '' : new Intl.DateTimeFormat(this.intlLocale(), { dateStyle: 'short', timeStyle: 'short' }).format(d); }
   trackById = (u: UserListItem) => u.id; selfId(): string | undefined { return this.auth.user()?.id; }
+  /** Self-lockout guard (the API enforces the same rule): an admin cannot deactivate, delete or
+   *  demote their own account from here, so the last admin can never lock everyone out. */
+  selfHint(): string { return this.t('admin.users.selfLockoutHint'); }
+  isSelf(u: UserListItem): boolean { const id = this.selfId(); return !!id && u.id === id; }
+  isSelfAdminRole(u: UserListItem, r: Role): boolean { return r === 'Admin' && this.isSelf(u) && u.roles.includes('Admin'); }
   emailValid(value: string): boolean { return EMAIL_PATTERN.test(value.trim()); }
   createValid(): boolean { return this.emailValid(this.cEmail) && !!this.cName.trim() && this.cPassword.length >= MIN_PASSWORD; }
   ngOnInit(): void {
@@ -345,6 +352,11 @@ export class UsersComponent implements OnInit {
   }
   saveUser(u: UserListItem): void {
     if (!this.eName.trim()) return;
+    if (this.isSelf(u) && u.roles.includes('Admin') && !this.eRoles.has('Admin')) {
+      this.ok.set(false);
+      this.message.set(this.selfHint());
+      return;
+    }
     const req: UpdateUserRequest = { displayName: this.eName.trim(), username: this.eUsername.trim() || null, phoneNumber: this.ePhone.trim() || null, roles: [...this.eRoles], customRoleKeys: [...this.eCustomRoles] };
     this.busy.set(true);
     this.api.update(u.id, req).subscribe({
@@ -352,15 +364,18 @@ export class UsersComponent implements OnInit {
       error: e => { this.busy.set(false); this.fail(e, this.t('admin.users.saveFailed')); },
     });
   }
-  toggleGroup(u: UserListItem, g: GroupView): void {
+  toggleGroup(u: UserListItem, g: GroupView, ev?: Event): void {
+    const box = ev?.target as HTMLInputElement | undefined;
     this.busy.set(true);
     const was = this.eGroups.has(g.id);
     (was ? this.rbac.removeMember(g.id, u.id) : this.rbac.addMember(g.id, u.id)).subscribe({
       next: () => { this.busy.set(false); if (was) this.eGroups.delete(g.id); else this.eGroups.add(g.id); this.succeed(this.t(was ? 'admin.users.removedFromGroup' : 'admin.users.addedToGroup', { group: g.name })); this.rbac.listGroups().subscribe({ next: gs => this.groups.set(gs) }); this.reload(); },
-      error: e => { this.busy.set(false); this.fail(e, this.t('admin.users.groupFailed')); },
+      error: e => { this.busy.set(false); if (box) box.checked = was; this.fail(e, this.t('admin.users.groupFailed')); },
     });
   }
   toggleActive(u: UserListItem): void {
+    if (u.isActive && this.isSelf(u)) return;
+    if (u.isActive && !confirm(this.t('admin.users.confirmDeactivate', { email: u.email }))) return;
     this.busy.set(true);
     this.api.update(u.id, { isActive: !u.isActive }).subscribe({
       next: () => { this.busy.set(false); this.succeed(this.t(u.isActive ? 'admin.users.deactivated' : 'admin.users.activated')); this.reload(); },
@@ -369,6 +384,7 @@ export class UsersComponent implements OnInit {
   }
   reset(u: UserListItem): void {
     if (this.resetPw.length < MIN_PASSWORD) return;
+    if (!confirm(this.t('admin.users.confirmResetPassword', { email: u.email }))) return;
     this.busy.set(true);
     this.api.resetPassword(u.id, this.resetPw).subscribe({
       next: () => { this.busy.set(false); this.resetPw = ''; this.succeed(this.t('admin.users.passwordReset')); },
@@ -376,7 +392,7 @@ export class UsersComponent implements OnInit {
     });
   }
   remove(u: UserListItem): void {
-    if (u.id === this.selfId()) return;
+    if (this.isSelf(u)) return;
     if (!confirm(this.t('admin.users.confirmDelete', { name: u.displayName, email: u.email }))) return;
     this.busy.set(true);
     this.api.remove(u.id).subscribe({

@@ -16,6 +16,7 @@ public sealed class FamilyDeviceService
     private readonly IMongoCollection<FamAuditLog> _auditLogs;
     private readonly IMongoCollection<FamQrSession> _qrSessions;
     private readonly IMongoCollection<User> _adminUsers; // Central user identity
+    private readonly IMongoCollection<RefreshToken> _refreshTokens; // Central sessions, for revocation
     private readonly IMongoCollection<FamContact> _contacts;
     private readonly IMongoCollection<FamCallRecord> _calls;
     private readonly IMongoCollection<FamSmsRecord> _sms;
@@ -51,6 +52,7 @@ public sealed class FamilyDeviceService
 
         // Central users collection from AdminDb
         _adminUsers = mongo.Database.GetCollection<User>("users");
+        _refreshTokens = mongo.Database.GetCollection<RefreshToken>("refresh_tokens");
 
         _familyHub = familyHub;
         _spamReports = spamReports;
@@ -108,8 +110,11 @@ public sealed class FamilyDeviceService
 
     /// <summary>
     /// Registers or updates a mobile device's specifications and battery health.
+    /// Returns null when the DeviceId is already enrolled to a different user outside the caller's family:
+    /// a device never moves between families through this endpoint (that would hand its live location
+    /// to whoever knows the id). Moving a device across families goes through QR pairing or an admin.
     /// </summary>
-    public async Task<FamDevice> RegisterOrUpdateDeviceAsync(string userId, FamDeviceRegisterRequest req)
+    public async Task<FamDevice?> RegisterOrUpdateDeviceAsync(string userId, FamDeviceRegisterRequest req)
     {
         var (familyId, _) = await _familyHub.ResolveFamilyScopeAsync(userId);
 
@@ -148,6 +153,22 @@ public sealed class FamilyDeviceService
             return newDevice;
         }
 
+        // Same user (whose family scope may have changed) or a member of the same family: allowed.
+        // Anyone else: fail closed and leave a security trail in the device's own family log.
+        if (existing.UserId != userId && existing.FamilyId != familyId)
+        {
+            await LogSecurityEventAsync(
+                familyId: existing.FamilyId,
+                userId: userId,
+                deviceId: req.DeviceId,
+                eventType: "DeviceTakeoverBlocked",
+                severity: "Critical",
+                details: "A registration attempt from outside this family was refused for this device.");
+            _logger.LogWarning("Blocked cross-family device registration by user {UserId}", userId);
+            return null;
+        }
+
+        var previousFamilyId = existing.FamilyId;
         existing.FamilyId = familyId;
         existing.UserId = userId;
         existing.DeviceName = req.DeviceName;
@@ -160,20 +181,23 @@ public sealed class FamilyDeviceService
         existing.IsCharging = req.IsCharging;
         existing.LastActiveAt = now;
 
-        await _devices.ReplaceOneAsync(d => d.DeviceId == req.DeviceId, existing);
+        await _devices.ReplaceOneAsync(d => d.DeviceId == req.DeviceId && d.FamilyId == previousFamilyId, existing);
         return existing;
     }
 
     /// <summary>
     /// Ingests a new GPS location reading, updates device's last known position, and stores historical breadcrumb.
+    /// Returns null (and stores nothing) unless the device is registered in the caller's family, so a caller
+    /// can neither overwrite another family's device position nor plant breadcrumbs for unknown devices.
     /// </summary>
-    public async Task<FamLocation> RecordLocationAsync(string userId, FamLocationReportRequest req)
+    public async Task<FamLocation?> RecordLocationAsync(string userId, FamLocationReportRequest req)
     {
         var (familyId, _) = await _familyHub.ResolveFamilyScopeAsync(userId);
         var now = DateTime.UtcNow;
 
-        var device = await _devices.Find(d => d.DeviceId == req.DeviceId).FirstOrDefaultAsync();
-        var isLost = device?.IsLost ?? false;
+        var device = await _devices.Find(d => d.DeviceId == req.DeviceId && d.FamilyId == familyId).FirstOrDefaultAsync();
+        if (device is null) return null;
+        var isLost = device.IsLost;
 
         var location = new FamLocation
         {
@@ -193,31 +217,28 @@ public sealed class FamilyDeviceService
 
         await _locations.InsertOneAsync(location);
 
-        if (device is not null)
+        device.LastActiveAt = now;
+        if (req.BatteryLevel.HasValue)
         {
-            device.LastActiveAt = now;
-            if (req.BatteryLevel.HasValue)
-            {
-                device.BatteryLevel = req.BatteryLevel.Value;
-            }
-            if (req.IsCharging.HasValue)
-            {
-                device.IsCharging = req.IsCharging.Value;
-            }
-
-            device.LastLocation = new FamLocationSnapshot
-            {
-                Latitude = req.Latitude,
-                Longitude = req.Longitude,
-                Altitude = req.Altitude,
-                Accuracy = req.Accuracy,
-                Speed = req.Speed,
-                Address = req.Address,
-                RecordedAt = now
-            };
-
-            await _devices.ReplaceOneAsync(d => d.DeviceId == req.DeviceId, device);
+            device.BatteryLevel = req.BatteryLevel.Value;
         }
+        if (req.IsCharging.HasValue)
+        {
+            device.IsCharging = req.IsCharging.Value;
+        }
+
+        device.LastLocation = new FamLocationSnapshot
+        {
+            Latitude = req.Latitude,
+            Longitude = req.Longitude,
+            Altitude = req.Altitude,
+            Accuracy = req.Accuracy,
+            Speed = req.Speed,
+            Address = req.Address,
+            RecordedAt = now
+        };
+
+        await _devices.ReplaceOneAsync(d => d.DeviceId == req.DeviceId && d.FamilyId == familyId, device);
 
         // Low battery alert log if under 15% and discharging
         if (req.BatteryLevel is <= 15 && req.IsCharging == false)
@@ -271,7 +292,7 @@ public sealed class FamilyDeviceService
         device.LostMessage = req.LostMessage;
         device.LastActiveAt = DateTime.UtcNow;
 
-        await _devices.ReplaceOneAsync(d => d.DeviceId == deviceId, device);
+        await _devices.ReplaceOneAsync(d => d.DeviceId == deviceId && d.FamilyId == familyId, device);
 
         await LogSecurityEventAsync(
             familyId: familyId,
@@ -338,26 +359,30 @@ public sealed class FamilyDeviceService
     public async Task<FamQrVerifyResult> VerifyQrSessionAsync(string userId, FamVerifyQrRequest req)
     {
         var (familyId, _) = await _familyHub.ResolveFamilyScopeAsync(userId);
-        var session = await _qrSessions.Find(q => q.SessionCode == req.SessionCode).FirstOrDefaultAsync();
+        var now = DateTime.UtcNow;
+
+        // Redeem atomically: the unused + unexpired check and the "used" flag are one server-side
+        // operation, so two concurrent scans cannot both redeem the same one-time code.
+        var session = await _qrSessions.FindOneAndUpdateAsync(
+            q => q.SessionCode == req.SessionCode && !q.IsUsed && q.ExpiresAt > now,
+            Builders<FamQrSession>.Update
+                .Set(q => q.IsUsed, true)
+                .Set(q => q.UsedByDeviceId, req.DeviceId),
+            new FindOneAndUpdateOptions<FamQrSession> { ReturnDocument = ReturnDocument.After });
 
         if (session is null)
         {
-            return new FamQrVerifyResult(false, "Invalid QR code. Session not found.", null, null);
-        }
+            // Read-only lookup purely to pick the right message; it redeems nothing.
+            var existing = await _qrSessions.Find(q => q.SessionCode == req.SessionCode).FirstOrDefaultAsync();
+            if (existing is null)
+            {
+                return new FamQrVerifyResult(false, "Invalid QR code. Session not found.", null, null);
+            }
 
-        if (session.IsUsed)
-        {
-            return new FamQrVerifyResult(false, "This QR code has already been redeemed.", null, null);
+            return existing.IsUsed
+                ? new FamQrVerifyResult(false, "This QR code has already been redeemed.", null, null)
+                : new FamQrVerifyResult(false, "This QR code has expired.", null, null);
         }
-
-        if (DateTime.UtcNow > session.ExpiresAt)
-        {
-            return new FamQrVerifyResult(false, "This QR code has expired.", null, null);
-        }
-
-        session.IsUsed = true;
-        session.UsedByDeviceId = req.DeviceId;
-        await _qrSessions.ReplaceOneAsync(q => q.Id == session.Id, session);
 
         await LogSecurityEventAsync(
             familyId: familyId,
@@ -399,21 +424,28 @@ public sealed class FamilyDeviceService
     }
 
     /// <summary>
-    /// Permanently wipes all devices, location history, and QR sessions belonging to a user (Google Play data deletion compliance).
+    /// Self-service wipe (Google Play data deletion compliance) of the caller's own data only: their
+    /// devices and location history, QR sessions they created, synced contacts, call and SMS logs and chat
+    /// messages. Other family members' records are never touched. The account itself is then closed
+    /// (see <see cref="DeleteMobileUserAsync"/>), which revokes its sessions.
     /// </summary>
     public async Task DeleteAllUserDataAsync(string userId)
     {
         var (familyId, _) = await _familyHub.ResolveFamilyScopeAsync(userId);
-        var devices = await _devices.Find(d => d.FamilyId == familyId).ToListAsync();
+        var devices = await _devices.Find(d => d.UserId == userId).ToListAsync();
         var deviceIds = devices.Select(d => d.DeviceId).ToList();
 
+        await _locations.DeleteManyAsync(l => l.UserId == userId || deviceIds.Contains(l.DeviceId));
         if (deviceIds.Count > 0)
         {
-            await _locations.DeleteManyAsync(l => deviceIds.Contains(l.DeviceId));
-            await _devices.DeleteManyAsync(d => deviceIds.Contains(d.DeviceId));
+            await _devices.DeleteManyAsync(d => d.UserId == userId && deviceIds.Contains(d.DeviceId));
         }
 
-        await _qrSessions.DeleteManyAsync(q => q.FamilyId == familyId);
+        await _qrSessions.DeleteManyAsync(q => q.CreatedByUserId == userId);
+        await _contacts.DeleteManyAsync(c => c.UserId == userId);
+        await _calls.DeleteManyAsync(c => c.UserId == userId);
+        await _sms.DeleteManyAsync(m => m.UserId == userId);
+        await _messages.DeleteManyAsync(m => m.UserId == userId);
         // The user's spam reports go too; other family members' reports of the same numbers stay.
         await _spamReports.DeleteUserContributionsAsync(userId);
 
@@ -423,16 +455,17 @@ public sealed class FamilyDeviceService
             deviceId: null,
             eventType: "UserDataDeleted",
             severity: "Warning",
-            details: $"User {userId} permanently deleted all family tracking data, location history, and {deviceIds.Count} devices.");
+            details: $"A member deleted their own data: {deviceIds.Count} device(s) with location history, QR sessions, contacts, call/SMS logs and chat messages.");
 
-        // Also delete the mobile user account itself
+        // Also close the mobile user account itself (soft delete + session revocation).
         await DeleteMobileUserAsync(userId);
 
-        _logger.LogInformation("Wiped all family tracking data for user {UserId}", userId);
+        _logger.LogInformation("Wiped all FamSphere data for user {UserId}", userId);
     }
 
     /// <summary>
     /// Logs a public web-initiated deletion request (Google Play data deletion URL compliance).
+    /// The email is kept only in the access-controlled audit store, never in the application log.
     /// </summary>
     public async Task QueueDataDeletionAsync(string email, string? reason)
     {
@@ -444,7 +477,7 @@ public sealed class FamilyDeviceService
             severity: "Warning",
             details: $"Public data deletion requested for email: {email}. Reason: {reason ?? "Self-service web request"}.");
 
-        _logger.LogInformation("Public data deletion requested for {Email}", email);
+        _logger.LogInformation("Public data deletion request queued");
     }
 
     // ==========================================
@@ -453,25 +486,61 @@ public sealed class FamilyDeviceService
 
     /// <summary>
     /// Provisions a dedicated MobileUser account directly in AdminDb.
-    /// If user already exists, updates password and adds MobileUser role.
+    /// An existing account (matched by email only) just gains the MobileUser role: its password is never
+    /// changed here — that is <c>UsersController.ResetPassword</c>'s job, which also revokes sessions and
+    /// audits the reset. Refused (Error set) when the email belongs to a deleted or privileged
+    /// (Admin/Editor) account, or the requested username belongs to someone else.
     /// </summary>
-    public async Task<MobileUserDto> ProvisionMobileUserAsync(ProvisionMobileUserRequest request)
+    public async Task<ProvisionMobileUserResult> ProvisionMobileUserAsync(ProvisionMobileUserRequest request)
     {
         var email = request.Email.Trim().ToLowerInvariant();
         var username = string.IsNullOrWhiteSpace(request.Username) ? null : request.Username.Trim().ToLowerInvariant();
 
-        var existing = await _adminUsers.Find(u => u.Email == email || (username != null && u.Username == username)).FirstOrDefaultAsync();
+        var existing = await _adminUsers.Find(u => u.Email == email).FirstOrDefaultAsync();
+
+        if (username is not null)
+        {
+            // Deleted accounts count too: a restore must not end up sharing a username with a new account.
+            var usernameOwner = await _adminUsers.Find(u => u.Username == username).FirstOrDefaultAsync();
+            if (usernameOwner is not null && usernameOwner.Id != existing?.Id)
+            {
+                return new ProvisionMobileUserResult(null, false, "That username belongs to another account.");
+            }
+        }
+
         if (existing is not null)
         {
-            existing.DisplayName = string.IsNullOrWhiteSpace(request.DisplayName) ? existing.DisplayName : request.DisplayName.Trim();
-            existing.PasswordHash = _passwords.Hash(request.Password);
-            if (!existing.Roles.Contains("MobileUser"))
+            if (existing.IsDeleted)
             {
-                existing.Roles.Add("MobileUser");
+                return new ProvisionMobileUserResult(null, false, "An account with this email was deleted. Restore it from Users first.");
             }
-            existing.MustChangePassword = false; // Mobile app doesn't support "change password on first login"
-            await _adminUsers.ReplaceOneAsync(u => u.Id == existing.Id, existing);
-            return new MobileUserDto(existing.Id, existing.Email, existing.Username, existing.DisplayName, existing.PhoneNumber, existing.Roles, true, DateTime.UtcNow); // CreatedAt not stored natively in same way, but mock it
+
+            if (existing.Roles.Contains(Roles.Admin) || existing.Roles.Contains(Roles.Editor))
+            {
+                return new ProvisionMobileUserResult(null, false, "This email belongs to a privileged account; manage it from Users instead.");
+            }
+
+            var update = Builders<User>.Update
+                .AddToSet(u => u.Roles, "MobileUser")
+                .Set(u => u.UpdatedAt, DateTime.UtcNow);
+            if (!string.IsNullOrWhiteSpace(request.DisplayName))
+            {
+                update = update.Set(u => u.DisplayName, request.DisplayName.Trim());
+            }
+
+            var updated = await _adminUsers.FindOneAndUpdateAsync(
+                u => u.Id == existing.Id && !u.IsDeleted,
+                update,
+                new FindOneAndUpdateOptions<User> { ReturnDocument = ReturnDocument.After });
+            if (updated is null)
+            {
+                return new ProvisionMobileUserResult(null, false, "The account changed while it was being updated. Try again.");
+            }
+
+            return new ProvisionMobileUserResult(
+                new MobileUserDto(updated.Id, updated.Email, updated.Username, updated.DisplayName, updated.PhoneNumber, updated.Roles, updated.IsActive, updated.CreatedAt),
+                false,
+                null);
         }
 
         var newUser = new User
@@ -481,11 +550,14 @@ public sealed class FamilyDeviceService
             DisplayName = string.IsNullOrWhiteSpace(request.DisplayName) ? "Mobile User" : request.DisplayName.Trim(),
             PasswordHash = _passwords.Hash(request.Password),
             Roles = new List<string> { "MobileUser" },
-            MustChangePassword = false,
+            MustChangePassword = false, // Mobile app doesn't support "change password on first login"
         };
 
         await _adminUsers.InsertOneAsync(newUser);
-        return new MobileUserDto(newUser.Id, newUser.Email, newUser.Username, newUser.DisplayName, newUser.PhoneNumber, newUser.Roles, true, DateTime.UtcNow);
+        return new ProvisionMobileUserResult(
+            new MobileUserDto(newUser.Id, newUser.Email, newUser.Username, newUser.DisplayName, newUser.PhoneNumber, newUser.Roles, newUser.IsActive, newUser.CreatedAt),
+            true,
+            null);
     }
 
     /// <summary>
@@ -493,7 +565,7 @@ public sealed class FamilyDeviceService
     /// </summary>
     public async Task<IReadOnlyList<MobileUserDto>> ListMobileUsersAsync()
     {
-        var users = await _adminUsers.Find(u => u.Roles.Contains("MobileUser") || u.Roles.Contains("Admin"))
+        var users = await _adminUsers.Find(u => !u.IsDeleted && (u.Roles.Contains("MobileUser") || u.Roles.Contains("Admin")))
             .ToListAsync();
 
         return users.Select(u => new MobileUserDto(
@@ -508,27 +580,37 @@ public sealed class FamilyDeviceService
     }
 
     /// <summary>
-    /// Removes the MobileUser role from an account, or deletes the account if it has no other roles.
+    /// Removes the MobileUser role from an account. If that was its only role the account is closed the
+    /// same way <c>UsersController.Delete</c> does it: soft-deleted (kept for audit, marked inactive) and
+    /// every refresh token revoked, so no session outlives the account.
     /// </summary>
     public async Task<bool> DeleteMobileUserAsync(string userId)
     {
-        var user = await _adminUsers.Find(u => u.Id == userId).FirstOrDefaultAsync();
+        var user = await _adminUsers.Find(u => u.Id == userId && !u.IsDeleted).FirstOrDefaultAsync();
         if (user == null) return false;
 
-        user.Roles.Remove("MobileUser");
-        if (user.Roles.Count == 0)
+        var remainingRoles = user.Roles.Where(r => r != "MobileUser").ToList();
+        if (remainingRoles.Count == 0)
         {
-            // If they have no other roles, delete the account entirely
-            var result = await _adminUsers.DeleteOneAsync(u => u.Id == userId);
-            return result.DeletedCount > 0;
+            var result = await _adminUsers.UpdateOneAsync(u => u.Id == userId && !u.IsDeleted, Builders<User>.Update
+                .Set(u => u.Roles, remainingRoles)
+                .Set(u => u.IsDeleted, true)
+                .Set(u => u.IsActive, false)
+                .Set(u => u.UpdatedAt, DateTime.UtcNow));
+            await RevokeSessionsAsync(userId);
+            return result.MatchedCount > 0;
         }
-        else
-        {
-            // Otherwise just save the updated roles
-            await _adminUsers.ReplaceOneAsync(u => u.Id == userId, user);
-            return true;
-        }
+
+        // Other roles remain: only drop MobileUser.
+        await _adminUsers.UpdateOneAsync(u => u.Id == userId, Builders<User>.Update
+            .Pull(u => u.Roles, "MobileUser")
+            .Set(u => u.UpdatedAt, DateTime.UtcNow));
+        return true;
     }
+
+    private Task RevokeSessionsAsync(string userId) =>
+        _refreshTokens.UpdateManyAsync(r => r.UserId == userId && r.RevokedAt == null,
+            Builders<RefreshToken>.Update.Set(r => r.RevokedAt, DateTime.UtcNow));
 
     // ==========================================
     // Contacts Sync & Management (Fam_Contacts)
@@ -593,7 +675,7 @@ public sealed class FamilyDeviceService
         var (familyId, _) = await _familyHub.ResolveFamilyScopeAsync(userId);
         return await _calls.Find(c => c.FamilyId == familyId)
             .SortByDescending(c => c.Timestamp)
-            .Limit(limit)
+            .Limit(Math.Clamp(limit, 1, 200))
             .ToListAsync();
     }
 
@@ -622,7 +704,7 @@ public sealed class FamilyDeviceService
         var (familyId, _) = await _familyHub.ResolveFamilyScopeAsync(userId);
         return await _messages.Find(m => m.FamilyId == familyId)
             .SortByDescending(m => m.Timestamp)
-            .Limit(limit)
+            .Limit(Math.Clamp(limit, 1, 300))
             .ToListAsync();
     }
 
@@ -632,12 +714,7 @@ public sealed class FamilyDeviceService
 
     public async Task<AppVersionCheckResponse> CheckAppVersionAsync(int clientVersionCode)
     {
-        var config = await _appConfig.Find(c => c.Id == "famsphere_app_version").FirstOrDefaultAsync();
-        if (config is null)
-        {
-            config = new FamAppVersionConfig();
-            await _appConfig.InsertOneAsync(config);
-        }
+        var config = await GetOrCreateAppVersionConfigAsync();
 
         var updateAvailable = config.LatestVersionCode > clientVersionCode;
         var isMandatory = updateAvailable && (clientVersionCode < config.MinSupportedVersionCode || config.IsMandatory);
@@ -654,15 +731,28 @@ public sealed class FamilyDeviceService
             marketUrl);
     }
 
-    public async Task<FamAppVersionConfig> GetAppVersionConfigAsync()
+    public Task<FamAppVersionConfig> GetAppVersionConfigAsync() => GetOrCreateAppVersionConfigAsync();
+
+    /// <summary>
+    /// Reads the singleton version config, seeding the defaults on first use. Concurrent first calls can
+    /// both try the insert; the loser catches the duplicate key and re-reads the winner's document instead
+    /// of failing with a 500.
+    /// </summary>
+    private async Task<FamAppVersionConfig> GetOrCreateAppVersionConfigAsync()
     {
         var config = await _appConfig.Find(c => c.Id == "famsphere_app_version").FirstOrDefaultAsync();
-        if (config is null)
+        if (config is not null) return config;
+
+        config = new FamAppVersionConfig();
+        try
         {
-            config = new FamAppVersionConfig();
             await _appConfig.InsertOneAsync(config);
+            return config;
         }
-        return config;
+        catch (MongoWriteException ex) when (ex.WriteError?.Category == ServerErrorCategory.DuplicateKey)
+        {
+            return await _appConfig.Find(c => c.Id == config.Id).FirstOrDefaultAsync() ?? config;
+        }
     }
 
     public async Task<FamAppVersionConfig> UpdateAppVersionConfigAsync(UpdateAppVersionConfigRequest req)

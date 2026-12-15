@@ -28,6 +28,8 @@ public static class AdminAuditEvents
     public const string ConsoleWrite = "admin.console.write";
     public const string BackupCreated = "admin.backup.created";
     public const string RetentionPurge = "admin.retention.purge";
+    public const string AuditExported = "admin.audit.exported";
+    public const string SessionsRevokedOthers = "admin.sessions.revoked_others";
 }
 
 /// <summary>
@@ -128,6 +130,33 @@ public sealed class AdminAuditService
             .ToListAsync(ct);
 
         return (items, total);
+    }
+
+    /// <summary>
+    /// The rows behind a CSV export: same filters as <see cref="QueryAsync"/>, newest first, capped at
+    /// <paramref name="maxRows"/> (itself bounded to 1..10,000) so one request cannot pull the whole
+    /// collection. Returns whether more rows matched than were returned.
+    /// </summary>
+    public async Task<(IReadOnlyList<LoginAudit> Items, bool Truncated)> ExportAsync(
+        string? @event,
+        string? search,
+        bool? success,
+        DateTime? from,
+        DateTime? to,
+        int maxRows,
+        CancellationToken ct = default)
+    {
+        var cap = Math.Clamp(maxRows, 1, 10_000);
+        var filter = BuildFilter(@event, search, success, from, to);
+        // One extra row tells us whether the cap cut the result short, without a second count query.
+        var items = await _audit.Find(filter)
+            .SortByDescending(x => x.Timestamp)
+            .Limit(cap + 1)
+            .ToListAsync(ct);
+
+        var truncated = items.Count > cap;
+        if (truncated) items.RemoveAt(items.Count - 1);
+        return (items, truncated);
     }
 
 

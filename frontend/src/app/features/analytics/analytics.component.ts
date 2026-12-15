@@ -450,12 +450,16 @@ export class AnalyticsComponent implements OnInit {
     this.loadingDashboard.set(true);
     this.error.set('');
     this.analytics.getDashboard(websiteKey).subscribe({
+      // A slower response for a site the user has already switched away from must not overwrite
+      // the dashboard of the site now selected.
       next: (dashboard) => {
+        if (websiteKey !== this.selectedKey()) return;
         this.dashboard.set(dashboard);
         this.selectedMetric.set('visitsLast24h');
         this.loadingDashboard.set(false);
       },
       error: () => {
+        if (websiteKey !== this.selectedKey()) return;
         this.loadingDashboard.set(false);
         this.dashboard.set(null);
         this.error.set('admin.analytics.err.dashboard');

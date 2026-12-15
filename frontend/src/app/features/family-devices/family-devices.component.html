@@ -326,7 +326,7 @@
   }
 
   <!-- Tab 5: Mobile App Accounts -->
-  @if (activeTab() === 'accounts') {
+  @if (isAdmin() && activeTab() === 'accounts') {
     <div class="accounts-section">
       <!-- Security Notice Card -->
       <div class="security-card">
@@ -638,7 +638,7 @@
   }
 
   <!-- Tab 8: App Updates & Release -->
-  @if (activeTab() === 'version') {
+  @if (isAdmin() && activeTab() === 'version') {
     <section class="version-card" aria-labelledby="fd-version-title">
       <div class="version-header">
         <h2 id="fd-version-title"><span aria-hidden="true">🚀</span> {{ i18n.t('admin.devices.versionTitle') }}</h2>

@@ -29,16 +29,19 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
       if (err.status !== 401 || !isApi || isSsoRoute) {
         return throwError(() => err);
       }
-      // One silent-session attempt, then replay the original request with the new token.
+      // One silent-session attempt, then replay the original request with the new token. The
+      // fail-closed handler covers only the refresh: an error from the replayed request (403,
+      // 409, 500, network, or a second 401) goes back to the caller unchanged and is never
+      // refreshed again, so a valid session is not thrown away and there is no loop.
       return auth.session().pipe(
-        switchMap(session => next(req.clone({
-          setHeaders: { Authorization: `Bearer ${session.accessToken}` },
-        }))),
         catchError(refreshErr => {
           auth.forceClear();
           router.navigate(['/login']);
           return throwError(() => refreshErr);
-        })
+        }),
+        switchMap(session => next(req.clone({
+          setHeaders: { Authorization: `Bearer ${session.accessToken}` },
+        })))
       );
     })
   );

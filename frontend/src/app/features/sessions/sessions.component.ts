@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { UserSession } from '../../core/models/session.models';
 import { AuthService } from '../../core/services/auth.service';
@@ -17,7 +17,12 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
           <h1 class="page-title">{{ t('admin.sessions.title') }}</h1>
           <p class="subtitle">{{ t('admin.sessions.subtitle') }}</p>
         </div>
-        <button class="btn-secondary" [class.btn-spin]="loading()" type="button" [disabled]="loading()" (click)="load()">{{ loading() ? t('common.state.refreshing') : t('common.actions.refresh') }}</button>
+        <div class="head-actions">
+          <button class="btn-secondary" [class.btn-spin]="loading()" type="button" [disabled]="loading()" (click)="load()">{{ loading() ? t('common.state.refreshing') : t('common.actions.refresh') }}</button>
+          @if (hasOthers()) {
+            <button class="btn-danger" [class.btn-spin]="revokingOthers()" type="button" [disabled]="loading() || revokingOthers()" (click)="revokeOthers()">{{ revokingOthers() ? t('admin.sessions.signingOutOthers') : t('admin.sessions.signOutOthers') }}</button>
+          }
+        </div>
       </header>
 
       <div aria-live="polite" aria-atomic="true">
@@ -63,6 +68,7 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
   styles: [`
     .page { display: grid; gap: var(--space-4); max-width: 860px; }
     .page-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
+    .head-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
     .eyebrow { margin: 0 0 var(--space-1); color: var(--brand); font-size: var(--text-xs); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
     .subtitle { margin: var(--space-1) 0 0; max-width: 65ch; }
     .dismiss { color: inherit; padding: 0 var(--space-1); }
@@ -97,6 +103,8 @@ export class SessionsComponent implements OnInit {
   readonly message = signal('');
   readonly messageOk = signal(false);
   readonly loadFailed = signal(false);
+  readonly revokingOthers = signal(false);
+  readonly hasOthers = computed(() => this.sessions().some((s) => !s.isCurrent));
 
   /** Known *.keshavsingh.in app keys, shown plainly instead of a raw slug — every session belongs to
    *  one of these, and "which site am I looking at" should never take a second guess. Each maps to a
@@ -157,5 +165,26 @@ export class SessionsComponent implements OnInit {
       this.messageOk.set(true);
       this.message.set(this.t('admin.sessions.revoked', { app }));
     }, error: () => { this.revokingId.set(null); this.messageOk.set(false); this.message.set(this.t('admin.sessions.revokeFailed')); } });
+  }
+
+  /** Signs out every session except this browser's. The API keeps the current session (identified by
+   *  its SSO cookie) and refuses rather than revoking everything when it cannot tell which one that is. */
+  revokeOthers() {
+    if (this.revokingOthers()) return;
+    if (!confirm(this.t('admin.sessions.confirmSignOutOthers'))) return;
+    this.revokingOthers.set(true);
+    this.api.revokeOthers().subscribe({
+      next: ({ revoked }) => {
+        this.revokingOthers.set(false);
+        this.messageOk.set(true);
+        this.message.set(this.t(revoked === 1 ? 'admin.sessions.signedOutOthers.one' : 'admin.sessions.signedOutOthers.other', { n: revoked }));
+        this.load();
+      },
+      error: (err) => {
+        this.revokingOthers.set(false);
+        this.messageOk.set(false);
+        this.message.set(typeof err?.error?.error === 'string' ? err.error.error : this.t('admin.sessions.signOutOthersFailed'));
+      },
+    });
   }
 }

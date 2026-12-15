@@ -26,6 +26,8 @@ interface MonthCell {
 }
 
 const VIEW_KEY = 'admin.meetings.view';
+/** How long a transient error banner stays up before clearing itself, in milliseconds. */
+const ERROR_TOAST_MS = 6_000;
 
 /**
  * The meeting calendar: an agenda of what's coming up or a month grid, a form to schedule one, and a
@@ -606,6 +608,12 @@ export class MeetingsComponent {
   constructor() {
     // Runs once on init, then whenever the hub reports a meeting changed (created, edited, cancelled).
     effect(() => { this.chat.meetingsDirty(); this.load(); });
+    // A transient error clears itself after a few seconds (load failures stay up with Retry).
+    effect(onCleanup => {
+      if (!this.error() || this.loadFailed()) return;
+      const timer = setTimeout(() => this.error.set(null), ERROR_TOAST_MS);
+      onCleanup(() => clearTimeout(timer));
+    });
 
     // ?meeting=<id> is the shareable meeting link: open that meeting's details straight away.
     const shared = this.route.snapshot.queryParamMap.get('meeting');
@@ -703,6 +711,7 @@ export class MeetingsComponent {
   load(): void {
     this.loading.set(true);
     this.loadFailed.set(false);
+    this.error.set(null);
     this.api.list(this.includePast).subscribe({
       next: m => { this.meetings.set(m); this.loading.set(false); },
       error: () => {

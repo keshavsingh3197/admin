@@ -16,6 +16,8 @@ const MIGRATIONS = [
   '005_normalize-usernames',
   '006_admin-i18n-hi-en-everywhere',
   '007_app-strings-hi-en',
+  '006_unset-null-usernames',
+  '007_prune-dead-permissions',
 ];
 
 print(`Applying ${MIGRATIONS.length} migration(s)…`);

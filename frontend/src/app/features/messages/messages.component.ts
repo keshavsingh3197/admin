@@ -1,6 +1,6 @@
 import {
   AfterViewChecked, ChangeDetectionStrategy, Component, ElementRef, HostListener, OnDestroy, ViewChild,
-  computed, effect, inject, signal,
+  computed, effect, inject, signal, untracked,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -16,6 +16,9 @@ import {
 import { CallMedia, CallSummary } from '../../core/models/call.models';
 import { I18nService } from '../../core/services/i18n.service';
 import { LocaleFormat } from '../inbox/locale-format';
+
+/** How long a transient error toast stays up before clearing itself, in milliseconds. */
+const ERROR_TOAST_MS = 6_000;
 
 @Component({
   selector: 'app-messages',
@@ -203,7 +206,7 @@ import { LocaleFormat } from '../inbox/locale-format';
                 <button type="button" (click)="clearFile()" [attr.aria-label]="t('admin.messages.removeAttachment', { name: file()!.name })">✕</button></span> }
               <button type="button" class="icon-btn" (click)="attach.click()" [title]="t('admin.messages.attach')" [attr.aria-label]="t('admin.messages.attach')">📎</button>
               <input #attach type="file" hidden (change)="onFile($event)">
-              <button type="button" class="icon-btn" [class.recording]="recording()" (click)="toggleVoice()"
+              <button type="button" class="icon-btn" [class.recording]="recording()" [disabled]="sending() && !recording()" (click)="toggleVoice()"
                       [attr.aria-pressed]="recording()" [attr.aria-label]="t(recording() ? 'admin.messages.stopRecording' : 'admin.messages.recordVoice')"
                       [title]="t(recording() ? 'admin.messages.stopRecording' : 'admin.messages.recordVoice')">{{ recording() ? '⏹️' : '🎙️' }}</button>
               @if (recording()) { <span class="rec-label" role="status">{{ t('admin.messages.recording') }}</span> }
@@ -399,7 +402,7 @@ import { LocaleFormat } from '../inbox/locale-format';
     .icon-btn { background: var(--bg); border: 1px solid var(--border); border-radius: 7px; width: 34px; height: 34px; cursor: pointer; }
     .placeholder { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--muted); }
     .muted { color: var(--muted); } .muted.sm { font-size: .82rem; } .pad { padding: 1rem; }
-    .toast { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); background: var(--danger-soft); color: var(--danger); border: 1px solid var(--danger-border); border-radius: 8px; padding: .6rem 1rem; z-index: 50; }
+    .toast { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); max-width: min(560px, 92vw); background: var(--danger-soft); color: var(--danger); border: 1px solid var(--danger-border); border-radius: 8px; padding: .6rem 1rem; z-index: 50; }
     .toast.info { background: var(--success-soft); color: var(--success); border-color: var(--success-border); }
     .overlay { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; background: var(--overlay); backdrop-filter: blur(2px); }
     .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; width: min(420px, 92%); max-height: 80vh; display: flex; flex-direction: column; overflow: hidden; }
@@ -409,7 +412,7 @@ import { LocaleFormat } from '../inbox/locale-format';
     .dir-row { display: flex; align-items: center; gap: .5rem; width: 100%; text-align: left; background: none; border: none; border-bottom: 1px solid var(--border); padding: .6rem 1rem; cursor: pointer; color: var(--text); }
     .dir-row:hover { background: var(--bg); }
     @media (max-width: 720px) {
-      .chat { grid-template-columns: 1fr; height: calc(100vh - 100px); padding: .75rem; }
+      .chat { grid-template-columns: 1fr; height: calc(100dvh - 100px); padding: .75rem; }
       /* One pane at a time on a phone: the list, or the open conversation with a back button. */
       .chat.reading .side, .chat:not(.reading) .thread-pane { display: none; }
       .back { display: inline-flex; align-items: center; justify-content: center; }
@@ -476,8 +479,15 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
     this.usersApi.me().subscribe({ next: u => this.visibility.set(u.chatVisibility), error: () => {} });
     // Refresh the list whenever the server signals a change (also runs once on init).
     effect(() => { this.chat.conversationsDirty(); this.loadConversations(); });
-    // Append a pushed message to the open thread.
-    effect(() => { const m = this.chat.incoming(); if (m) this.onIncoming(m); });
+    // Append a pushed message to the open thread. Only `incoming` is tracked: onIncoming reads
+    // activeId(), and tracking that would replay the last pushed message on every conversation switch.
+    effect(() => { const m = this.chat.incoming(); if (m) untracked(() => this.onIncoming(m)); });
+    // A transient action error clears itself after a few seconds (list failures stay up with Retry).
+    effect(onCleanup => {
+      if (!this.error() || this.listFailed()) return;
+      const timer = setTimeout(() => this.error.set(null), ERROR_TOAST_MS);
+      onCleanup(() => clearTimeout(timer));
+    });
   }
 
   ngOnDestroy(): void {
@@ -665,8 +675,19 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
     this.activeId.set(c.id);
     this.threadLoading.set(true);
     this.chat.messages(c.id).subscribe({
-      next: ms => { this.threadLoading.set(false); this.messages.set(ms); this.shouldScroll = true; this.ensureMediaUrls(ms); },
-      error: () => { this.threadLoading.set(false); this.error.set(this.t('admin.messages.err.conversation')); },
+      next: ms => {
+        // A slower response for a conversation the user has already left must not replace the thread.
+        if (this.activeId() !== c.id) return;
+        this.threadLoading.set(false);
+        this.messages.set(ms);
+        this.shouldScroll = true;
+        this.ensureMediaUrls(ms);
+      },
+      error: () => {
+        if (this.activeId() !== c.id) return;
+        this.threadLoading.set(false);
+        this.error.set(this.t('admin.messages.err.conversation'));
+      },
     });
     if (c.unreadCount) this.chat.markRead(c.id).subscribe({ next: () => this.loadConversations(), error: () => {} });
   }
@@ -728,6 +749,7 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
     const text = this.draft.trim();
     if (!id || (!text && !this.file()) || this.sending()) return;
     this.sending.set(true);
+    this.error.set(null);
     this.chat.send(id, text, this.file()).subscribe({
       next: m => {
         this.sending.set(false);
@@ -735,6 +757,8 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
         // Sending ends the sentence: stop the other side's dot straight away.
         this.chat.notifyTyping(id, false);
         this.lastTypingPing = 0;
+        // The user may have switched threads while this was in flight: only the open one gets it.
+        if (this.activeId() !== id) return;
         this.messages.update(list => list.some(x => x.id === m.id) ? list : [...list, m]);
         this.shouldScroll = true;
         this.ensureMediaUrls([m]);
@@ -758,6 +782,7 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
   }
 
   private act(obs: Observable<void>, openAfter: string | null = null): void {
+    this.error.set(null);
     obs.subscribe({
       next: () => { this.loadConversations(); if (openAfter) this.activeId.set(openAfter); },
       error: (e: HttpErrorResponse) => this.error.set(e.error?.error ?? this.t('admin.messages.err.action')),
@@ -773,6 +798,7 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
   startChat(u: DirectoryUser): void {
     this.directoryOpen.set(false);
     this.returnFocus = null;
+    this.error.set(null);
     this.chat.start(u.id).subscribe({
       next: c => { this.loadConversations(); this.activeId.set(c.id); this.messages.set([]); },
       error: (e: HttpErrorResponse) => this.error.set(e.error?.error ?? this.t('admin.messages.err.start')),
@@ -847,14 +873,18 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
 
   private sendVoice(file: File): void {
     const id = this.activeId();
-    if (!id) return;
+    if (!id || this.sending()) return;
+    this.sending.set(true);
+    this.error.set(null);
     this.chat.send(id, '', file).subscribe({
       next: m => {
+        this.sending.set(false);
+        if (this.activeId() !== id) return;
         this.messages.update(list => list.some(x => x.id === m.id) ? list : [...list, m]);
         this.shouldScroll = true;
         this.ensureMediaUrls([m]);
       },
-      error: (e: HttpErrorResponse) => this.error.set(e.error?.error ?? this.t('admin.messages.err.voice')),
+      error: (e: HttpErrorResponse) => { this.sending.set(false); this.error.set(e.error?.error ?? this.t('admin.messages.err.voice')); },
     });
   }
 

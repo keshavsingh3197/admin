@@ -14,6 +14,7 @@ import {
   FamAppVersionConfig
 } from '../../core/models/family-device.models';
 import { UsersService } from '../../core/services/users.service';
+import { AuthService } from '../../core/services/auth.service';
 import { I18nService } from '../../core/services/i18n.service';
 import { UserListItem } from '../../core/models/user.models';
 import { LoadingStateComponent } from '../../shared/loading-state.component';
@@ -51,7 +52,14 @@ const DIRECTION_KEYS: Readonly<Record<string, string>> = {
 export class FamilyDevicesComponent implements OnInit {
   private readonly deviceService = inject(FamilyDeviceService);
   private readonly usersService = inject(UsersService);
+  private readonly auth = inject(AuthService);
   protected readonly i18n = inject(I18nService);
+
+  /**
+   * Account provisioning, user mapping and the app-version policy hit Admin-only endpoints, so they
+   * are shown (and fetched) only for Admins. The page itself is gated by page.familyDevices.
+   */
+  readonly isAdmin = computed(() => this.auth.hasRole('Admin'));
 
   readonly adminUsers = signal<UserListItem[]>([]);
 
@@ -149,15 +157,18 @@ export class FamilyDevicesComponent implements OnInit {
   /** Tab strip model; the QR tab only exists once a pairing session has been generated. */
   readonly visibleTabs = computed(() => {
     // `label` is a translation key, resolved in the template so it follows a language switch.
+    const admin = this.isAdmin();
     const tabs: Array<{ id: FamilyTab; icon: string; label: string; count: number | null }> = [
       { id: 'fleet', icon: '📱', label: 'admin.devices.tab.fleet', count: this.totalDevicesCount() },
       { id: 'history', icon: '🗺️', label: 'admin.devices.tab.history', count: null },
       { id: 'logs', icon: '🛡️', label: 'admin.devices.tab.logs', count: this.auditLogs().length },
-      { id: 'accounts', icon: '👥', label: 'admin.devices.tab.accounts', count: this.mobileUsers().length },
+    ];
+    if (admin) tabs.push({ id: 'accounts', icon: '👥', label: 'admin.devices.tab.accounts', count: this.mobileUsers().length });
+    tabs.push(
       { id: 'contacts', icon: '📇', label: 'admin.devices.tab.contacts', count: this.contacts().length },
       { id: 'comms', icon: '📞', label: 'admin.devices.tab.comms', count: this.calls().length },
-      { id: 'version', icon: '🚀', label: 'admin.devices.tab.version', count: null },
-    ];
+    );
+    if (admin) tabs.push({ id: 'version', icon: '🚀', label: 'admin.devices.tab.version', count: null });
     if (this.generatedQr()) tabs.push({ id: 'qr', icon: '📷', label: 'admin.devices.tab.qr', count: null });
     return tabs;
   });
@@ -176,6 +187,7 @@ export class FamilyDevicesComponent implements OnInit {
 
   ngOnInit(): void {
     this.refreshAll();
+    if (!this.isAdmin()) return;
     this.usersService.list().subscribe({
       // Filter out users who already have the MobileUser role.
       next: users => this.adminUsers.set(users.filter(u => !u.roles.includes('MobileUser'))),
@@ -232,7 +244,7 @@ export class FamilyDevicesComponent implements OnInit {
     });
 
     this.loadAuditLogs();
-    this.loadMobileUsers();
+    if (this.isAdmin()) this.loadMobileUsers();
   }
 
   loadAuditLogs(): void {
@@ -484,6 +496,7 @@ export class FamilyDevicesComponent implements OnInit {
   }
 
   setTab(tab: FamilyTab): void {
+    if ((tab === 'accounts' || tab === 'version') && !this.isAdmin()) return;
     this.activeTab.set(tab);
     if (tab === 'contacts' && this.contacts().length === 0) {
       this.loadContacts();

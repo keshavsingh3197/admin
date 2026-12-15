@@ -1,6 +1,7 @@
 using Admin.Api.Dtos;
 using Admin.Api.Models;
 using KeshavSingh.Storage;
+using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace Admin.Api.Services;
@@ -54,8 +55,13 @@ public sealed class FolderService
         return new Caller(userId, ids, isAdmin);
     }
 
-    public Task<Folder?> GetAsync(string id, CancellationToken ct = default) =>
-        _folders.Find(f => f.Id == id).FirstOrDefaultAsync(ct)!;
+    // Id-taking methods reject a malformed id up front: Folder.Id is an ObjectId key, so a non-hex
+    // route value would otherwise throw a FormatException (500) while the filter is serialized.
+    public async Task<Folder?> GetAsync(string id, CancellationToken ct = default)
+    {
+        if (!ObjectId.TryParse(id, out _)) return null;
+        return await _folders.Find(f => f.Id == id).FirstOrDefaultAsync(ct);
+    }
 
     /// <summary>Walks the folder + ancestors, returning the highest access the caller has.</summary>
     public async Task<FolderAccess> ResolveAccessAsync(Folder folder, Caller caller, CancellationToken ct = default)
@@ -87,12 +93,14 @@ public sealed class FolderService
     /// <summary>Access to a folder by id (loads it first). None if the folder is missing.</summary>
     public async Task<FolderAccess> ResolveAccessByIdAsync(string folderId, Caller caller, CancellationToken ct = default)
     {
+        if (!ObjectId.TryParse(folderId, out _)) return FolderAccess.None;
         var folder = await _folders.Find(f => f.Id == folderId).FirstOrDefaultAsync(ct);
         return folder is null ? FolderAccess.None : await ResolveAccessAsync(folder, caller, ct);
     }
 
     public async Task<(Folder? Folder, FolderAccess Access)> GetWithAccessAsync(string id, Caller caller, CancellationToken ct = default)
     {
+        if (!ObjectId.TryParse(id, out _)) return (null, FolderAccess.None);
         var folder = await _folders.Find(f => f.Id == id).FirstOrDefaultAsync(ct);
         if (folder is null) return (null, FolderAccess.None);
         return (folder, await ResolveAccessAsync(folder, caller, ct));
@@ -101,6 +109,7 @@ public sealed class FolderService
     /// <summary>Child folders of a parent (root = the caller's own top-level folders).</summary>
     public async Task<IReadOnlyList<FolderDto>> ListChildFoldersAsync(string? parentId, Caller caller, CancellationToken ct = default)
     {
+        if (parentId is not null && !ObjectId.TryParse(parentId, out _)) return [];
         var list = parentId is null
             ? await _folders.Find(f => f.OwnerUserId == caller.UserId && f.ParentId == null).SortBy(f => f.Name).ToListAsync(ct)
             : await _folders.Find(f => f.ParentId == parentId).SortBy(f => f.Name).ToListAsync(ct);

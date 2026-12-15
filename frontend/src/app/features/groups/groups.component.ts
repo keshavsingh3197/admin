@@ -282,11 +282,12 @@ export class GroupsComponent implements OnInit {
   ngOnInit(): void {
     this.appFilter.set(this.route.snapshot.queryParamMap.get('app'));
     this.reload();
-    this.api.listRoles().subscribe({ next: r => this.roles.set(r), error: () => {} });
-    this.usersApi.list().subscribe({ next: u => this.users.set(u), error: () => {} });
+    // A failed lookup leaves an empty picker, so say why instead of implying none exist.
+    this.api.listRoles().subscribe({ next: r => this.roles.set(r), error: (err: HttpErrorResponse) => this.fail(err, this.t('admin.groups.err.loadRoles')) });
+    this.usersApi.list().subscribe({ next: u => this.users.set(u), error: (err: HttpErrorResponse) => this.fail(err, this.t('admin.groups.err.loadUsers')) });
     this.api.catalog().subscribe({
       next: c => { this.adminPermItems.set(c.adminPermissions); this.siteActionItems.set(c.siteActions); this.websites.set(c.websites); },
-      error: () => {},
+      error: (err: HttpErrorResponse) => this.fail(err, this.t('admin.groups.err.loadCatalog')),
     });
   }
 
@@ -414,6 +415,7 @@ export class GroupsComponent implements OnInit {
   }
 
   removeMember(g: GroupView, userId: string): void {
+    if (!confirm(this.t('admin.groups.confirmRemoveMember', { user: this.userName(userId), group: g.name }))) return;
     this.busy.set(true);
     this.api.removeMember(g.id, userId).subscribe({
       next: () => { this.busy.set(false); this.succeed(this.t('admin.groups.memberRemoved', { user: this.userName(userId), group: g.name })); this.reload(); },

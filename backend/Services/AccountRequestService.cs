@@ -64,8 +64,10 @@ public sealed class AccountRequestService
     {
         var email = req.Email.Trim().ToLowerInvariant();
 
-        // Already a user, or already waiting: record nothing new and say nothing different.
-        if (await _users.Find(u => u.Email == email && !u.IsDeleted).AnyAsync(ct)) return;
+        // Already a user, or already waiting: record nothing new and say nothing different. A
+        // soft-deleted account counts as a user: it keeps the address under the unique email index,
+        // so a request for it could never be approved.
+        if (await _users.Find(u => u.Email == email).AnyAsync(ct)) return;
         if (await _requests.Find(r => r.Email == email && r.Status == AccountRequestStatus.Pending).AnyAsync(ct)) return;
 
         var request = new AccountRequest
@@ -130,8 +132,9 @@ public sealed class AccountRequestService
         if (request.Status != AccountRequestStatus.Pending) return ApprovalOutcome.NotPending;
         if (string.IsNullOrEmpty(request.PasswordHash)) return ApprovalOutcome.NotPending;
 
-        // An admin may have created the account by hand in the meantime.
-        if (await _users.Find(u => u.Email == request.Email && !u.IsDeleted).AnyAsync(ct))
+        // An admin may have created the account by hand in the meantime. Deleted accounts count too:
+        // soft delete keeps the address under the unique email index.
+        if (await _users.Find(u => u.Email == request.Email).AnyAsync(ct))
             return ApprovalOutcome.AlreadyAUser;
 
         var granted = NormalizeRoles(roles);
@@ -147,7 +150,15 @@ public sealed class AccountRequestService
             // rotate — unlike an admin-created account, which starts on a password someone else knows.
             MustChangePassword = false,
         };
-        await _users.InsertOneAsync(user, cancellationToken: ct);
+        try
+        {
+            await _users.InsertOneAsync(user, cancellationToken: ct);
+        }
+        catch (MongoWriteException e) when (e.WriteError?.Category == ServerErrorCategory.DuplicateKey)
+        {
+            // A concurrent approve (or manual create) won the race past the check above.
+            return ApprovalOutcome.AlreadyAUser;
+        }
 
         await _requests.UpdateOneAsync(r => r.Id == id,
             Builders<AccountRequest>.Update

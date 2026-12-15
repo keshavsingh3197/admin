@@ -41,7 +41,7 @@ const COL_KEYS: Record<string, string> = {
       @if (errorMessage()) {
         <div class="banner" role="alert">
           <span class="grow">⚠️ {{ errorMessage() }}</span>
-          @if (loadFailed()) { <button type="button" class="btn-secondary btn-sm" (click)="retryLoad()">{{ t('common.actions.retry') }}</button> }
+          @if (loadFailed() || failedLists().size) { <button type="button" class="btn-secondary btn-sm" (click)="retryLoad()">{{ t('common.actions.retry') }}</button> }
           <button type="button" class="icon-btn" [attr.aria-label]="t('admin.common.dismissMessage')" (click)="errorMessage.set(null)">✕</button>
         </div>
       }
@@ -111,8 +111,13 @@ const COL_KEYS: Record<string, string> = {
                     </tr>
                   } @empty {
                     <tr><td class="empty" [attr.colspan]="columns().length + 1">
-                      <span>{{ t('admin.finance.noneYet', { name: currentLabel().toLowerCase() }) }}</span>
-                      <button type="button" class="btn-link" (click)="openCreate($event)">{{ t('admin.finance.addFirst') }}</button>
+                      @if (failedLists().has(tab())) {
+                        <span>{{ t('admin.finance.err.loadList') }}</span>
+                        <button type="button" class="btn-link" (click)="retryLoad()">{{ t('common.actions.retry') }}</button>
+                      } @else {
+                        <span>{{ t('admin.finance.noneYet', { name: currentLabel().toLowerCase() }) }}</span>
+                        <button type="button" class="btn-link" (click)="openCreate($event)">{{ t('admin.finance.addFirst') }}</button>
+                      }
                     </td></tr>
                   }
                 </tbody>
@@ -475,6 +480,8 @@ export class FinanceManageComponent implements OnInit {
   /** Set when Save was pressed, so required fields only turn red after a real attempt. */
   submitted = signal(false);
   loadFailed = signal(false);
+  /** Lists whose last load failed, so their table says so instead of a false "Nothing here yet". */
+  failedLists = signal<Set<Tab>>(new Set());
   householdSaved = signal(false);
   deletingId = signal<string | null>(null);
   liveStatus = signal('');
@@ -594,26 +601,49 @@ export class FinanceManageComponent implements OnInit {
   loadAll(): void {
     this.loading.set(true);
     this.loadFailed.set(false);
+    this.errorMessage.set(null);
+    this.failedLists.set(new Set());
     this.api.getHousehold().subscribe({
       next: h => this.household = h,
       error: () => { this.loadFailed.set(true); this.fail('admin.finance.fail.household'); },
     });
-    this.api.listMembers().subscribe({ next: v => this.members.set(v) });
-    this.api.listIncome().subscribe({ next: v => this.income.set(v) });
-    this.api.listExpenses().subscribe({ next: v => this.expenses.set(v) });
-    this.api.listInvestments().subscribe({ next: v => this.investments.set(v) });
-    this.api.listLiabilities().subscribe({ next: v => this.liabilities.set(v) });
-    this.api.listGoals().subscribe({
-      next: v => { this.goals.set(v); this.loading.set(false); },
-      error: () => { this.loading.set(false); this.loadFailed.set(true); this.fail('admin.finance.fail.goals'); },
-    });
+
+    // Every list reports its own failure, and the spinner waits for all of them — not just the last.
+    const lists: { tab: Tab; failKey: string; load: () => Observable<any[]>; set: (v: any[]) => void }[] = [
+      { tab: 'members', failKey: 'admin.finance.fail.members', load: () => this.api.listMembers(), set: v => this.members.set(v) },
+      { tab: 'income', failKey: 'admin.finance.fail.income', load: () => this.api.listIncome(), set: v => this.income.set(v) },
+      { tab: 'expenses', failKey: 'admin.finance.fail.expenses', load: () => this.api.listExpenses(), set: v => this.expenses.set(v) },
+      { tab: 'investments', failKey: 'admin.finance.fail.investments', load: () => this.api.listInvestments(), set: v => this.investments.set(v) },
+      { tab: 'liabilities', failKey: 'admin.finance.fail.liabilities', load: () => this.api.listLiabilities(), set: v => this.liabilities.set(v) },
+      { tab: 'goals', failKey: 'admin.finance.fail.goals', load: () => this.api.listGoals(), set: v => this.goals.set(v) },
+    ];
+    let pending = lists.length;
+    const settle = () => { if (--pending === 0) this.loading.set(false); };
+    for (const list of lists) {
+      list.load().subscribe({
+        next: v => { list.set(v); settle(); },
+        error: () => {
+          this.loadFailed.set(true);
+          this.failedLists.update(s => new Set(s).add(list.tab));
+          this.fail(list.failKey);
+          settle();
+        },
+      });
+    }
     if (this.tab() === 'transactions') this.loadTransactions();
   }
 
   loadTransactions(): void {
     this.api.listTransactions(this.txSkip(), this.txLimit).subscribe({
-      next: r => { this.transactions.set(r.items); this.txTotal.set(r.total); },
-      error: () => { this.loadFailed.set(true); this.fail('admin.finance.fail.transactions'); },
+      next: r => {
+        this.transactions.set(r.items); this.txTotal.set(r.total);
+        this.failedLists.update(s => { const n = new Set(s); n.delete('transactions'); return n; });
+      },
+      error: () => {
+        this.loadFailed.set(true);
+        this.failedLists.update(s => new Set(s).add('transactions'));
+        this.fail('admin.finance.fail.transactions');
+      },
     });
   }
 
@@ -732,6 +762,7 @@ export class FinanceManageComponent implements OnInit {
     const name = this.newMemberName.trim();
     if (!name) return;
     this.busy.set(true);
+    this.formError.set(null);
     this.api.createMember({ name, isEarning: false }).subscribe({
       next: m => {
         this.busy.set(false);
@@ -884,6 +915,7 @@ export class FinanceManageComponent implements OnInit {
 
     this.busy.set(true);
     this.importMsg.set(null);
+    this.formError.set(null);
     this.api.previewPdf(file, this.pdfPassword || null).subscribe({
       next: preview => {
         this.busy.set(false);

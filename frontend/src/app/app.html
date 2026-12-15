@@ -16,7 +16,7 @@
            label both come from the runtime config / translation catalogue, not from this template. -->
       <a class="brand" #brandLink routerLink="/" (click)="closeNav()"
          [title]="i18n.t('admin.nav.dashboard')" [attr.aria-label]="i18n.t('admin.nav.dashboard')">
-        <span class="brand-mark" aria-hidden="true">{{ icon(keys.iconHome, '◆') }}</span>
+        <img class="brand-mark" src="favicon.svg" alt="" aria-hidden="true" width="28" height="28">
         <span class="brand-name">{{ brandName() }}</span>
       </a>
 
@@ -29,6 +29,10 @@
                  (click)="closeNav()" [title]="linkLabel(link)">
                 <span class="nav-ico" aria-hidden="true">{{ link.icon }}</span>
                 <span class="nav-label">{{ linkLabel(link) }}</span>
+                @if (badgeCount(link); as count) {
+                  <span class="badge info nav-badge"
+                        [attr.aria-label]="i18n.t('admin.shell.pendingCount', { count: count })">{{ count > 99 ? '99+' : count }}</span>
+                }
               </a>
             }
           </div>
@@ -59,8 +63,8 @@
         <p class="topbar-title">{{ currentPageLabel() }}</p>
 
         <div class="topbar-actions">
-          <!-- Doubles as the search affordance: the palette searches pages, and Enter on a free-text
-               query hands off to the full-text search page. -->
+          <!-- Doubles as the search affordance: the palette matches pages and also runs the
+               full-text /api/search query itself (there is no separate search page). -->
           <button class="palette-trigger" type="button" (click)="openPalette()"
                   aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K"
                   [attr.aria-label]="i18n.t('common.actions.search')">

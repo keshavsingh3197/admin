@@ -36,7 +36,7 @@ describe('App shell', () => {
     // them, to anyone signed in with any grant at all.
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance;
-    app.pagePermissions.set(['page.notes', 'page.users']);
+    app.pagePermissions.set(['page.notes', 'page.audit']);
 
     const paths = app.visibleLinks().map(l => l.path);
     for (const adminPath of ['/database', '/settings', '/roles', '/users', '/analytics', '/packages']) {
@@ -80,6 +80,14 @@ describe('Navigation map', () => {
     // against the adminPermissions list, which holds page keys.
     for (const link of NAV_GROUPS.flatMap(g => g.links)) {
       if (link.permissionKey) expect(link.permissionKey.startsWith('page.')).toBe(true);
+    }
+  });
+
+  it('never pairs adminOnly with a page grant', () => {
+    // An adminOnly route ignores page grants (adminGuard checks the Admin role only), so a key on
+    // such an entry would advertise a delegation that opens nothing.
+    for (const link of NAV_GROUPS.flatMap(g => g.links)) {
+      if (link.adminOnly) expect(link.permissionKey).toBeUndefined();
     }
   });
 });

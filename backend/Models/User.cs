@@ -11,7 +11,11 @@ public sealed class User
     public string Id { get; set; } = ObjectId.GenerateNewId().ToString();
 
     public string Email { get; set; } = string.Empty;          // Stored lower-cased, unique.
-    public string? Username { get; set; }                      // Optional, unique login handle.
+    /// <summary>Optional, unique login handle. Omitted from the document when null: the sparse unique
+    /// index <c>ux_user_username</c> skips a missing field but indexes an explicit null, so storing
+    /// null would make a second account without a username collide (E11000).</summary>
+    [BsonIgnoreIfNull]
+    public string? Username { get; set; }
     public string DisplayName { get; set; } = string.Empty;
     public string? PhoneNumber { get; set; }                   // E.164, for SMS 2FA.
 
