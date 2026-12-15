@@ -1,9 +1,9 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
-import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { DataRetentionService } from '../../core/services/data-retention.service';
+import { I18nService } from '../../core/services/i18n.service';
 import { DataDomainOverview } from '../../core/models/data-retention.models';
 import { LoadingStateComponent } from '../../shared/loading-state.component';
 
@@ -13,37 +13,36 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
  */
 @Component({
   selector: 'app-data-retention',
-  imports: [FormsModule, DatePipe, DecimalPipe, RouterLink, LoadingStateComponent],
+  imports: [FormsModule, RouterLink, LoadingStateComponent],
   template: `
     <div class="page">
       <header class="page-head">
         <div>
-          <h1 class="page-title">Data retention</h1>
-          <p class="subtitle">Clear old login logs or analytics visit records for a specific date range, or apply each
-            domain's configured retention window immediately. Automatic cleanup already runs every 30 minutes using
-            the retention days set in <a routerLink="/settings">Settings</a>.</p>
+          <h1 class="page-title">{{ t('admin.nav.dataRetention') }}</h1>
+          <p class="subtitle">{{ t('admin.retention.subtitle') }}
+            <a routerLink="/settings">{{ t('admin.nav.settings') }}</a></p>
         </div>
-        <button class="btn-secondary" [class.btn-spin]="loading()" type="button" [disabled]="loading()" (click)="reload()">{{ loading() ? 'Refreshing…' : 'Refresh' }}</button>
+        <button class="btn-secondary" [class.btn-spin]="loading()" type="button" [disabled]="loading()" (click)="reload()">{{ loading() ? t('common.state.refreshing') : t('common.actions.refresh') }}</button>
       </header>
 
       <div aria-live="polite" aria-atomic="true">
         @if (message()) {
           <div class="banner" [class.ok]="ok()">
             <span class="grow">{{ message() }}</span>
-            <button class="btn-link dismiss" type="button" aria-label="Dismiss message" (click)="message.set(null)">✕</button>
+            <button class="btn-link dismiss" type="button" [attr.aria-label]="t('common.actions.dismissMessage')" (click)="message.set(null)">✕</button>
           </div>
         }
       </div>
 
       @if (loading() && !domains().length) {
-        <app-loading-state mode="cards" [count]="2" title="Loading retention policies…" />
+        <app-loading-state mode="cards" [count]="2" [title]="t('admin.retention.loading')" />
       } @else if (loadFailed() && !domains().length) {
         <div class="card state" role="alert">
-          <strong>The retention overview could not be loaded.</strong>
-          <button class="btn-secondary" type="button" (click)="reload()">Try again</button>
+          <strong>{{ t('admin.retention.loadFailed') }}</strong>
+          <button class="btn-secondary" type="button" (click)="reload()">{{ t('common.actions.retry') }}</button>
         </div>
       } @else if (!domains().length) {
-        <div class="card state"><strong>No data domains are configured for retention.</strong></div>
+        <div class="card state"><strong>{{ t('admin.retention.empty') }}</strong></div>
       } @else {
         <div class="domains" [attr.aria-busy]="loading()">
           @for (d of domains(); track d.key) {
@@ -54,43 +53,43 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
                   <p class="muted">{{ d.description }}</p>
                 </div>
                 <dl class="stats">
-                  <div><dt>Records</dt><dd class="num">{{ d.totalCount | number }}</dd></div>
-                  <div><dt>Oldest</dt><dd>{{ d.oldestUtc ? (d.oldestUtc | date:'medium') : '—' }}</dd></div>
-                  <div><dt>Newest</dt><dd>{{ d.newestUtc ? (d.newestUtc | date:'medium') : '—' }}</dd></div>
-                  <div><dt>Retention</dt><dd>{{ d.retentionDays }} days</dd></div>
+                  <div><dt>{{ t('admin.retention.records') }}</dt><dd class="num">{{ fmtNum(d.totalCount) }}</dd></div>
+                  <div><dt>{{ t('admin.retention.oldest') }}</dt><dd>{{ d.oldestUtc ? fmtDate(d.oldestUtc) : '—' }}</dd></div>
+                  <div><dt>{{ t('admin.retention.newest') }}</dt><dd>{{ d.newestUtc ? fmtDate(d.newestUtc) : '—' }}</dd></div>
+                  <div><dt>{{ t('admin.retention.retention') }}</dt><dd>{{ t('admin.retention.days', { n: fmtNum(d.retentionDays) }) }}</dd></div>
                 </dl>
               </div>
 
               <div class="block">
-                <h3 class="section-label">Apply the retention window</h3>
-                <p class="hint">Deletes every {{ d.label }} record older than {{ d.retentionDays }} days now, instead of waiting for the next automatic sweep.</p>
+                <h3 class="section-label">{{ t('admin.retention.applyTitle') }}</h3>
+                <p class="hint">{{ t('admin.retention.applyHint', { label: d.label, n: d.retentionDays }) }}</p>
                 <div>
                   <button class="btn-secondary" [class.btn-spin]="busy() === d.key && busyAction() === 'expired'" type="button" [disabled]="busy() !== null"
                     (click)="purgeExpired(d)">
-                    {{ busy() === d.key && busyAction() === 'expired' ? 'Working…' : 'Apply retention now (keep last ' + d.retentionDays + ' days)' }}
+                    {{ busy() === d.key && busyAction() === 'expired' ? t('admin.retention.working') : t('admin.retention.applyNow', { n: d.retentionDays }) }}
                   </button>
                 </div>
               </div>
 
               <form class="block range-form" (submit)="$event.preventDefault(); purgeRange(d)" novalidate>
-                <h3 class="section-label">Clear a specific date range</h3>
+                <h3 class="section-label">{{ t('admin.retention.rangeTitle') }}</h3>
                 <div class="range-inputs">
                   <div class="field">
-                    <label class="field-label" [attr.for]="'dr-from-' + d.key">From <span class="req" aria-hidden="true">*</span></label>
+                    <label class="field-label" [attr.for]="'dr-from-' + d.key">{{ t('common.label.from') }} <span class="req" aria-hidden="true">*</span></label>
                     <input class="input" type="date" [id]="'dr-from-' + d.key" name="from-{{ d.key }}" [max]="toDate[d.key] || null" [(ngModel)]="fromDate[d.key]" required />
                   </div>
                   <div class="field">
-                    <label class="field-label" [attr.for]="'dr-to-' + d.key">To <span class="req" aria-hidden="true">*</span></label>
+                    <label class="field-label" [attr.for]="'dr-to-' + d.key">{{ t('common.label.to') }} <span class="req" aria-hidden="true">*</span></label>
                     <input class="input" type="date" [id]="'dr-to-' + d.key" name="to-{{ d.key }}" [min]="fromDate[d.key] || null" [(ngModel)]="toDate[d.key]" required
                            [attr.aria-invalid]="rangeInverted(d.key)" [attr.aria-describedby]="'dr-err-' + d.key" />
                   </div>
                   <button class="btn-danger" [class.btn-spin]="busy() === d.key && busyAction() === 'range'" type="submit"
                     [disabled]="busy() !== null || !fromDate[d.key] || !toDate[d.key] || rangeInverted(d.key)">
-                    {{ busy() === d.key && busyAction() === 'range' ? 'Clearing…' : 'Clear range' }}
+                    {{ busy() === d.key && busyAction() === 'range' ? t('admin.retention.clearing') : t('admin.retention.clearRange') }}
                   </button>
                 </div>
-                @if (rangeInverted(d.key)) { <p class="field-error" [id]="'dr-err-' + d.key">“From” must be on or before “To”.</p> }
-                <p class="hint">Both days are included. This permanently deletes the matching records and cannot be undone.</p>
+                @if (rangeInverted(d.key)) { <p class="field-error" [id]="'dr-err-' + d.key">{{ t('admin.retention.rangeInverted') }}</p> }
+                <p class="hint">{{ t('admin.retention.rangeHint') }}</p>
               </form>
             </section>
           }
@@ -131,6 +130,24 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
 })
 export class DataRetentionComponent implements OnInit {
   private api = inject(DataRetentionService);
+  readonly i18n = inject(I18nService);
+
+  t(key: string, params?: Record<string, string | number>): string { return this.i18n.t(key, params); }
+
+  private intlLocale(): string { return this.i18n.locale() === 'hi' ? 'hi-IN' : 'en-IN'; }
+
+  fmtNum(n: number): string { return new Intl.NumberFormat(this.intlLocale()).format(n); }
+
+  fmtDate(value: string): string {
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? '' : new Intl.DateTimeFormat(this.intlLocale(), { dateStyle: 'medium', timeStyle: 'medium' }).format(d);
+  }
+
+  /** A yyyy-mm-dd picked in a date input, shown as a calendar day in the active language. */
+  private fmtDay(value: string): string {
+    const d = new Date(`${value}T00:00:00`);
+    return Number.isNaN(d.getTime()) ? value : new Intl.DateTimeFormat(this.intlLocale(), { dateStyle: 'medium' }).format(d);
+  }
 
   readonly domains = signal<DataDomainOverview[]>([]);
   readonly loading = signal(true);
@@ -153,7 +170,7 @@ export class DataRetentionComponent implements OnInit {
     this.loadFailed.set(false);
     this.api.overview().subscribe({
       next: d => { this.domains.set(d); this.loading.set(false); },
-      error: (err: HttpErrorResponse) => { this.loading.set(false); this.loadFailed.set(true); this.fail(err, 'Could not load data retention overview.'); },
+      error: (err: HttpErrorResponse) => { this.loading.set(false); this.loadFailed.set(true); this.fail(err, this.t('admin.retention.loadFailedShort')); },
     });
   }
 
@@ -166,12 +183,12 @@ export class DataRetentionComponent implements OnInit {
 
   purgeExpired(d: DataDomainOverview): void {
     if (this.busy()) return;
-    if (!confirm(`Delete every ${d.label} record older than ${d.retentionDays} days now? This cannot be undone.`)) return;
+    if (!confirm(this.t('admin.retention.confirmApply', { label: d.label, n: d.retentionDays }))) return;
     this.busy.set(d.key);
     this.busyAction.set('expired');
     this.api.purgeExpired(d.key).subscribe({
-      next: r => { this.busy.set(null); this.busyAction.set(null); this.succeed(`Removed ${r.deletedCount} record(s) older than ${d.retentionDays} days from ${d.label}.`); this.reload(); },
-      error: (err: HttpErrorResponse) => { this.busy.set(null); this.busyAction.set(null); this.fail(err, 'Could not apply retention.'); },
+      next: r => { this.busy.set(null); this.busyAction.set(null); this.succeed(this.t('admin.retention.applied', { n: this.fmtNum(r.deletedCount), days: d.retentionDays, label: d.label })); this.reload(); },
+      error: (err: HttpErrorResponse) => { this.busy.set(null); this.busyAction.set(null); this.fail(err, this.t('admin.retention.applyFailed')); },
     });
   }
 
@@ -179,7 +196,7 @@ export class DataRetentionComponent implements OnInit {
     const from = this.fromDate[d.key];
     const to = this.toDate[d.key];
     if (!from || !to || this.busy() || this.rangeInverted(d.key)) return;
-    if (!confirm(`Permanently delete all ${d.label} records from ${from} through ${to}? This cannot be undone.`)) return;
+    if (!confirm(this.t('admin.retention.confirmRange', { label: d.label, from: this.fmtDay(from), to: this.fmtDay(to) }))) return;
 
     this.busy.set(d.key);
     this.busyAction.set('range');
@@ -188,8 +205,8 @@ export class DataRetentionComponent implements OnInit {
       fromUtc: new Date(`${from}T00:00:00.000Z`).toISOString(),
       toUtc: new Date(`${to}T23:59:59.999Z`).toISOString(),
     }).subscribe({
-      next: r => { this.busy.set(null); this.busyAction.set(null); this.succeed(`Removed ${r.deletedCount} record(s) from ${d.label} for ${from} – ${to}.`); this.reload(); },
-      error: (err: HttpErrorResponse) => { this.busy.set(null); this.busyAction.set(null); this.fail(err, 'Could not clear the selected range.'); },
+      next: r => { this.busy.set(null); this.busyAction.set(null); this.succeed(this.t('admin.retention.cleared', { n: this.fmtNum(r.deletedCount), label: d.label, from: this.fmtDay(from), to: this.fmtDay(to) })); this.reload(); },
+      error: (err: HttpErrorResponse) => { this.busy.set(null); this.busyAction.set(null); this.fail(err, this.t('admin.retention.clearFailed')); },
     });
   }
 

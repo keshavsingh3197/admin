@@ -2,6 +2,7 @@ import { Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { environment } from '../../../environments/environment';
+import { I18nService } from '../../core/services/i18n.service';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -14,6 +15,9 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 })
 export class DataDeletionComponent {
   private http = inject(HttpClient);
+  readonly i18n = inject(I18nService);
+
+  t(key: string, params?: Record<string, string | number>): string { return this.i18n.t(key, params); }
 
   email = '';
   reason = '';
@@ -28,7 +32,7 @@ export class DataDeletionComponent {
   onSubmit() {
     if (this.isSubmitting) return;
     if (!this.emailValid()) {
-      this.errorMessage = 'Please enter a valid email address.';
+      this.errorMessage = this.t('common.validation.emailInvalid');
       return;
     }
 
@@ -39,11 +43,13 @@ export class DataDeletionComponent {
     const apiUrl = `${environment.apiUrl}/family/data-deletion-request`;
     this.http.post<{ message: string }>(apiUrl, {
       email: this.email.trim(),
+      // Stored with the request for the operator, so the default stays in one language.
       reason: this.reason.trim() || 'User requested account & tracking data deletion.'
     }).subscribe({
-      next: (res) => {
+      next: () => {
         this.isSubmitting = false;
-        this.successMessage = res.message || 'Your data deletion request has been submitted successfully.';
+        // The server's confirmation is English-only, so the page shows its own wording in the active language.
+        this.successMessage = this.t('admin.deletion.submitted');
         this.email = '';
         this.reason = '';
         // The form disappears on success; move focus to the confirmation so it isn't lost.
@@ -51,7 +57,7 @@ export class DataDeletionComponent {
       },
       error: (err) => {
         this.isSubmitting = false;
-        this.errorMessage = err?.error?.error || 'Failed to submit data deletion request. Please try again or contact privacy@keshavsingh.in.';
+        this.errorMessage = err?.error?.error || this.t('admin.deletion.submitFailed');
       }
     });
   }
