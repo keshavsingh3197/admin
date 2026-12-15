@@ -15,9 +15,19 @@ namespace Admin.Api.Controllers;
 [RequirePagePermission("page.shortLinks")]
 public partial class ShortLinksController : ControllerBase
 {
-    private readonly ShortLinkService _shortLinks;
+    // Audit event names follow the AdminAuditEvents "admin." prefix convention.
+    private const string AuditLinkCreated = "admin.shortlink.created";
+    private const string AuditLinkUpdated = "admin.shortlink.updated";
+    private const string AuditLinkDeleted = "admin.shortlink.deleted";
 
-    public ShortLinksController(ShortLinkService shortLinks) => _shortLinks = shortLinks;
+    private readonly ShortLinkService _shortLinks;
+    private readonly AdminAuditService _audit;
+
+    public ShortLinksController(ShortLinkService shortLinks, AdminAuditService audit)
+    {
+        _shortLinks = shortLinks;
+        _audit = audit;
+    }
 
     [HttpGet]
     public async Task<ActionResult<List<ShortLink>>> GetAll() =>
@@ -41,7 +51,8 @@ public partial class ShortLinksController : ControllerBase
 
         try
         {
-            var created = await _shortLinks.CreateAsync(req.TargetUrl, req.Code, req.ExpiresAt);
+            var created = await _shortLinks.CreateAsync(req.TargetUrl, req.Code, req.ExpiresAt, User.GetUserId());
+            await _audit.RecordAsync(AuditLinkCreated, created.Code, $"Target host: {TargetHost(created.TargetUrl)}");
             return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
         }
         catch (InvalidOperationException ex)
@@ -56,13 +67,27 @@ public partial class ShortLinksController : ControllerBase
         if (!ShortLinkService.IsValidTargetUrl(req.TargetUrl))
             return BadRequest("Target must be an absolute http:// or https:// URL.");
 
-        var updated = await _shortLinks.UpdateAsync(id, req.TargetUrl, req.ExpiresAt);
-        return updated ? NoContent() : NotFound();
+        var previous = await _shortLinks.UpdateAsync(id, req.TargetUrl, req.ExpiresAt);
+        if (previous is null) return NotFound();
+
+        await _audit.RecordAsync(AuditLinkUpdated, previous.Code,
+            $"Target host: {TargetHost(previous.TargetUrl)} -> {TargetHost(req.TargetUrl)}");
+        return NoContent();
     }
 
     [HttpDelete("{id}")]
-    public async Task<IActionResult> Delete(string id) =>
-        await _shortLinks.DeleteAsync(id) ? NoContent() : NotFound();
+    public async Task<IActionResult> Delete(string id)
+    {
+        var deleted = await _shortLinks.DeleteAsync(id);
+        if (deleted is null) return NotFound();
+
+        await _audit.RecordAsync(AuditLinkDeleted, deleted.Code, $"Target host: {TargetHost(deleted.TargetUrl)}");
+        return NoContent();
+    }
+
+    /// <summary>Only the host is audited: the path and query of a target URL can carry personal data.</summary>
+    private static string TargetHost(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var parsed) ? parsed.Host : "(invalid)";
 
     [GeneratedRegex("^[A-Za-z0-9_-]{3,32}$")]
     private static partial Regex CodePattern();

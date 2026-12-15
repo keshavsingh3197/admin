@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
 
@@ -233,45 +234,47 @@ public sealed class FamQrSession
 }
 
 // ---- DTOs for Mobile API Communication ----
+// Every request is bounded at the trust boundary ([ApiController] turns a violation into a 400) so a
+// client cannot write unbounded strings or out-of-range values into FamSphereDb.
 
 public sealed record FamDeviceRegisterRequest(
-    string DeviceId,
-    string DeviceName,
-    string Brand,
-    string Model,
-    string OsName,
-    string OsVersion,
-    string AppVersion,
-    int BatteryLevel,
+    [Required, MaxLength(128)] string DeviceId,
+    [MaxLength(128)] string DeviceName,
+    [MaxLength(128)] string Brand,
+    [MaxLength(128)] string Model,
+    [MaxLength(64)] string OsName,
+    [MaxLength(64)] string OsVersion,
+    [MaxLength(64)] string AppVersion,
+    [Range(-1, 100)] int BatteryLevel,
     bool IsCharging
 );
 
 public sealed record FamLocationReportRequest(
-    string DeviceId,
-    double Latitude,
-    double Longitude,
+    [Required, MaxLength(128)] string DeviceId,
+    [Range(-90.0, 90.0)] double Latitude,
+    [Range(-180.0, 180.0)] double Longitude,
     double? Altitude,
     double? Accuracy,
     double? Speed,
-    int? BatteryLevel,
+    [Range(-1, 100)] int? BatteryLevel,
     bool? IsCharging,
-    string? Address
+    [MaxLength(300)] string? Address
 );
 
 public sealed record FamLostModeRequest(
     bool IsLost,
-    string? LostMessage
+    [MaxLength(500)] string? LostMessage
 );
 
 public sealed record FamCreateQrRequest(
-    string PayloadType,
-    string PayloadData,
-    int ExpirationMinutes = 15
+    [Required, MaxLength(64)] string PayloadType,
+    [Required, MaxLength(4000)] string PayloadData,
+    [Range(1, 60)] int ExpirationMinutes = 15
 );
 
 public sealed record FamVerifyQrRequest(
-    string SessionCode,
-    string DeviceId
+    [Required, MaxLength(64)] string SessionCode,
+    [Required, MaxLength(128)] string DeviceId
 );
 
 public sealed record FamQrVerifyResult(
@@ -282,8 +285,8 @@ public sealed record FamQrVerifyResult(
 );
 
 public sealed record DataDeletionPublicRequest(
-    string Email,
-    string? Reason
+    [Required, EmailAddress, MaxLength(256)] string Email,
+    [MaxLength(1000)] string? Reason
 );
 
 public sealed record MobileUserDto(
@@ -298,10 +301,19 @@ public sealed record MobileUserDto(
 );
 
 public sealed record ProvisionMobileUserRequest(
-    string Email,
-    string? Username,
-    string DisplayName,
-    string Password
+    [Required, EmailAddress, MaxLength(256)] string Email,
+    [MaxLength(64)] string? Username,
+    [MaxLength(120)] string DisplayName,
+    [Required, MinLength(12), MaxLength(256)] string Password
 );
 
-
+/// <summary>
+/// Outcome of provisioning a MobileUser. <see cref="Error"/> is set (and <see cref="User"/> null) when the
+/// request conflicts with an existing account; <see cref="Created"/> distinguishes a new account from an
+/// existing one that only gained the MobileUser role.
+/// </summary>
+public sealed record ProvisionMobileUserResult(
+    MobileUserDto? User,
+    bool Created,
+    string? Error
+);

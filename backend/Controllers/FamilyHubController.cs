@@ -17,6 +17,10 @@ namespace Admin.Api.Controllers;
 [Authorize]
 public sealed class FamilyHubController : ControllerBase
 {
+    /// <summary>Upper bound on items per list in one sync, so a single request cannot write or
+    /// trigger an unbounded number of upserts.</summary>
+    internal const int MaxSyncItemsPerList = 500;
+
     private readonly FamilyHubService _familyHub;
     private readonly ILogger<FamilyHubController> _logger;
 
@@ -43,20 +47,30 @@ public sealed class FamilyHubController : ControllerBase
     [HttpPost("sync")]
     public async Task<ActionResult<FamilyHubState>> Sync([FromBody] FamilySyncRequest request)
     {
+        if ((request.Tasks?.Count ?? 0) > MaxSyncItemsPerList
+            || (request.Events?.Count ?? 0) > MaxSyncItemsPerList
+            || (request.VaultItems?.Count ?? 0) > MaxSyncItemsPerList
+            || (request.Members?.Count ?? 0) > MaxSyncItemsPerList)
+        {
+            return BadRequest(new { error = $"A sync may contain at most {MaxSyncItemsPerList} items per list." });
+        }
+
         var userId = User.GetUserId();
         var updatedState = await _familyHub.SyncAsync(userId, request);
         return Ok(updatedState);
     }
 
     /// <summary>
-    /// Logs and registers an emergency SOS alert triggered from the mobile application.
+    /// Records an emergency SOS alert triggered from the mobile application. Nothing is pushed to the
+    /// emergency contacts yet, so the response says so (<c>dispatched = false</c>) rather than implying
+    /// anyone was alerted.
     /// </summary>
     [HttpPost("sos/broadcast")]
     public async Task<IActionResult> BroadcastSos([FromBody] FamilySosAlertRequest request)
     {
         var userId = User.GetUserId();
         await _familyHub.LogSosAlertAsync(userId, request);
-        return Ok(new { success = true, message = "Emergency SOS alert logged and dispatched." });
+        return Ok(new { success = true, dispatched = false, message = "SOS recorded." });
     }
 
     /// <summary>

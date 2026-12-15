@@ -4,6 +4,7 @@ using KeshavSingh.Auth;
 using KeshavSingh.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using MongoDB.Driver;
 
 namespace Admin.Api.Controllers;
@@ -17,6 +18,9 @@ namespace Admin.Api.Controllers;
 [Authorize]
 public sealed class FamilyDeviceController : ControllerBase
 {
+    /// <summary>Upper bound on contacts per sync request.</summary>
+    internal const int MaxContactsPerSync = 5000;
+
     private readonly FamilyDeviceService _deviceService;
     private readonly AdminAuditService _audit;
     private readonly ILogger<FamilyDeviceController> _logger;
@@ -39,6 +43,10 @@ public sealed class FamilyDeviceController : ControllerBase
     {
         var userId = User.GetUserId();
         var device = await _deviceService.RegisterOrUpdateDeviceAsync(userId, request);
+        if (device is null)
+        {
+            return Conflict(new { error = "This device is registered to another account." });
+        }
         return Ok(device);
     }
 
@@ -50,6 +58,10 @@ public sealed class FamilyDeviceController : ControllerBase
     {
         var userId = User.GetUserId();
         var loc = await _deviceService.RecordLocationAsync(userId, request);
+        if (loc is null)
+        {
+            return NotFound(new { error = "Device not found in your family circle. Register it first." });
+        }
         return Ok(loc);
     }
 
@@ -128,15 +140,17 @@ public sealed class FamilyDeviceController : ControllerBase
     }
 
     /// <summary>
-    /// Self-service data and account wipe: permanently deletes user devices, location breadcrumbs,
-    /// and logs a final audit event (Google Play Store Data Safety & Deletion requirement).
+    /// Self-service data and account wipe: permanently deletes the caller's own devices, location
+    /// breadcrumbs, contacts, call/SMS logs and chat messages, closes the account (revoking its sessions)
+    /// and logs a final audit event (Google Play Store Data Safety &amp; Deletion requirement).
+    /// Other family members' data is not affected.
     /// </summary>
     [HttpDelete("device/user-data")]
     public async Task<IActionResult> DeleteUserData()
     {
         var userId = User.GetUserId();
         await _deviceService.DeleteAllUserDataAsync(userId);
-        return Ok(new { message = "All family tracking data and registered devices have been permanently deleted." });
+        return Ok(new { message = "Your data and registered devices have been permanently deleted." });
     }
 
     /// <summary>
@@ -145,6 +159,7 @@ public sealed class FamilyDeviceController : ControllerBase
     /// </summary>
     [HttpPost("data-deletion-request")]
     [AllowAnonymous]
+    [EnableRateLimiting("account-request")]
     public async Task<IActionResult> SubmitDataDeletionRequest([FromBody] DataDeletionPublicRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Email))
@@ -169,8 +184,9 @@ public sealed class FamilyDeviceController : ControllerBase
     }
 
     /// <summary>
-    /// Admin: Provisions a dedicated MobileUser account directly in FamSphereDb.Fam_Users without hardcoding credentials in git.
-    /// Automatically resurrects/updates if the user already exists to eliminate E11000 duplicate key error.
+    /// Admin: Provisions a dedicated MobileUser account in AdminDb without hardcoding credentials in git.
+    /// If a non-privileged account already has this email it only gains the MobileUser role; its password
+    /// is never overwritten here (use the Users screen's reset, which revokes sessions). Conflicts return 409.
     /// </summary>
     [HttpPost("admin/provision-mobile-user")]
     [Authorize(Roles = Roles.Admin)]
@@ -178,16 +194,30 @@ public sealed class FamilyDeviceController : ControllerBase
     {
         if (string.IsNullOrWhiteSpace(request.Email))
             return BadRequest(new { error = "Email is required." });
-        if (string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < 8)
-            return BadRequest(new { error = "Password must be at least 8 characters." });
+        // Same minimum as CreateUserRequest; the DTO attributes enforce it too.
+        if (string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < 12)
+            return BadRequest(new { error = "Password must be at least 12 characters." });
 
-        var dto = await _deviceService.ProvisionMobileUserAsync(request);
-        await _audit.RecordAsync(AdminAuditEvents.UserCreated, request.Email, "Provisioned MobileUser account in FamSphereDb.");
-        return Ok(dto);
+        var result = await _deviceService.ProvisionMobileUserAsync(request);
+        if (result.User is null)
+        {
+            return Conflict(new { error = result.Error ?? "The account could not be provisioned." });
+        }
+
+        if (result.Created)
+        {
+            await _audit.RecordAsync(AdminAuditEvents.UserCreated, result.User.Email, "Provisioned MobileUser account.");
+        }
+        else
+        {
+            await _audit.RecordAsync(AdminAuditEvents.UserUpdated, result.User.Email,
+                "roles → added MobileUser to an existing account (password unchanged).");
+        }
+        return Ok(result.User);
     }
 
     /// <summary>
-    /// Admin: Deletes a MobileUser account completely from FamSphereDb.Fam_Users.
+    /// Admin: Removes the MobileUser role; an account left with no roles is soft-deleted and its sessions revoked.
     /// </summary>
     [HttpDelete("admin/mobile-users/{userId}")]
     [Authorize(Roles = Roles.Admin)]
@@ -196,7 +226,7 @@ public sealed class FamilyDeviceController : ControllerBase
         var success = await _deviceService.DeleteMobileUserAsync(userId);
         if (!success) return NotFound(new { error = "Mobile user not found." });
 
-        await _audit.RecordAsync(AdminAuditEvents.UserDeleted, userId, "Deleted MobileUser from FamSphereDb.");
+        await _audit.RecordAsync(AdminAuditEvents.UserDeleted, userId, "Removed MobileUser role; account soft-deleted and sessions revoked if no roles remained.");
         return NoContent();
     }
 
@@ -207,6 +237,11 @@ public sealed class FamilyDeviceController : ControllerBase
     [HttpPost("contacts/sync")]
     public async Task<ActionResult<IReadOnlyList<FamContact>>> SyncContacts([FromBody] SyncContactsRequest request)
     {
+        if (request.Contacts is null)
+            return BadRequest(new { error = "Contacts are required." });
+        if (request.Contacts.Count > MaxContactsPerSync)
+            return BadRequest(new { error = $"A sync may contain at most {MaxContactsPerSync} contacts." });
+
         var userId = User.GetUserId();
         var contacts = await _deviceService.SyncContactsAsync(userId, request);
         return Ok(contacts);
@@ -227,6 +262,16 @@ public sealed class FamilyDeviceController : ControllerBase
     [HttpPost("calls/log")]
     public async Task<ActionResult<FamCallRecord>> LogCall([FromBody] LogCallRequest request)
     {
+        // LogCallRequest lives in FamSphereModels.cs without annotations, so bound it here.
+        if ((request.DeviceId?.Length ?? 0) > 128
+            || (request.CallType?.Length ?? 0) > 40
+            || (request.TargetNameOrPhone?.Length ?? 0) > 200
+            || (request.Status?.Length ?? 0) > 40
+            || request.DurationSeconds < 0)
+        {
+            return BadRequest(new { error = "Call record fields are out of range." });
+        }
+
         var userId = User.GetUserId();
         var record = await _deviceService.LogCallAsync(userId, request);
         return Ok(record);
@@ -247,6 +292,13 @@ public sealed class FamilyDeviceController : ControllerBase
     [HttpPost("chat/send")]
     public async Task<ActionResult<FamChatMessage>> SendChatMessage([FromBody] SendChatMessageRequest request)
     {
+        // SendChatMessageRequest lives in FamSphereModels.cs without annotations, so bound it here.
+        if (string.IsNullOrWhiteSpace(request.MessageText) || request.MessageText.Length > 4000
+            || (request.MessageType?.Length ?? 0) > 40)
+        {
+            return BadRequest(new { error = "Message must be 1-4000 characters." });
+        }
+
         var userId = User.GetUserId();
         var senderName = User.Identity?.Name ?? "Family Member";
         var msg = await _deviceService.SendMessageAsync(userId, request, senderName);
@@ -267,6 +319,7 @@ public sealed class FamilyDeviceController : ControllerBase
 
     [HttpGet("app/version-check")]
     [AllowAnonymous]
+    [EnableRateLimiting("public-config")]
     public async Task<ActionResult<AppVersionCheckResponse>> CheckAppVersion([FromQuery] int versionCode = 0)
     {
         var result = await _deviceService.CheckAppVersionAsync(versionCode);

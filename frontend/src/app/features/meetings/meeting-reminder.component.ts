@@ -38,7 +38,7 @@ const SNOOZE_MINUTES = 5;
       display: flex; align-items: center; gap: .7rem; max-width: min(520px, calc(100vw - 2rem));
       padding: .6rem .8rem; background: var(--surface); color: var(--text);
       border: 1px solid var(--border); border-left: 4px solid var(--brand);
-      border-radius: 10px; box-shadow: 0 10px 30px color-mix(in srgb, #0a1020 22%, transparent);
+      border-radius: 10px; box-shadow: var(--shadow-lg);
     }
     .ico { font-size: 1.1rem; }
     .text { display: flex; flex-direction: column; min-width: 0; }

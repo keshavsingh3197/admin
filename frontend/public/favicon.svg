@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Admin — keshavsingh.in">
+  <title>Admin — keshavsingh.in identity &amp; workspace</title>
+  <defs>
+    <linearGradient id="ad-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1e3a8a"/><stop offset="1" stop-color="#0f1724"/></linearGradient>
+    <linearGradient id="ad-sh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7cb3ff"/><stop offset="1" stop-color="#2563eb"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#ad-bg)"/>
+  <path d="M256 86 L398 138 V246 C398 336 338 400 256 432 C174 400 114 336 114 246 V138 Z" fill="url(#ad-sh)"/>
+  <path d="M256 122 L366 162 V248 C366 318 320 368 256 394 Z" fill="#ffffff" fill-opacity="0.14"/>
+  <path d="M188 262 L238 312 L330 214" fill="none" stroke="#ffffff" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

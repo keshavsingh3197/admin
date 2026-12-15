@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, effect, signal, viewChild } from '@angular/core';
 import { CommonModule, DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -21,7 +21,7 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
       </header>
 
       @if (errorMessage()) {
-        <div class="error-banner">⚠️ {{ errorMessage() }}</div>
+        <div class="banner" role="alert"><span aria-hidden="true">⚠️</span> {{ errorMessage() }}</div>
       }
 
       @if (loading()) {
@@ -51,8 +51,8 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
                   <td>{{ link.createdAt | date:'short' }}</td>
                   <td>{{ link.expiresAt ? (link.expiresAt | date:'short') : '—' }}</td>
                   <td class="actions">
-                    <button class="icon-btn" type="button" (click)="edit(link)" title="Edit">✏️</button>
-                    <button class="icon-btn danger" type="button" (click)="remove(link)" title="Delete">🗑️</button>
+                    <button class="icon-btn" type="button" (click)="edit(link)" title="Edit" [attr.aria-label]="'Edit ' + link.code"><span aria-hidden="true">✏️</span></button>
+                    <button class="icon-btn danger" type="button" (click)="remove(link)" title="Delete" [attr.aria-label]="'Delete ' + link.code"><span aria-hidden="true">🗑️</span></button>
                   </td>
                 </tr>
               }
@@ -62,11 +62,11 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
       }
 
       @if (showForm()) {
-        <div class="scrim" (click)="cancelForm()">
-          <div class="dialog" (click)="$event.stopPropagation()">
-            <h2>{{ editingLink ? 'Edit short link' : 'New short link' }}</h2>
+        <div class="scrim" (click)="cancelForm()" (keydown.escape)="cancelForm()">
+          <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="short-link-dialog-title" (click)="$event.stopPropagation()">
+            <h2 id="short-link-dialog-title">{{ editingLink ? 'Edit short link' : 'New short link' }}</h2>
             <label class="field"><span>Destination URL</span>
-              <input class="input" type="url" placeholder="https://example.com/very/long/path" [(ngModel)]="form.targetUrl" />
+              <input #firstField class="input" type="url" placeholder="https://example.com/very/long/path" [(ngModel)]="form.targetUrl" />
             </label>
             @if (!editingLink) {
               <label class="field"><span>Custom code (optional)</span>
@@ -76,7 +76,7 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
             <label class="field"><span>Expires (optional)</span>
               <input class="input" type="datetime-local" [(ngModel)]="form.expiresAtLocal" />
             </label>
-            @if (formError()) { <p class="form-error">{{ formError() }}</p> }
+            @if (formError()) { <p class="form-error" role="alert">{{ formError() }}</p> }
             <div class="form-actions">
               <button class="btn-secondary" type="button" (click)="cancelForm()">Cancel</button>
               <button class="btn-primary" type="button" [disabled]="saving() || !form.targetUrl" (click)="save()">
@@ -94,43 +94,23 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
     .head h1 { margin: 0; font-size: 1.5rem; }
     .subtitle { margin: 0.2rem 0 0; color: var(--muted); font-size: 0.9rem; }
 
-    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-sm); }
-    .tbl { width: 100%; border-collapse: collapse; }
-    .tbl th, .tbl td { text-align: left; padding: 0.65rem 0.9rem; border-bottom: 1px solid var(--border); font-size: 0.9rem; }
-    .tbl th { color: var(--muted); font-weight: 600; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.02em; }
-    .tbl tr:last-child td { border-bottom: none; }
+    .table-wrap { overflow-x: auto; padding: 0; }
     .target { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     tr.expired td { opacity: 0.55; }
     .actions { display: flex; gap: 0.4rem; }
 
-    .linkish { background: none; border: none; padding: 0; color: var(--brand); font-weight: 600; cursor: pointer; font-size: 0.9rem; }
-    .icon-btn {
-      display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 30px;
-      border: 1px solid var(--border); background: var(--surface); border-radius: 7px; cursor: pointer; transition: .12s;
-    }
-    .icon-btn:hover { border-color: var(--brand); }
+    .linkish { font-weight: 600; font-size: 0.9rem; }
     .icon-btn.danger:hover { border-color: var(--danger-border); }
 
-    .input {
-      display: block; width: 100%; padding: 0.5rem 0.75rem;
-      border: 1px solid var(--border); background: var(--surface); color: var(--text);
-      border-radius: 6px; font-size: 1rem; box-sizing: border-box;
-    }
-    .field { display: block; margin-bottom: 0.85rem; }
-    .field span { display: block; margin-bottom: 0.3rem; font-size: 0.85rem; color: var(--muted); }
+    .field { margin-bottom: 0.85rem; }
     .form-actions { display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 0.5rem; }
     .form-error { color: var(--danger); font-size: 0.85rem; margin: -0.4rem 0 0.6rem; }
 
-    .btn-primary { background: var(--brand); color: var(--brand-text); border: none; padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; }
-    .btn-primary:disabled { opacity: 0.6; cursor: default; }
-    .btn-secondary { background: transparent; border: 1px solid var(--border); color: var(--text); padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; }
-
-    .loading { color: var(--muted); }
     .empty-state { display: flex; flex-direction: column; align-items: center; gap: 0.6rem; padding: 3rem 1rem; color: var(--muted); text-align: center; }
     .empty-icon { font-size: 2.5rem; }
-    .error-banner { background: var(--danger-soft); color: var(--danger); border: 1px solid var(--danger-border); border-radius: 6px; padding: 0.75rem 1rem; margin-bottom: 1rem; }
+    .banner { margin-bottom: 1rem; }
 
-    .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 1rem; }
+    .scrim { position: fixed; inset: 0; background: var(--overlay); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 1rem; }
     .dialog { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 1.5rem; width: 100%; max-width: 440px; box-shadow: var(--shadow-sm); }
     .dialog h2 { margin: 0 0 1rem; }
   `]
@@ -149,7 +129,12 @@ export class ShortLinksComponent implements OnInit {
 
   form = { targetUrl: '', code: '', expiresAtLocal: '' };
 
-  constructor(private shortLinksApi: ShortLinksService) {}
+  /** First field of the dialog, focused when it opens so keyboard users land inside it. */
+  private readonly firstField = viewChild<ElementRef<HTMLInputElement>>('firstField');
+
+  constructor(private shortLinksApi: ShortLinksService) {
+    effect(() => this.firstField()?.nativeElement.focus());
+  }
 
   ngOnInit() {
     this.load();
@@ -194,7 +179,7 @@ export class ShortLinksComponent implements OnInit {
     this.form = {
       targetUrl: link.targetUrl,
       code: link.code,
-      expiresAtLocal: link.expiresAt ? link.expiresAt.slice(0, 16) : '',
+      expiresAtLocal: link.expiresAt ? toLocalInputValue(link.expiresAt) : '',
     };
     this.formError.set(null);
     this.showForm.set(true);
@@ -234,4 +219,15 @@ export class ShortLinksComponent implements OnInit {
       error: () => this.errorMessage.set('Failed to delete the short link. Please try again.')
     });
   }
+}
+
+/**
+ * A UTC ISO timestamp as the `yyyy-MM-ddTHH:mm` wall-clock value a `datetime-local` input expects,
+ * in the browser's zone. Slicing the ISO string instead would show UTC as if it were local time, and
+ * save() (which reads the input as local) would then shift the expiry by the UTC offset on every edit.
+ */
+export function toLocalInputValue(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }

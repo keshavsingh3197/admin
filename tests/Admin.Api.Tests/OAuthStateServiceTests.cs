@@ -4,7 +4,7 @@ using Xunit;
 namespace Admin.Api.Tests;
 
 /// <summary>
-/// <see cref="OAuthStateService.IsFamilyUrl"/> decides where a browser is sent after an OAuth
+/// <see cref="OAuthStateService.IsFamilyUrl(string?)"/> decides where a browser is sent after an OAuth
 /// round-trip, so a gap here is an open redirect on the identity provider's own domain.
 /// </summary>
 public class OAuthStateServiceTests
@@ -14,8 +14,21 @@ public class OAuthStateServiceTests
     [InlineData("https://admin.keshavsingh.in")]
     [InlineData("https://git.keshavsingh.in/admin")]
     [InlineData("https://deep.nested.keshavsingh.in")]
-    [InlineData("http://localhost:4200")]
     public void Accepts_family_origins(string url) => Assert.True(OAuthStateService.IsFamilyUrl(url));
+
+    [Fact]
+    public void Accepts_localhost_only_when_explicitly_allowed()
+    {
+        // Dev-only: Program.cs enables this from IHostEnvironment.IsDevelopment().
+        Assert.True(OAuthStateService.IsFamilyUrl("http://localhost:4200", allowLocalhost: true));
+    }
+
+    [Fact]
+    public void Rejects_localhost_when_not_allowed()
+    {
+        // Production fails closed: a localhost redirect target is refused.
+        Assert.False(OAuthStateService.IsFamilyUrl("http://localhost:4200", allowLocalhost: false));
+    }
 
     [Theory]
     [InlineData("http://admin.keshavsingh.in")]          // plain http off localhost

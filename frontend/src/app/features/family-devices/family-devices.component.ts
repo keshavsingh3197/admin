@@ -14,6 +14,7 @@ import {
   FamAppVersionConfig
 } from '../../core/models/family-device.models';
 import { UsersService } from '../../core/services/users.service';
+import { AuthService } from '../../core/services/auth.service';
 import { UserListItem } from '../../core/models/user.models';
 import { LoadingStateComponent } from '../../shared/loading-state.component';
 
@@ -26,6 +27,13 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
 export class FamilyDevicesComponent implements OnInit {
   private readonly deviceService = inject(FamilyDeviceService);
   private readonly usersService = inject(UsersService);
+  private readonly auth = inject(AuthService);
+
+  /**
+   * Account provisioning, user mapping and the app-version policy hit Admin-only endpoints, so they
+   * are shown (and fetched) only for Admins. The page itself is gated by page.familyDevices.
+   */
+  readonly isAdmin = computed(() => this.auth.hasRole('Admin'));
 
   readonly adminUsers = signal<UserListItem[]>([]);
 
@@ -106,16 +114,14 @@ export class FamilyDevicesComponent implements OnInit {
 
   ngOnInit(): void {
     this.refreshAll();
+    if (!this.isAdmin()) return;
+    // Never log this list: it is personal data (names and emails).
     this.usersService.list().subscribe({
       next: users => {
-        console.log('Fetched admin users:', users);
         // Filter out users who already have the MobileUser role
         this.adminUsers.set(users.filter(u => !u.roles.includes('MobileUser')));
       },
-      error: err => {
-        console.error('Failed to fetch admin users:', err);
-        this.error.set('Failed to load admin users for mapping.');
-      }
+      error: () => this.error.set('Failed to load admin users for mapping.')
     });
   }
 
@@ -142,7 +148,7 @@ export class FamilyDevicesComponent implements OnInit {
       error: () => {}
     });
 
-    this.loadMobileUsers();
+    if (this.isAdmin()) this.loadMobileUsers();
   }
 
   selectDevice(dev: FamDevice): void {
@@ -191,8 +197,7 @@ export class FamilyDevicesComponent implements OnInit {
         this.closeSettingsModal();
         this.savingCapabilities.set(false);
       },
-      error: (err: any) => {
-        console.error(err);
+      error: () => {
         this.error.set('Failed to save settings.');
         this.savingCapabilities.set(false);
       }
@@ -332,6 +337,7 @@ export class FamilyDevicesComponent implements OnInit {
   }
 
   setTab(tab: 'fleet' | 'history' | 'logs' | 'qr' | 'accounts' | 'contacts' | 'comms' | 'version'): void {
+    if ((tab === 'accounts' || tab === 'version') && !this.isAdmin()) return;
     this.activeTab.set(tab);
     if (tab === 'contacts' && this.contacts().length === 0) {
       this.loadContacts();

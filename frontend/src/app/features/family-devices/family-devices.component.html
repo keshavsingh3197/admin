@@ -53,18 +53,22 @@
     <button class="tab-btn" [class.active]="activeTab() === 'logs'" (click)="setTab('logs')">
       🛡️ Security Audit Logs ({{ auditLogs().length }})
     </button>
-    <button class="tab-btn" [class.active]="activeTab() === 'accounts'" (click)="setTab('accounts')">
-      👥 Mobile App Accounts ({{ mobileUsers().length }})
-    </button>
+    @if (isAdmin()) {
+      <button class="tab-btn" [class.active]="activeTab() === 'accounts'" (click)="setTab('accounts')">
+        👥 Mobile App Accounts ({{ mobileUsers().length }})
+      </button>
+    }
     <button class="tab-btn" [class.active]="activeTab() === 'contacts'" (click)="setTab('contacts')">
       📇 Family Contacts ({{ contacts().length }})
     </button>
     <button class="tab-btn" [class.active]="activeTab() === 'comms'" (click)="setTab('comms')">
       📞 Calls & Chat ({{ calls().length }})
     </button>
-    <button class="tab-btn" [class.active]="activeTab() === 'version'" (click)="setTab('version')">
-      🚀 App Updates & Release
-    </button>
+    @if (isAdmin()) {
+      <button class="tab-btn" [class.active]="activeTab() === 'version'" (click)="setTab('version')">
+        🚀 App Updates & Release
+      </button>
+    }
     @if (generatedQr()) {
       <button class="tab-btn" [class.active]="activeTab() === 'qr'" (click)="setTab('qr')">
         📷 QR Pairing Session
@@ -295,7 +299,7 @@
   }
 
   <!-- Tab 5: Mobile App Accounts -->
-  @if (activeTab() === 'accounts') {
+  @if (isAdmin() && activeTab() === 'accounts') {
     <div class="accounts-section">
       <!-- Security Notice Card -->
       <div class="security-card">
@@ -334,7 +338,7 @@
           <div class="form-row">
             <div class="form-group flex-1">
               <label>Email Address <span class="required">*</span></label>
-              <input type="email" class="form-control" [(ngModel)]="newEmail" name="newEmail"
+              <input type="email" class="form-control" [(ngModel)]="newEmail" name="newEmail" autocomplete="off"
                      placeholder="e.g. play-review@famsphere.internal" required [disabled]="provisioningUser()">
             </div>
             <div class="form-group flex-1">
@@ -352,7 +356,7 @@
             </div>
             <div class="form-group flex-1">
               <label>Password <span class="required">*</span> (min 8 chars)</label>
-              <input type="password" class="form-control" [(ngModel)]="newPassword" name="newPassword"
+              <input type="password" class="form-control" [(ngModel)]="newPassword" name="newPassword" autocomplete="new-password"
                      placeholder="Secure password" required minlength="8" [disabled]="provisioningUser()">
             </div>
           </div>
@@ -567,7 +571,7 @@
   }
 
   <!-- Tab 7: App Updates & Release -->
-  @if (activeTab() === 'version') {
+  @if (isAdmin() && activeTab() === 'version') {
     <div class="version-card">
       <div class="version-header">
         <h3>🚀 FamSphere Mobile Version & Google Play Updates</h3>

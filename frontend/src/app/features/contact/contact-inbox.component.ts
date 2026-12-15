@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -13,6 +13,9 @@ const FILTERS: { key: ContactStatus | 'all'; label: string }[] = [
   { key: 'spam', label: 'Spam' },
   { key: 'archived', label: 'Archived' },
 ];
+
+/** How long an error toast stays up before clearing itself, in milliseconds. */
+const ERROR_TOAST_MS = 6_000;
 
 /**
  * Messages sent through the portfolio's "Contact me" form, and the reply thread for each one.
@@ -35,14 +38,14 @@ const FILTERS: { key: ContactStatus | 'all'; label: string }[] = [
             @if (summaryUnread() > 0) { <strong>{{ summaryUnread() }} unread</strong> }
           </p>
         </div>
-        <div class="tabs">
+        <div class="tabs" role="group" aria-label="Filter messages">
           @for (f of filters; track f.key) {
-            <button class="tab" [class.on]="filter() === f.key" (click)="setFilter(f.key)">{{ f.label }}</button>
+            <button class="tab" type="button" [class.on]="filter() === f.key" [attr.aria-pressed]="filter() === f.key" (click)="setFilter(f.key)">{{ f.label }}</button>
           }
         </div>
       </header>
 
-      <div class="grid">
+      <div class="grid" [class.has-active]="!!active()">
         <div class="col list">
           @for (s of submissions(); track s.id) {
             <button class="row" [class.on]="s.id === active()?.id" [class.unread]="s.status === 'new'"
@@ -69,16 +72,17 @@ const FILTERS: { key: ContactStatus | 'all'; label: string }[] = [
         <div class="col detail">
           @if (active(); as s) {
             <header class="d-head">
-              <div>
+              <button class="btn-ghost btn-sm back" type="button" (click)="closeDetail()" aria-label="Back to messages"><span aria-hidden="true">←</span></button>
+              <div class="d-who">
                 <strong>{{ s.name }}</strong>
                 <a class="email" [href]="'mailto:' + s.email">{{ s.email }}</a>
               </div>
               <div class="d-ops">
-                <a class="btn primary xs" [href]="mailtoFor(s)" target="_blank" rel="noopener"
-                   title="Open your mail client with this reply">✉ Open in mail app</a>
-                <button class="btn secondary xs" (click)="setStatus(s, 'archived')">Archive</button>
-                <button class="btn secondary xs" (click)="setStatus(s, 'spam')">Spam</button>
-                <button class="btn danger xs" (click)="remove(s)">Delete</button>
+                <a class="btn-primary btn-sm" [href]="mailtoFor(s)" target="_blank" rel="noopener"
+                   title="Open your mail client with this reply"><span aria-hidden="true">✉</span> Open in mail app</a>
+                <button class="btn-secondary btn-sm" type="button" (click)="setStatus(s, 'archived')">Archive</button>
+                <button class="btn-secondary btn-sm" type="button" (click)="setStatus(s, 'spam')">Spam</button>
+                <button class="btn-danger btn-sm" type="button" (click)="remove(s)">Delete</button>
               </div>
             </header>
 
@@ -101,16 +105,16 @@ const FILTERS: { key: ContactStatus | 'all'; label: string }[] = [
                   <span class="body">{{ r.body }}</span>
                   <span class="time">{{ r.sentAt | date:'d MMM, HH:mm' }}
                     @if (r.markedSent) { · sent ✓ }
-                    @else { · <button class="mini" (click)="markSent(s, $index)">mark as sent</button> }
+                    @else { · <button class="mini" type="button" (click)="markSent(s, $index)">mark as sent</button> }
                   </span>
                 </div>
               }
             </div>
 
             <form class="composer" (ngSubmit)="sendReply(s)">
-              <textarea class="input" rows="3" [(ngModel)]="draft" name="draft"
+              <textarea class="input" rows="3" aria-label="Reply" [(ngModel)]="draft" name="draft"
                         placeholder="Write a reply — it's saved here, then send it from your mail app…"></textarea>
-              <button class="btn primary sm" type="submit" [disabled]="!draft.trim() || busy()">Save reply</button>
+              <button class="btn-primary btn-sm" type="submit" [disabled]="!draft.trim() || busy()">Save reply</button>
             </form>
             <p class="note">Replies are recorded here. Use <strong>Open in mail app</strong> to actually send —
               this API has no mail sender configured.</p>
@@ -120,7 +124,12 @@ const FILTERS: { key: ContactStatus | 'all'; label: string }[] = [
         </div>
       </div>
 
-      @if (error()) { <div class="toast">{{ error() }}</div> }
+      @if (error()) {
+        <div class="toast" role="alert">
+          <span>{{ error() }}</span>
+          <button type="button" class="toast-close" aria-label="Dismiss" (click)="error.set(null)"><span aria-hidden="true">✕</span></button>
+        </div>
+      }
     </div>
   `,
   styles: [`
@@ -169,20 +178,23 @@ const FILTERS: { key: ContactStatus | 'all'; label: string }[] = [
     .composer { display: flex; gap: .5rem; align-items: flex-end; padding: .7rem .9rem;
                 border-top: 1px solid var(--border); }
     .composer .input { flex: 1; }
-    .input { padding: .5rem .65rem; border: 1px solid var(--border); border-radius: 8px;
-             background: var(--bg); color: var(--text); font-size: .88rem; font-family: inherit; width: 100%; }
     .note { margin: 0; padding: 0 .9rem .8rem; color: var(--muted); font-size: .76rem; }
-    .btn { display: inline-flex; align-items: center; gap: .35rem; border: 1px solid transparent;
-           border-radius: 7px; padding: .45rem .8rem; font-size: .85rem; cursor: pointer; text-decoration: none; }
-    .btn.sm { padding: .35rem .7rem; font-size: .82rem; } .btn.xs { padding: .25rem .55rem; font-size: .76rem; }
-    .btn.primary { background: var(--brand); color: var(--brand-text); }
-    .btn.secondary { background: var(--bg); color: var(--text); border-color: var(--border); }
-    .btn.danger { background: transparent; color: var(--danger); border-color: color-mix(in srgb, var(--danger-border) 40%, transparent); }
-    .btn:disabled { opacity: .5; cursor: default; }
+    a.btn-primary { text-decoration: none; }
     .muted { color: var(--muted); } .pad { padding: 1rem; }
-    .toast { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); background: var(--danger-soft);
+    .toast { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); display: flex; align-items: center;
+             gap: .6rem; max-width: min(560px, 92vw); background: var(--danger-soft);
              color: var(--danger); border: 1px solid var(--danger-border); border-radius: 8px; padding: .6rem 1rem; z-index: 50; }
-    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+    .toast-close { background: none; border: none; color: inherit; cursor: pointer; padding: 0 .2rem; font: inherit; }
+    .d-who { flex: 1; min-width: 0; }
+    .back { display: none; }
+    /* One pane at a time on a phone: the list, or the open message with a way back to it. */
+    @media (max-width: 860px) {
+      .grid { grid-template-columns: 1fr; }
+      .grid.has-active .list { display: none; }
+      .grid:not(.has-active) .detail { display: none; }
+      .col { max-height: none; }
+      .back { display: inline-flex; }
+    }
   `],
 })
 export class ContactInboxComponent implements OnInit {
@@ -199,6 +211,15 @@ export class ContactInboxComponent implements OnInit {
 
   readonly summaryUnread = computed(() => this.submissions().filter(s => s.status === 'new').length);
 
+  constructor() {
+    // An error toast clears itself after a few seconds (it can also be dismissed straight away).
+    effect(onCleanup => {
+      if (!this.error()) return;
+      const timer = setTimeout(() => this.error.set(null), ERROR_TOAST_MS);
+      onCleanup(() => clearTimeout(timer));
+    });
+  }
+
   ngOnInit(): void { this.load(); }
 
   setFilter(key: ContactStatus | 'all'): void {
@@ -208,6 +229,7 @@ export class ContactInboxComponent implements OnInit {
 
   load(): void {
     this.loading.set(true);
+    this.error.set(null);
     const status = this.filter();
     this.api.list(status === 'all' ? undefined : status).subscribe({
       next: list => {
@@ -221,7 +243,14 @@ export class ContactInboxComponent implements OnInit {
     });
   }
 
+  /** Back to the list — on a phone the list and the open message share one pane. */
+  closeDetail(): void {
+    this.active.set(null);
+    this.draft = '';
+  }
+
   open(s: ContactSubmission): void {
+    this.error.set(null);
     this.draft = '';
     this.active.set(s);
     // Fetching marks it read server-side, so refresh the list to drop the unread styling.
@@ -233,7 +262,8 @@ export class ContactInboxComponent implements OnInit {
 
   sendReply(s: ContactSubmission): void {
     const body = this.draft.trim();
-    if (!body) return;
+    if (!body || this.busy()) return;
+    this.error.set(null);
     this.busy.set(true);
     this.api.reply(s.id, body).subscribe({
       next: updated => { this.draft = ''; this.active.set(updated); this.busy.set(false); this.load(); },
@@ -245,6 +275,7 @@ export class ContactInboxComponent implements OnInit {
   }
 
   markSent(s: ContactSubmission, index: number): void {
+    this.error.set(null);
     this.api.markReplySent(s.id, index).subscribe({
       next: updated => this.active.set(updated),
       error: () => this.error.set('Could not update that reply.'),
@@ -252,6 +283,7 @@ export class ContactInboxComponent implements OnInit {
   }
 
   setStatus(s: ContactSubmission, status: ContactStatus): void {
+    this.error.set(null);
     this.api.setStatus(s.id, status).subscribe({
       next: () => this.load(),
       error: () => this.error.set('Could not update the message.'),
@@ -260,6 +292,7 @@ export class ContactInboxComponent implements OnInit {
 
   remove(s: ContactSubmission): void {
     if (!confirm(`Delete the message from ${s.name}? This cannot be undone.`)) return;
+    this.error.set(null);
     this.api.remove(s.id).subscribe({
       next: () => { this.active.set(null); this.load(); },
       error: () => this.error.set('Could not delete the message.'),

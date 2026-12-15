@@ -433,7 +433,7 @@ interface SettingsImportPayload {
       background: var(--surface); color: var(--muted); font-size: 0.88rem; font-weight: 600; cursor: pointer; }
     .tab:hover { color: var(--text); border-color: var(--brand-border); }
     .tab.active { background: var(--brand); color: var(--brand-text); border-color: var(--brand); }
-    .tab-count { font-size: 0.72rem; padding: 0.1rem 0.42rem; border-radius: 999px; background: rgba(255,255,255,0.2); }
+    .tab-count { font-size: 0.72rem; padding: 0.1rem 0.42rem; border-radius: 999px; background: color-mix(in srgb, currentColor 18%, transparent); }
     .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1.5rem; box-shadow: var(--shadow-sm); }
     .card h2 { font-size: 1.05rem; margin: 1.25rem 0 0.75rem; color: var(--text); }
     .card h2:first-of-type { margin-top: 0; }
@@ -481,14 +481,10 @@ interface SettingsImportPayload {
     .btn-secondary { padding: 0.45rem 0.8rem; border: 1px solid var(--border-strong, var(--border)); border-radius: 6px;
       background: var(--surface-2, var(--surface)); color: var(--text); cursor: pointer; }
     .hidden-input { display: none; }
-    .btn-link { border: none; background: transparent; color: var(--brand); cursor: pointer; padding: 0; }
-    .btn-link.danger { color: var(--danger); }
     .foot { display: flex; align-items: center; gap: 1rem; margin-top: 1.5rem; }
-    .btn-primary { padding: 0.6rem 1.2rem; background: var(--brand); color: var(--brand-text); border: none; border-radius: 6px; cursor: pointer; }
-    .btn-primary:disabled { opacity: 0.6; cursor: default; }
+    .foot .btn-primary { padding: 0.6rem 1.2rem; }
     .updated { color: var(--faint); font-size: 0.8rem; }
-    .banner { background: var(--danger-soft); color: var(--danger); border: 1px solid var(--danger-border); border-radius: 6px; padding: 0.6rem 0.75rem; margin-bottom: 1rem; }
-    .banner.ok { background: var(--success-soft); color: var(--success); border-color: var(--success-border); }
+    .banner { margin-bottom: 1rem; }
   `]
 })
 export class SettingsComponent implements OnInit {

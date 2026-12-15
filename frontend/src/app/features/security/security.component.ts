@@ -219,7 +219,12 @@ import { createPasskey, createPasskeyErrorMessage, isPasskeySupported, ServerCre
             <label class="field"><span>Name for this device (optional)</span>
               <input class="input" type="text" name="pkname" maxlength="60" placeholder="e.g. MacBook Touch ID"
                      [(ngModel)]="newPasskeyName" [disabled]="passkeyBusy()" /></label>
-            <button class="btn-primary" type="button" [disabled]="passkeyBusy()" (click)="addPasskey()">
+            <!-- A passkey is a lasting way in, so adding one costs the password — the same bar as
+                 removing one or adding an authenticator. -->
+            <label class="field"><span>Confirm your password</span>
+              <input class="input" type="password" name="addpkpw" autocomplete="current-password"
+                     [(ngModel)]="addPasskeyPassword" [disabled]="passkeyBusy()" required /></label>
+            <button class="btn-primary" type="button" [disabled]="passkeyBusy() || !addPasskeyPassword" (click)="addPasskey()">
               {{ passkeyBusy() ? 'Waiting for device…' : 'Add a passkey' }}
             </button>
           }
@@ -236,29 +241,11 @@ import { createPasskey, createPasskeyErrorMessage, isPasskeySupported, ServerCre
     .card h2 { font-size: 1.1rem; margin: 0 0 1rem; }
     .field { display: block; margin-bottom: 1rem; }
     .field span { display: block; margin-bottom: 0.35rem; font-size: 0.85rem; color: var(--text); }
-    .input { width: 100%; padding: 0.6rem 0.75rem; border: 1px solid var(--border); border-radius: 6px; font-size: 1rem; }
-    .input:focus { outline: none; border-color: var(--brand-border); box-shadow: 0 0 0 2px var(--brand-soft); }
-    .btn-primary { padding: 0.6rem 1.1rem; background: var(--brand); color: var(--brand-text); border: none; border-radius: 6px; font-size: 1rem; cursor: pointer; }
-    .btn-primary:hover:not(:disabled) { background: #1663c7; }
-    .btn-primary:disabled, .btn-danger:disabled { opacity: 0.6; cursor: default; }
-    .btn-danger { padding: 0.6rem 1.1rem; background: var(--danger); color: var(--on-accent); border: none; border-radius: 6px; font-size: 1rem; cursor: pointer; }
-    .btn-danger:hover:not(:disabled) { background: var(--danger); }
-    .banner {
-      background: color-mix(in srgb, var(--danger) 16%, var(--surface));
-      color: var(--danger-soft);
-      border: 1px solid color-mix(in srgb, var(--danger-border) 45%, var(--border));
-      border-radius: 6px;
-      padding: 0.6rem 0.75rem;
-      margin-bottom: 1rem;
-      font-size: 0.9rem;
-    }
-    .banner.ok {
-      background: color-mix(in srgb, var(--success) 16%, var(--surface));
-      color: color-mix(in srgb, #8df0b5 86%, var(--surface));
-      border-color: color-mix(in srgb, var(--success-border) 48%, var(--border));
-    }
-    .ok-text { color: color-mix(in srgb, #7fe7ab 90%, var(--text)); }
-    .qr { display: block; width: 200px; height: 200px; margin: 0.5rem 0; border: 1px solid #eee; border-radius: 6px; }
+    /* .input, .btn-primary, .btn-danger and .banner (incl. .banner.ok) come from the shared,
+       token-based component layer in styles.css; only layout is adjusted here. */
+    .banner { margin-bottom: 1rem; }
+    .ok-text { color: var(--success); }
+    .qr { display: block; width: 200px; height: 200px; margin: 0.5rem 0; border: 1px solid var(--border); border-radius: 6px; }
     .secret { color: var(--text); }
     .secret code {
       display: inline-block;
@@ -288,7 +275,7 @@ import { createPasskey, createPasskeyErrorMessage, isPasskeySupported, ServerCre
     .hint { font-size: 0.8rem; color: var(--muted); margin: 0.25rem 0 0; }
     .muted { color: var(--muted); font-size: 0.9rem; }
     .pk-list { list-style: none; padding: 0; margin: 0 0 1rem; }
-    .pk-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; padding: 0.6rem 0; border-bottom: 1px solid #f0f0f0; }
+    .pk-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; padding: 0.6rem 0; border-bottom: 1px solid var(--border); }
     .pk-icon { font-size: 1.2rem; }
     .pk-meta { display: flex; flex-direction: column; flex: 1; }
     .pk-meta small { color: var(--muted); font-size: 0.78rem; }
@@ -528,6 +515,8 @@ export class SecurityComponent implements OnInit {
   readonly passkeyMessage = signal<string | null>(null);
   readonly passkeyOk = signal(false);
   newPasskeyName = '';
+  /** Step-up password for adding a passkey; cleared after every attempt. */
+  addPasskeyPassword = '';
   /** Id of the passkey currently awaiting a step-up password confirmation, if any. */
   readonly removingId = signal<string | null>(null);
   removePassword = '';
@@ -563,10 +552,14 @@ export class SecurityComponent implements OnInit {
 
   /** Registers a new passkey on this device via a WebAuthn create() ceremony. */
   async addPasskey(): Promise<void> {
+    if (!this.addPasskeyPassword) return;
+    const password = this.addPasskeyPassword;
+    // Do not keep the password around longer than the begin call needs it.
+    this.addPasskeyPassword = '';
     this.passkeyBusy.set(true);
     this.passkeyMessage.set(null);
     try {
-      const begin = await firstValueFrom(this.auth.passkeyRegisterBegin());
+      const begin = await firstValueFrom(this.auth.passkeyRegisterBegin(password));
       const attestation = await createPasskey(begin.options as unknown as ServerCredentialOptions);
       const created = await firstValueFrom(
         this.auth.passkeyRegisterComplete(begin.handle, this.newPasskeyName.trim() || null, attestation));

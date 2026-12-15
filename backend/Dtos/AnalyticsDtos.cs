@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace Admin.Api.Dtos;
 
 public sealed record WebsiteOptionDto(
@@ -55,10 +57,13 @@ public sealed record WebsiteDashboardDto(
     WebsiteDetailsDto Details
 );
 
+// Anonymous beacon payload: every field is bounded so one request cannot write an oversized document.
+// Attributes sit on the constructor parameters (no `property:` target): MVC validates positional records
+// through their parameters and throws if validation metadata is placed on the properties instead.
 public sealed record TrackVisitRequest(
-    string WebsiteKey,
-    string? Path,
-    string? Referrer
+    [Required, MaxLength(64)] string WebsiteKey,
+    [MaxLength(300)] string? Path,
+    [MaxLength(500)] string? Referrer
 );
 
 public sealed record WebsiteTrafficRankDto(

@@ -176,8 +176,6 @@ const ADMIN_WEBSITE_KEY = 'admin';
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem; }
     .field.wide { grid-column: 1 / -1; }
     .field span { display: block; margin-bottom: 0.3rem; font-size: 0.8rem; color: var(--muted); }
-    .input { width: 100%; padding: 0.5rem 0.6rem; border: 1px solid var(--border); border-radius: 6px; font-size: 0.95rem; background: var(--bg); color: var(--text); }
-    .input:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 25%, transparent); }
     .configurator { margin: 1.1rem 0; padding: 0.9rem; border: 1px dashed var(--border); border-radius: 8px; background: var(--bg); }
     .picker { max-width: 360px; }
     .site-perms { margin-top: 0.9rem; display: flex; flex-direction: column; gap: 0.7rem; }
@@ -192,22 +190,16 @@ const ADMIN_WEBSITE_KEY = 'admin';
     .grant-head strong { color: var(--text); font-size: 0.92rem; }
     .grant-perms { display: flex; flex-wrap: wrap; gap: 0.4rem; }
     .form-actions { display: flex; gap: 0.6rem; margin-top: 1rem; }
-    .btn-primary { padding: 0.5rem 1rem; background: var(--brand); color: var(--brand-text); border: none; border-radius: 6px; cursor: pointer; }
-    .btn-primary:disabled, .btn-secondary:disabled { opacity: 0.55; cursor: default; }
-    .btn-secondary { padding: 0.45rem 0.8rem; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
     .table-scroll { overflow-x: auto; }
     td { text-align: left; padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--border); font-size: 0.9rem; color: var(--text); }
-    .badge { display: inline-block; background: color-mix(in srgb, var(--brand) 14%, var(--surface)); color: var(--brand); border-radius: 10px; padding: 0.1rem 0.55rem; font-size: 0.78rem; }
-    .badge.sys { background: color-mix(in srgb, var(--brand) 18%, var(--surface)); color: var(--brand); margin-left: 0.4rem; font-size: 0.72rem; }
+    .badge.sys { margin-left: 0.4rem; }
     .scope-chip { display: flex; align-items: center; gap: 0.5rem; background: color-mix(in srgb, var(--brand) 10%, var(--surface)); border: 1px solid var(--brand-border); border-radius: 8px; padding: 0.5rem 0.8rem; margin-bottom: 1rem; font-size: 0.86rem; }
     .scope-chip a { color: var(--brand); text-decoration: none; margin-left: auto; }
-    .linkish { background: none; border: none; color: var(--brand); cursor: pointer; padding: 0 0.3rem; }
-    .linkish.danger { color: var(--danger); }
+    .linkish { padding: 0 0.3rem; }
     .view-row td { background: var(--bg); }
     .view-panel { display: flex; flex-direction: column; gap: 0.6rem; }
     .muted-inline { font-size: 0.85rem; color: var(--muted); }
-    .banner { background: color-mix(in srgb, var(--danger) 12%, var(--surface)); color: var(--danger); border: 1px solid color-mix(in srgb, var(--danger-border) 30%, var(--border)); border-radius: 6px; padding: 0.6rem 0.75rem; margin-bottom: 1rem; }
-    .banner.ok { background: color-mix(in srgb, var(--success) 12%, var(--surface)); color: var(--success); border-color: color-mix(in srgb, var(--success-border) 30%, var(--border)); }
+    .banner { margin-bottom: 1rem; }
   `]
 })
 export class RolesComponent implements OnInit {
@@ -385,6 +377,7 @@ export class RolesComponent implements OnInit {
 
   remove(r: CustomRoleView): void {
     if (r.isSystem) return;
+    if (!confirm(`Delete role "${r.name}"? Users and groups holding it lose its permissions.`)) return;
     this.busy.set(true);
     this.api.deleteRole(r.id).subscribe({
       next: () => { this.busy.set(false); this.succeed('Role deleted.'); this.reload(); },

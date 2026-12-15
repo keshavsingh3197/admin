@@ -22,11 +22,11 @@
       </p>
     </div>
 
-    <div *ngIf="successMessage" class="alert alert-success">
+    <div *ngIf="successMessage" class="banner ok" role="status">
       ✅ {{ successMessage }}
     </div>
 
-    <div *ngIf="errorMessage" class="alert alert-danger">
+    <div *ngIf="errorMessage" class="banner" role="alert">
       ⚠️ {{ errorMessage }}
     </div>
 
@@ -40,7 +40,7 @@
           name="email"
           placeholder="your.email@example.com"
           required
-          class="form-control"
+          class="input"
         />
       </div>
 
@@ -52,11 +52,11 @@
           name="reason"
           rows="3"
           placeholder="Let us know why you're leaving (optional)..."
-          class="form-control"
+          class="input"
         ></textarea>
       </div>
 
-      <button type="submit" [disabled]="isSubmitting || !email" class="submit-btn">
+      <button type="submit" [disabled]="isSubmitting || !email" class="btn-danger submit-btn">
         <span *ngIf="!isSubmitting">Submit Deletion Request</span>
         <span *ngIf="isSubmitting">Processing Request...</span>
       </button>

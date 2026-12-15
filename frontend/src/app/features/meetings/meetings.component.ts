@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
@@ -23,6 +23,8 @@ interface MonthCell {
 
 const VIEW_KEY = 'admin.meetings.view';
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+/** How long an error toast stays up before clearing itself, in milliseconds. */
+const ERROR_TOAST_MS = 6_000;
 
 /**
  * The meeting calendar: an agenda of what's coming up or a month grid, a form to schedule one, and a
@@ -49,20 +51,20 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
             <label class="chk"><input type="checkbox" [(ngModel)]="includePast" (ngModelChange)="load()" /> Show past</label>
           }
           @if (canAskForAlerts()) {
-            <button class="btn secondary sm" (click)="enableAlerts()" title="Show reminders as desktop notifications">
+            <button class="btn-secondary btn-sm" (click)="enableAlerts()" title="Show reminders as desktop notifications">
               🔔 Alerts</button>
           }
-          <button class="btn primary sm" (click)="openForm()">＋ Schedule</button>
+          <button class="btn-primary btn-sm" (click)="openForm()">＋ Schedule</button>
         </div>
       </header>
 
       @if (view() === 'calendar') {
         <section class="cal">
           <header class="cal-head">
-            <button class="btn secondary xs" (click)="shiftMonth(-1)" aria-label="Previous month">‹</button>
+            <button class="btn-secondary btn-sm" (click)="shiftMonth(-1)" aria-label="Previous month">‹</button>
             <strong>{{ monthLabel() }}</strong>
-            <button class="btn secondary xs" (click)="shiftMonth(1)" aria-label="Next month">›</button>
-            <button class="btn secondary xs today" (click)="goToday()">Today</button>
+            <button class="btn-secondary btn-sm" (click)="shiftMonth(1)" aria-label="Next month">›</button>
+            <button class="btn-secondary btn-sm today" (click)="goToday()">Today</button>
           </header>
           <div class="cal-grid">
             @for (d of weekdayNames; track d) { <span class="cal-dow">{{ d }}</span> }
@@ -110,10 +112,10 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
               </div>
               <div class="ops">
                 @if (m.canJoin && m.status !== 'cancelled') {
-                  <button class="btn primary xs" [disabled]="calls.busy()"
+                  <button class="btn-primary btn-sm" [disabled]="calls.busy()"
                           (click)="join(m); $event.stopPropagation()">Join</button>
                 }
-                <button class="btn secondary xs" (click)="open(m); $event.stopPropagation()">Details</button>
+                <button class="btn-secondary btn-sm" (click)="open(m); $event.stopPropagation()">Details</button>
               </div>
             </article>
           }
@@ -123,11 +125,11 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
       <!-- Details panel: everything about one meeting, plus the things you do to it. -->
       @if (selected(); as m) {
-        <div class="overlay" (click)="closeDetails()">
-          <div class="panel wide" (click)="$event.stopPropagation()">
+        <div class="overlay" (click)="closeDetails()" (keydown.escape)="closeDetails()">
+          <div class="panel wide" role="dialog" aria-modal="true" aria-labelledby="meeting-details-title" (click)="$event.stopPropagation()">
             <header class="p-head">
-              <span class="p-title">{{ m.media === 'video' ? '📹' : '📞' }} {{ m.title }}</span>
-              <button class="icon-btn" (click)="closeDetails()" aria-label="Close">✕</button>
+              <span class="p-title" id="meeting-details-title"><span aria-hidden="true">{{ m.media === 'video' ? '📹' : '📞' }}</span> {{ m.title }}</span>
+              <button #dialogFocus class="icon-btn" type="button" (click)="closeDetails()" aria-label="Close"><span aria-hidden="true">✕</span></button>
             </header>
 
             <div class="p-body pad">
@@ -158,8 +160,8 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
                 <dt>Meeting link</dt>
                 <dd class="link-row">
-                  <input class="input" readonly [value]="api.linkFor(m.id)" (click)="selectAll($event)" />
-                  <button class="btn secondary xs" (click)="copyLink(m)">{{ copied() ? 'Copied' : 'Copy' }}</button>
+                  <input class="input" readonly aria-label="Meeting link" [value]="api.linkFor(m.id)" (click)="selectAll($event)" />
+                  <button class="btn-secondary btn-sm" (click)="copyLink(m)">{{ copied() ? 'Copied' : 'Copy' }}</button>
                 </dd>
               </dl>
 
@@ -174,26 +176,26 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
                   }
                   @if (!addableFor(m).length) { <p class="muted pad">Everyone available is already invited.</p> }
                   <div class="add-ops">
-                    <button class="btn primary xs" [disabled]="!picked().length" (click)="addPeople(m)">Add</button>
-                    <button class="btn secondary xs" (click)="addingPeople.set(false)">Done</button>
+                    <button class="btn-primary btn-sm" [disabled]="!picked().length" (click)="addPeople(m)">Add</button>
+                    <button class="btn-secondary btn-sm" (click)="addingPeople.set(false)">Done</button>
                   </div>
                 </div>
               }
 
-              @if (detailError()) { <p class="err">{{ detailError() }}</p> }
+              @if (detailError()) { <p class="err" role="alert">{{ detailError() }}</p> }
             </div>
 
             <footer class="p-foot wrap">
               @if (m.canJoin && m.status !== 'cancelled') {
-                <button class="btn primary sm" [disabled]="calls.busy()" (click)="join(m)">Join call</button>
+                <button class="btn-primary btn-sm" [disabled]="calls.busy()" (click)="join(m)">Join call</button>
               }
               @if (m.isOwner && m.status !== 'cancelled') {
-                <button class="btn secondary sm" (click)="openForm(m)">Edit</button>
-                <button class="btn secondary sm" (click)="addingPeople.set(!addingPeople())">＋ Participants</button>
-                <button class="btn secondary sm" (click)="cancel(m)">Cancel meeting</button>
+                <button class="btn-secondary btn-sm" (click)="openForm(m)">Edit</button>
+                <button class="btn-secondary btn-sm" (click)="addingPeople.set(!addingPeople())">＋ Participants</button>
+                <button class="btn-secondary btn-sm" (click)="cancel(m)">Cancel meeting</button>
               }
               @if (m.isOwner) {
-                <button class="btn danger sm" (click)="remove(m)">Delete</button>
+                <button class="btn-danger btn-sm" (click)="remove(m)">Delete</button>
               }
             </footer>
           </div>
@@ -201,15 +203,15 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
       }
 
       @if (formOpen()) {
-        <div class="overlay" (click)="formOpen.set(false)">
-          <div class="panel" (click)="$event.stopPropagation()">
+        <div class="overlay" (click)="formOpen.set(false)" (keydown.escape)="formOpen.set(false)">
+          <div class="panel" role="dialog" aria-modal="true" aria-labelledby="meeting-form-title" (click)="$event.stopPropagation()">
             <header class="p-head">
-              <span class="p-title">{{ editing() ? 'Edit meeting' : 'Schedule a meeting' }}</span>
-              <button class="icon-btn" (click)="formOpen.set(false)">✕</button>
+              <span class="p-title" id="meeting-form-title">{{ editing() ? 'Edit meeting' : 'Schedule a meeting' }}</span>
+              <button class="icon-btn" type="button" (click)="formOpen.set(false)" aria-label="Close"><span aria-hidden="true">✕</span></button>
             </header>
             <div class="p-body pad">
               <label class="f">Title
-                <input class="input" [(ngModel)]="form.title" name="title" placeholder="What's it about?" />
+                <input #dialogFocus class="input" [(ngModel)]="form.title" name="title" placeholder="What's it about?" />
               </label>
               <label class="f">Notes
                 <textarea class="input" rows="2" [(ngModel)]="form.description" name="description"
@@ -255,14 +257,19 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
               </div>
             </div>
             <footer class="p-foot">
-              @if (formError()) { <span class="err">{{ formError() }}</span> }
-              <button class="btn primary sm" (click)="save()">{{ editing() ? 'Save' : 'Schedule' }}</button>
+              @if (formError()) { <span class="err" role="alert">{{ formError() }}</span> }
+              <button class="btn-primary btn-sm" (click)="save()">{{ editing() ? 'Save' : 'Schedule' }}</button>
             </footer>
           </div>
         </div>
       }
 
-      @if (error()) { <div class="toast">{{ error() }}</div> }
+      @if (error()) {
+        <div class="toast" role="alert">
+          <span>{{ error() }}</span>
+          <button type="button" class="toast-close" aria-label="Dismiss" (click)="error.set(null)"><span aria-hidden="true">✕</span></button>
+        </div>
+      }
     </div>
   `,
   styles: [`
@@ -336,18 +343,10 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     .tag.live { background: var(--success-soft); color: var(--success); border-color: var(--success-border); }
     .ops { display: flex; gap: .3rem; }
     .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; background: var(--faint); }
-    .dot.online { background: #2ecc71; } .dot.idle { background: #f1c40f; }
+    .dot.online { background: var(--success); } .dot.idle { background: var(--warning); }
     .chk { display: inline-flex; align-items: center; gap: .4rem; color: var(--muted); font-size: .85rem; }
-    .btn { display: inline-flex; align-items: center; gap: .4rem; border: 1px solid transparent;
-           border-radius: 7px; padding: .5rem .85rem; font-size: .88rem; cursor: pointer; }
-    .btn.sm { padding: .35rem .7rem; font-size: .82rem; } .btn.xs { padding: .25rem .55rem; font-size: .78rem; }
-    .btn.primary { background: var(--brand); color: var(--brand-text); }
-    .btn.secondary { background: var(--bg); color: var(--text); border-color: var(--border); }
-    .btn.danger { background: transparent; color: var(--danger); border-color: color-mix(in srgb, var(--danger-border) 40%, transparent); }
-    .btn:disabled { opacity: .5; cursor: default; }
-    .icon-btn { background: var(--bg); border: 1px solid var(--border); border-radius: 7px; width: 30px; height: 30px; cursor: pointer; }
     .overlay { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
-               background: color-mix(in srgb, #0a1020 55%, transparent); backdrop-filter: blur(2px); }
+               background: var(--overlay); backdrop-filter: blur(2px); }
     .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
              width: min(520px, 94%); max-height: 88vh; display: flex; flex-direction: column; overflow: hidden; }
     .p-head, .p-foot { display: flex; align-items: center; justify-content: space-between; gap: .5rem;
@@ -358,8 +357,6 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     .f { display: flex; flex-direction: column; gap: .2rem; font-size: .82rem; color: var(--muted); flex: 1; }
     .f.narrow { max-width: 110px; }
     .row { display: flex; gap: .6rem; }
-    .input { padding: .45rem .6rem; border: 1px solid var(--border); border-radius: 8px;
-             background: var(--bg); color: var(--text); font-size: .88rem; width: 100%; box-sizing: border-box; }
     .invitees { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 8px;
                 max-height: 180px; overflow: auto; }
     .lbl { font-size: .78rem; color: var(--muted); padding: .4rem .6rem; border-bottom: 1px solid var(--border); }
@@ -370,8 +367,10 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     .pick { width: 1rem; }
     .err { color: var(--danger); font-size: .8rem; }
     .muted { color: var(--muted); } .pad { padding: 1rem; }
-    .toast { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); background: var(--danger-soft);
+    .toast { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); display: flex; align-items: center;
+             gap: .6rem; max-width: min(560px, 92vw); background: var(--danger-soft);
              color: var(--danger); border: 1px solid var(--danger-border); border-radius: 8px; padding: .6rem 1rem; z-index: 50; }
+    .toast-close { background: none; border: none; color: inherit; cursor: pointer; padding: 0 .2rem; font: inherit; }
     @media (max-width: 640px) { .card { grid-template-columns: 1fr; } .row { flex-direction: column; } }
   `],
 })
@@ -494,9 +493,19 @@ export class MeetingsComponent {
     try { await Notification.requestPermission(); } catch { /* denied or unsupported */ }
   }
 
+  /** The first control of whichever dialog is open; focused so keyboard users land inside it. */
+  private readonly dialogFocus = viewChild<ElementRef<HTMLElement>>('dialogFocus');
+
   constructor() {
     // Runs once on init, then whenever the hub reports a meeting changed (created, edited, cancelled).
     effect(() => { this.chat.meetingsDirty(); this.load(); });
+    effect(() => this.dialogFocus()?.nativeElement.focus());
+    // An error toast clears itself after a few seconds (it can also be dismissed straight away).
+    effect(onCleanup => {
+      if (!this.error()) return;
+      const timer = setTimeout(() => this.error.set(null), ERROR_TOAST_MS);
+      onCleanup(() => clearTimeout(timer));
+    });
 
     // ?meeting=<id> is the shareable meeting link: open that meeting's details straight away.
     const shared = this.route.snapshot.queryParamMap.get('meeting');

@@ -75,13 +75,25 @@ public sealed class OAuthStateService
         return IsFamilyUrl(raw) ? uri.GetLeftPart(UriPartial.Authority) : null;
     }
 
-    /// <summary>Absolute https (or http://localhost in dev) on the keshavsingh.in family — the same
-    /// allowlist the login page applies client-side to <c>?return=</c>. Allowlist, not denylist:
-    /// these values become redirect targets, so anything else is rejected outright.</summary>
-    public static bool IsFamilyUrl(string? value)
+    /// <summary>
+    /// Whether <c>localhost</c> origins are accepted as redirect targets. Set once at startup from
+    /// <c>IHostEnvironment.IsDevelopment()</c> (the same gate CORS uses); defaults to <c>false</c> so
+    /// production fails closed — otherwise a post-login redirect carrying a 2FA step token could be
+    /// bound to whatever is listening on the victim's localhost.
+    /// </summary>
+    public static bool AllowLocalhost { get; set; }
+
+    /// <summary>Absolute https (or http://localhost when <see cref="AllowLocalhost"/>, i.e. in dev)
+    /// on the keshavsingh.in family — the same allowlist the login page applies client-side to
+    /// <c>?return=</c>. Allowlist, not denylist: these values become redirect targets, so anything
+    /// else is rejected outright.</summary>
+    public static bool IsFamilyUrl(string? value) => IsFamilyUrl(value, AllowLocalhost);
+
+    /// <inheritdoc cref="IsFamilyUrl(string?)"/>
+    public static bool IsFamilyUrl(string? value, bool allowLocalhost)
     {
         if (string.IsNullOrWhiteSpace(value) || !Uri.TryCreate(value, UriKind.Absolute, out var uri)) return false;
-        var isLocalhost = uri.Host == "localhost";
+        var isLocalhost = allowLocalhost && uri.Host == "localhost";
         if (uri.Scheme != Uri.UriSchemeHttps && !(isLocalhost && uri.Scheme == Uri.UriSchemeHttp)) return false;
         return isLocalhost || uri.Host == "keshavsingh.in"
             || uri.Host.EndsWith(".keshavsingh.in", StringComparison.OrdinalIgnoreCase);

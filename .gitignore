@@ -444,3 +444,9 @@ frontend/.angular/
 backend/bin/
 backend/obj/
 out/
+
+# Local build output and stray root npm artifacts
+/publish_out/
+/.angular/
+/node_modules/
+/package-lock.json

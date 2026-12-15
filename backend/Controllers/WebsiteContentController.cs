@@ -3,6 +3,7 @@ using Admin.Api.Models;
 using Admin.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Admin.Api.Controllers;
 
@@ -55,6 +56,7 @@ public sealed class WebsiteContentController : ControllerBase
     /// </summary>
     [HttpGet("public/{siteKey}/{contentKey}")]
     [AllowAnonymous]
+    [EnableRateLimiting("public-config")]
     public async Task<ActionResult<PublicWebsiteContentView>> Public(string siteKey, string contentKey,
         [FromQuery] string? locale, CancellationToken ct)
     {

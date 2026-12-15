@@ -226,7 +226,7 @@ type Tab = 'ecosystem' | 'website' | 'identity';
       gap: 1rem;
       padding: 1.25rem;
       border-radius: 10px;
-      background: linear-gradient(130deg, color-mix(in srgb, var(--brand) 28%, #0c1c31), color-mix(in srgb, var(--brand) 62%, #18375c));
+      background: linear-gradient(130deg, var(--brand-strong), var(--brand));
       color: var(--brand-text);
     }
     .hero h1 { margin: 0 0 0.25rem; }
@@ -234,12 +234,12 @@ type Tab = 'ecosystem' | 'website' | 'identity';
     .controls { display: grid; gap: 0.4rem; min-width: 260px; }
     .controls label { font-size: 0.85rem; opacity: 0.9; }
     .controls select, .refresh-btn {
-      border: 1px solid rgba(255,255,255,0.45);
+      border: 1px solid var(--border-strong);
       border-radius: 6px;
       padding: 0.55rem 0.65rem;
       font-size: 0.95rem;
-      background: rgba(255,255,255,0.93);
-      color: #102a43;
+      background: var(--surface);
+      color: var(--text);
     }
     .refresh-btn { cursor: pointer; }
     .tabs { display: flex; gap: 0.4rem; border-bottom: 1px solid var(--border); }
@@ -382,15 +382,15 @@ type Tab = 'ecosystem' | 'website' | 'identity';
     .bar-col { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; }
     .bar-val { font-size: 0.78rem; color: var(--muted); font-weight: 600; }
     .bar-track { width: 100%; max-width: 44px; height: 110px; background: color-mix(in srgb, var(--surface) 75%, var(--bg)); border: 1px solid var(--border); border-radius: 6px; display: flex; align-items: flex-end; overflow: hidden; }
-    .bar-fill { width: 100%; background: var(--accent, #2563eb); min-height: 2px; transition: height 0.25s ease; }
+    .bar-fill { width: 100%; background: var(--brand); min-height: 2px; transition: height 0.25s ease; }
     .bar-lbl { font-size: 0.74rem; color: var(--muted); }
     .rank-list { display: grid; gap: 0.6rem; }
     .rank-row { display: grid; gap: 0.25rem; }
     .rank-head { display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.86rem; flex-wrap: wrap; }
-    .site-link { background: none; border: none; padding: 0; color: var(--accent, #2563eb); font-weight: 600; cursor: pointer; text-align: left; }
+    .site-link { background: none; border: none; padding: 0; color: var(--brand); font-weight: 600; cursor: pointer; text-align: left; }
     .site-link:hover { text-decoration: underline; }
     .rank-track { width: 100%; height: 8px; border-radius: 999px; background: color-mix(in srgb, var(--surface) 75%, var(--bg)); overflow: hidden; }
-    .rank-fill { height: 100%; border-radius: 999px; background: var(--accent, #2563eb); transition: width 0.25s ease; }
+    .rank-fill { height: 100%; border-radius: 999px; background: var(--brand); transition: width 0.25s ease; }
 
     @media (max-width: 720px) {
       .hero { align-items: stretch; flex-direction: column; }
@@ -496,12 +496,16 @@ export class AnalyticsComponent implements OnInit {
     this.loadingDashboard.set(true);
     this.error.set('');
     this.analytics.getDashboard(websiteKey).subscribe({
+      // A slower response for a site the user has already switched away from must not overwrite
+      // the dashboard of the site now selected.
       next: (dashboard) => {
+        if (websiteKey !== this.selectedKey()) return;
         this.dashboard.set(dashboard);
         this.selectedMetric.set('visitsLast24h');
         this.loadingDashboard.set(false);
       },
       error: () => {
+        if (websiteKey !== this.selectedKey()) return;
         this.loadingDashboard.set(false);
         this.dashboard.set(null);
         this.error.set('Unable to load analytics for the selected website.');

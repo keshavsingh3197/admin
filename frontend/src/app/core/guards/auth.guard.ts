@@ -7,6 +7,18 @@ import { EffectiveAccess } from '../models/rbac.models';
 import { Role } from '../models/auth.models';
 
 /**
+ * True when the signed-in account is a MobileUser-only account (no Admin/Editor role). Those
+ * accounts are provisioned for the mobile app and must never use the admin SPA, so every route
+ * guard that lets a user through applies this check (adminGuard is covered by requiring Admin).
+ */
+export function isRestrictedMobile(auth: AuthService): boolean {
+  const u = auth.user();
+  if (!u) return false;
+  const r = u.roles || [];
+  return r.includes('MobileUser') && !r.includes('Admin') && !r.includes('Editor');
+}
+
+/**
  * Blocks a route unless a session is active. If the in-memory session is empty (e.g. after a
  * full page reload), it tries a single silent SSO exchange of the shared cookie first, so a
  * user who is already signed in at any *.keshavsingh.in site lands here without a second login.
@@ -16,15 +28,8 @@ export const authGuard: CanActivateFn = (_route: ActivatedRouteSnapshot, state: 
   const auth = inject(AuthService);
   const router = inject(Router);
 
-  const isRestrictedMobile = () => {
-    const u = auth.user();
-    if (!u) return false;
-    const r = u.roles || [];
-    return r.includes('MobileUser') && !r.includes('Admin') && !r.includes('Editor');
-  };
-
   if (auth.isAuthenticated()) {
-    if (isRestrictedMobile()) {
+    if (isRestrictedMobile(auth)) {
       auth.forceClear();
       return of(router.createUrlTree(['/login'], { queryParams: { error: 'mobile_only' } }));
     }
@@ -33,7 +38,7 @@ export const authGuard: CanActivateFn = (_route: ActivatedRouteSnapshot, state: 
 
   return auth.session().pipe(
     map(() => {
-      if (isRestrictedMobile()) {
+      if (isRestrictedMobile(auth)) {
         auth.forceClear();
         return router.createUrlTree(['/login'], { queryParams: { error: 'mobile_only' } });
       }
@@ -91,11 +96,16 @@ export const pagePermissionGuard = (permissionKey: string): CanActivateFn =>
         ? true
         : router.createUrlTree(['/'], { queryParams: { denied: permissionKey } });
 
-    const checkPermission = () =>
-      rbac.me().pipe(
+    const checkPermission = () => {
+      if (isRestrictedMobile(auth)) {
+        auth.forceClear();
+        return of(router.createUrlTree(['/login'], { queryParams: { error: 'mobile_only' } }));
+      }
+      return rbac.me().pipe(
         map(decide),
         catchError(() => of(router.createUrlTree(['/'], { queryParams: { denied: permissionKey } }))),
       );
+    };
 
     if (auth.isAuthenticated()) return checkPermission();
 

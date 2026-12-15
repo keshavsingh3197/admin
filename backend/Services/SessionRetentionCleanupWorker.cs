@@ -28,12 +28,15 @@ public sealed class SessionRetentionCleanupWorker : BackgroundService
                 var sessionDeleted = await sessionCleanup.CleanupAsync(stoppingToken);
                 var visitDeleted = await visitCleanup.CleanupOldAsync(stoppingToken);
                 var auditDeleted = await dataRetention.PurgeExpiredAsync(DataRetentionService.LoginLogsDomain, stoppingToken);
+                // The administrative trail has its own (longer) window, AdminAuditRetentionDays; the
+                // purge is scoped to "admin." events so it never touches sign-in rows and vice versa.
+                var adminAuditDeleted = await dataRetention.PurgeExpiredAsync(DataRetentionService.AdminActionsDomain, stoppingToken);
 
-                if (sessionDeleted > 0 || visitDeleted > 0 || auditDeleted > 0)
+                if (sessionDeleted > 0 || visitDeleted > 0 || auditDeleted > 0 || adminAuditDeleted > 0)
                 {
                     _logger.LogInformation(
-                        "Cleanup removed {SessionDeleted} refresh tokens, {VisitDeleted} visit records, and {AuditDeleted} login audit records.",
-                        sessionDeleted, visitDeleted, auditDeleted);
+                        "Cleanup removed {SessionDeleted} refresh tokens, {VisitDeleted} visit records, {AuditDeleted} login audit records, and {AdminAuditDeleted} administrative audit records.",
+                        sessionDeleted, visitDeleted, auditDeleted, adminAuditDeleted);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

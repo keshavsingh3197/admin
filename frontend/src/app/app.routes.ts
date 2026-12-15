@@ -180,17 +180,16 @@ export const routes: Routes = [
       import('./features/groups/groups.component').then((m) => m.GroupsComponent),
   },
   {
+    // Same gate as the nav entry (permissionKey 'page.familyDevices'), so the page is not reachable
+    // by URL for a user the sidebar hides it from. Admin always passes.
     path: 'family-devices',
-    canActivate: [authGuard],
+    canActivate: [pagePermissionGuard('page.familyDevices')],
     loadComponent: () =>
       import('./features/family-devices/family-devices.component').then((m) => m.FamilyDevicesComponent),
   },
-  {
-    path: 'search',
-    canActivate: [authGuard],
-    loadComponent: () =>
-      import('./features/search/search.component').then((m) => m.SearchComponent),
-  },
+  // The standalone search page was retired: the ⌘K command palette calls the same /api/search
+  // endpoint. Old bookmarks land on the dashboard instead of a 404.
+  { path: 'search', pathMatch: 'full', redirectTo: '' },
   /**
    * Languages, translations and the runtime config registry. Editors may translate; only an Admin can
    * add a language or change a config key, which the API enforces per endpoint — this guard is the

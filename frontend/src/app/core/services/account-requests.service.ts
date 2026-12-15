@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
+import { silentHttpContext } from '../interceptors/loading.interceptor';
 
 export type AccountRequestStatus = 'Pending' | 'Approved' | 'Rejected';
 
@@ -53,8 +54,12 @@ export class AccountRequestsService {
     return this.http.get<AccountRequest[]>(`${this.base}/admin`, { params });
   }
 
-  summary(): Observable<AccountRequestSummary> {
-    return this.http.get<AccountRequestSummary>(`${this.base}/admin/summary`);
+  /** Pending/total for the queue badge. `silent` keeps a background count out of the global loader. */
+  summary(opts?: { silent?: boolean }): Observable<AccountRequestSummary> {
+    return this.http.get<AccountRequestSummary>(
+      `${this.base}/admin/summary`,
+      opts?.silent ? { context: silentHttpContext() } : undefined,
+    );
   }
 
   approve(id: string, roles?: string[], note?: string): Observable<void> {

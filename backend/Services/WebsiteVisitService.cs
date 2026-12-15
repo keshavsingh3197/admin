@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using Admin.Api.Dtos;
 using Admin.Api.Models;
 using MongoDB.Driver;
@@ -32,8 +33,8 @@ public sealed class WebsiteVisitService
         {
             WebsiteKey = websiteKey,
             Path = NormalizePath(path),
-            Country = string.IsNullOrWhiteSpace(country) ? "Unknown" : country.Trim().ToUpperInvariant(),
-            Referrer = string.IsNullOrWhiteSpace(referrer) ? null : referrer.Trim(),
+            Country = NormalizeCountry(country),
+            Referrer = NormalizeReferrer(referrer),
             VisitorKey = visitorKey,
             Timestamp = DateTime.UtcNow,
         };
@@ -98,8 +99,18 @@ public sealed class WebsiteVisitService
         var since7d = now.Date.AddDays(-6);
         var since24h = now.AddHours(-24);
 
+        // Only the fields the overview groups on are read, so the 7-day scan does not also pull every
+        // referrer and other per-visit detail into memory.
+        var overviewProjection = Builders<WebsiteVisit>.Projection
+            .Include(x => x.Timestamp)
+            .Include(x => x.WebsiteKey)
+            .Include(x => x.Path)
+            .Include(x => x.Country)
+            .Include(x => x.VisitorKey);
+
         var visits7d = await _visits
             .Find(Builders<WebsiteVisit>.Filter.Gte(x => x.Timestamp, since7d))
+            .Project<WebsiteVisit>(overviewProjection)
             .ToListAsync(ct);
 
         var visits24h = visits7d.Where(x => x.Timestamp >= since24h).ToList();
@@ -191,6 +202,30 @@ public sealed class WebsiteVisitService
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(source));
         return Convert.ToHexString(bytes)[..16];
     }
+
+    /// <summary>
+    /// Only an ISO 3166-1 alpha-2 code is stored; anything else in the (client-settable) country header
+    /// becomes "Unknown".
+    /// </summary>
+    private static string NormalizeCountry(string? country)
+    {
+        var code = country?.Trim().ToUpperInvariant();
+        return code is not null && CountryCodePattern.IsMatch(code) ? code : "Unknown";
+    }
+
+    /// <summary>
+    /// Keeps only the referrer's scheme and host. The path and query string can carry personal data
+    /// (search terms, tokens, email addresses) and are unbounded, so they are never stored.
+    /// </summary>
+    private static string? NormalizeReferrer(string? referrer)
+    {
+        if (string.IsNullOrWhiteSpace(referrer)) return null;
+        if (!Uri.TryCreate(referrer.Trim(), UriKind.Absolute, out var uri)) return null;
+        if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return null;
+        return uri.GetLeftPart(UriPartial.Authority);
+    }
+
+    private static readonly Regex CountryCodePattern = new("^[A-Z]{2}$", RegexOptions.CultureInvariant);
 
     private static string NormalizePath(string? path)
     {

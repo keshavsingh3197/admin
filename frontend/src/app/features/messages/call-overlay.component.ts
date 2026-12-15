@@ -189,7 +189,7 @@ import { PeerView } from '../../core/models/call.models';
       position: fixed; right: 1rem; bottom: 1rem; z-index: 60; width: min(340px, calc(100vw - 2rem));
       display: flex; flex-direction: column; gap: .7rem; padding: .9rem 1rem;
       background: var(--surface); color: var(--text); border: 1px solid var(--border);
-      border-radius: 14px; box-shadow: 0 10px 30px color-mix(in srgb, #0a1020 25%, transparent);
+      border-radius: 14px; box-shadow: var(--shadow-lg);
       max-height: calc(100vh - 2rem); overflow: auto;
     }
     .call-card.wide { width: min(680px, calc(100vw - 2rem)); }
@@ -210,7 +210,7 @@ import { PeerView } from '../../core/models/call.models';
     .tag { font-size: .68rem; background: var(--surface); border: 1px solid var(--border);
            border-radius: 99px; padding: 0 .35rem; font-style: normal; color: var(--muted); }
     .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--faint); }
-    .dot.on { background: #2ecc71; } .dot.ring { background: #f1c40f; }
+    .dot.on { background: var(--success); } .dot.ring { background: var(--warning); }
 
     .add { position: relative; }
     .search { width: 100%; box-sizing: border-box; padding: .35rem .5rem; font-size: .82rem;
@@ -242,11 +242,11 @@ import { PeerView } from '../../core/models/call.models';
     .meters { display: flex; align-items: center; gap: .6rem; font-size: .78rem; color: var(--muted); }
     .meter { display: inline-flex; align-items: center; gap: .3rem; }
     .bar { display: inline-block; width: 54px; height: 6px; border-radius: 99px; background: var(--border); overflow: hidden; }
-    .bar b { display: block; height: 100%; background: #2ecc71; transition: width .2s linear; }
+    .bar b { display: block; height: 100%; background: var(--success); transition: width .2s linear; }
     .flags { margin-left: auto; }
     .flags .bad { color: var(--danger); font-weight: 600; }
 
-    .unlock { background: var(--warning-soft); color: var(--warning); border: 1px solid #f5d98a; border-radius: 8px;
+    .unlock { background: var(--warning-soft); color: var(--warning); border: 1px solid var(--warning-border); border-radius: 8px;
               padding: .35rem .6rem; font-size: .8rem; cursor: pointer; }
 
     .vol { display: flex; align-items: center; gap: .4rem; }

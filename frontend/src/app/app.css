@@ -60,9 +60,6 @@
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  background: var(--brand);
-  color: var(--brand-text);
-  font-size: 0.9rem;
 }
 
 .nav { flex: 1; overflow-y: auto; display: grid; align-content: start; gap: var(--space-4); }
@@ -120,6 +117,19 @@
 
 .nav-ico { flex: 0 0 1.25rem; text-align: center; font-size: 1rem; line-height: 1; }
 .nav-label { overflow: hidden; text-overflow: ellipsis; }
+
+/* Pending-work count (Admin only). Colours come from the shared .badge token classes; this only
+   places it. In rail mode it shrinks onto the icon's corner so the count survives the collapse. */
+.nav a { position: relative; }
+.nav-badge { margin-left: auto; flex: 0 0 auto; font-size: var(--text-xs); line-height: 1.2; }
+.rail .sidebar .nav-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  margin: 0;
+  padding: 0 0.3rem;
+  font-size: 0.65rem;
+}
 
 .rail-toggle {
   margin-top: var(--space-2);
@@ -380,6 +390,7 @@
   .rail .sidebar { width: var(--sidebar-width); flex-basis: var(--sidebar-width); }
   .rail .sidebar .nav-label, .rail .sidebar .brand-name, .rail .sidebar .nav-group-label { display: block; }
   .rail .sidebar .brand, .rail .sidebar .nav a { justify-content: flex-start; }
+  .rail .sidebar .nav-badge { position: static; margin-left: auto; padding: 0.1rem 0.55rem; font-size: var(--text-xs); }
   .rail-toggle { display: none; }
 
   .sidebar.open { transform: translateX(0); }

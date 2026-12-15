@@ -59,6 +59,27 @@ public class PermissionCatalogTests
         }
     }
 
+    [Theory]
+    [InlineData("page.dashboard")]
+    [InlineData("page.security")]
+    [InlineData("page.search")]
+    [InlineData("page.analytics")]
+    [InlineData("page.users")]
+    [InlineData("page.settings")]
+    [InlineData("page.roles")]
+    [InlineData("page.groups")]
+    [InlineData("page.health")]
+    [InlineData("action.users.manage")]
+    [InlineData("action.roles.manage")]
+    [InlineData("action.groups.manage")]
+    [InlineData("action.settings.manage")]
+    public void Unenforced_keys_are_not_offered(string key)
+    {
+        // Nothing enforces these (Admin-role pages, or pages open to every signed-in user), so
+        // offering them would advertise a grant that does nothing. Keep in step with migration 007.
+        Assert.DoesNotContain(key, PermissionCatalog.AdminPermissionKeys);
+    }
+
     [Fact]
     public void Page_family_devices_is_registered_in_catalog()
     {

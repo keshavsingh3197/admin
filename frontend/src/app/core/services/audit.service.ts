@@ -11,6 +11,20 @@ export class AuditService {
   private readonly base = environment.apiUrl;
 
   list(query: AuditQuery): Observable<AuditPage> {
+    const params = this.filterParams(query)
+      .set('skip', String(query.skip ?? 0)).set('take', String(query.take ?? 50));
+
+    return this.http.get<AuditPage>(`${this.base}/audit`, { params });
+  }
+
+  /** The currently filtered trail as CSV (server-capped). Fetched as a blob through HttpClient so the
+   *  bearer token is attached by the interceptor; the file contains personal data, so the caller
+   *  saves it locally and never logs it. */
+  exportCsv(query: AuditQuery): Observable<Blob> {
+    return this.http.get(`${this.base}/audit/export`, { params: this.filterParams(query), responseType: 'blob' });
+  }
+
+  private filterParams(query: AuditQuery): HttpParams {
     let params = new HttpParams();
     // Only send the filters that are actually set — an empty string would otherwise be matched
     // against as a real (and always-failing) filter value.
@@ -19,9 +33,7 @@ export class AuditService {
     if (query.success !== undefined) params = params.set('success', String(query.success));
     if (query.from) params = params.set('from', query.from);
     if (query.to) params = params.set('to', query.to);
-    params = params.set('skip', String(query.skip ?? 0)).set('take', String(query.take ?? 50));
-
-    return this.http.get<AuditPage>(`${this.base}/audit`, { params });
+    return params;
   }
 
   events(): Observable<string[]> {

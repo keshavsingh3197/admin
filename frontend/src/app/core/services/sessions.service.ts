@@ -16,4 +16,9 @@ export class SessionsService {
   revoke(id: string): Observable<void> {
     return this.http.delete<void>(`${this.baseUrl}/sessions/${encodeURIComponent(id)}`);
   }
+
+  /** Revokes every session of the caller except the one presenting this browser's SSO cookie. */
+  revokeOthers(): Observable<{ revoked: number }> {
+    return this.http.post<{ revoked: number }>(`${this.baseUrl}/sessions/revoke-others`, {});
+  }
 }

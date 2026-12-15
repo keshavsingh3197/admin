@@ -53,7 +53,7 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
               </div>
 
               <div class="range-form">
-                <span class="section-label">Clear a specific date range</span>
+                <span class="section-label">Clear a specific date range (whole days, your local time)</span>
                 <div class="range-inputs">
                   <label><span>From</span><input class="input" type="date" name="from-{{ d.key }}" [(ngModel)]="fromDate[d.key]" /></label>
                   <label><span>To</span><input class="input" type="date" name="to-{{ d.key }}" [(ngModel)]="toDate[d.key]" /></label>
@@ -89,12 +89,7 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
     .section-label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 0.4rem; }
     .range-inputs { display: flex; flex-wrap: wrap; align-items: end; gap: 0.7rem; }
     .range-inputs label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.8rem; color: var(--muted); }
-    .input { padding: 0.45rem 0.55rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); }
-    .btn-secondary { padding: 0.45rem 0.8rem; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
-    .btn-danger { padding: 0.45rem 0.8rem; background: var(--danger); color: var(--on-accent); border: none; border-radius: 6px; cursor: pointer; }
-    .btn-secondary:disabled, .btn-danger:disabled { opacity: 0.55; cursor: default; }
-    .banner { background: color-mix(in srgb, var(--danger) 12%, var(--surface)); color: var(--danger); border: 1px solid color-mix(in srgb, var(--danger-border) 30%, var(--border)); border-radius: 6px; padding: 0.6rem 0.75rem; margin-bottom: 1rem; }
-    .banner.ok { background: color-mix(in srgb, var(--success) 12%, var(--surface)); color: var(--success); border-color: color-mix(in srgb, var(--success-border) 30%, var(--border)); }
+    .banner { margin-bottom: 1rem; }
   `]
 })
 export class DataRetentionComponent implements OnInit {
@@ -122,6 +117,7 @@ export class DataRetentionComponent implements OnInit {
   }
 
   purgeExpired(d: DataDomainOverview): void {
+    if (!confirm(`Permanently delete ${d.label} records older than ${d.retentionDays} days? This cannot be undone.`)) return;
     this.busy.set(d.key);
     this.api.purgeExpired(d.key).subscribe({
       next: r => { this.busy.set(null); this.succeed(`Removed ${r.deletedCount} record(s) older than ${d.retentionDays} days from ${d.label}.`); this.reload(); },
@@ -133,13 +129,21 @@ export class DataRetentionComponent implements OnInit {
     const from = this.fromDate[d.key];
     const to = this.toDate[d.key];
     if (!from || !to) return;
+    // A bare 'YYYY-MM-DD' parses as UTC midnight; the time suffix makes these local calendar days,
+    // matching the dates shown in the confirmation. The end is the last millisecond before the
+    // following local midnight (setDate is DST-safe).
+    const start = new Date(`${from}T00:00`);
+    const end = new Date(`${to}T00:00`);
+    end.setDate(end.getDate() + 1);
+    end.setTime(end.getTime() - 1);
+    if (isNaN(start.getTime()) || isNaN(end.getTime()) || start > end) { this.ok.set(false); this.message.set('The From date must be on or before the To date.'); return; }
     if (!confirm(`Permanently delete all ${d.label} records from ${from} through ${to}? This cannot be undone.`)) return;
 
     this.busy.set(d.key);
     this.api.purgeRange({
       domain: d.key,
-      fromUtc: new Date(`${from}T00:00:00.000Z`).toISOString(),
-      toUtc: new Date(`${to}T23:59:59.999Z`).toISOString(),
+      fromUtc: start.toISOString(),
+      toUtc: end.toISOString(),
     }).subscribe({
       next: r => { this.busy.set(null); this.succeed(`Removed ${r.deletedCount} record(s) from ${d.label} for ${from} – ${to}.`); this.reload(); },
       error: (err: HttpErrorResponse) => { this.busy.set(null); this.fail(err, 'Could not clear the selected range.'); },

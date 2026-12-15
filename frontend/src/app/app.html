@@ -13,7 +13,7 @@
            label both come from the runtime config / translation catalogue, not from this template. -->
       <a class="brand" routerLink="/" (click)="closeNav()"
          [title]="i18n.t('admin.nav.dashboard')" [attr.aria-label]="i18n.t('admin.nav.dashboard')">
-        <span class="brand-mark" aria-hidden="true">{{ icon(keys.iconHome, '◆') }}</span>
+        <img class="brand-mark" src="favicon.svg" alt="" aria-hidden="true" width="28" height="28">
         <span class="brand-name">{{ brandName() }}</span>
       </a>
 
@@ -26,6 +26,10 @@
                  [title]="linkLabel(link)">
                 <span class="nav-ico" aria-hidden="true">{{ link.icon }}</span>
                 <span class="nav-label">{{ linkLabel(link) }}</span>
+                @if (badgeCount(link); as count) {
+                  <span class="badge info nav-badge"
+                        [attr.aria-label]="text('admin.shell.pendingCount', '{count} pending', { count: count })">{{ count > 99 ? '99+' : count }}</span>
+                }
               </a>
             }
           </div>
@@ -34,9 +38,9 @@
 
       <button class="rail-toggle" type="button" (click)="toggleSidebar()"
               [attr.aria-pressed]="sidebarCollapsed()"
-              [title]="sidebarCollapsed() ? 'Expand sidebar' : 'Collapse sidebar'">
+              [title]="sidebarCollapsed() ? text('admin.shell.expandSidebar', 'Expand sidebar') : text('admin.shell.collapseSidebar', 'Collapse sidebar')">
         <span class="nav-ico" aria-hidden="true">{{ sidebarCollapsed() ? '›' : '‹' }}</span>
-        <span class="nav-label">Collapse</span>
+        <span class="nav-label">{{ text('admin.shell.collapse', 'Collapse') }}</span>
       </button>
     </aside>
   }
@@ -53,8 +57,8 @@
         <h1 class="topbar-title">{{ currentPageLabel() }}</h1>
 
         <div class="topbar-actions">
-          <!-- Doubles as the search affordance: the palette searches pages, and Enter on a free-text
-               query hands off to the full-text search page. -->
+          <!-- Doubles as the search affordance: the palette matches pages and also runs the
+               full-text /api/search query itself (there is no separate search page). -->
           <button class="palette-trigger" type="button" (click)="openPalette()"
                   [attr.aria-label]="i18n.t('common.actions.search')">
             <span aria-hidden="true">{{ icon(keys.iconSearch, '🔍') }}</span>
@@ -90,26 +94,27 @@
 
           <div class="account-menu" [class.open]="accountOpen()">
             <button class="account-trigger" type="button" (click)="toggleAccount()"
+                    aria-haspopup="menu" aria-controls="account-panel"
                     [attr.aria-expanded]="accountOpen()">
               <app-avatar [userId]="auth.user()?.id" [displayName]="auth.user()?.displayName || 'U'"
                           [hasAvatar]="!!auth.user()?.hasAvatar" [size]="28" />
               <span class="user-name">{{ auth.user()?.displayName }}</span>
               <span class="caret" aria-hidden="true">▾</span>
             </button>
-            <div class="account-panel">
+            <div class="account-panel" id="account-panel">
               <div class="account-summary">
                 <strong>{{ auth.user()?.displayName }}</strong>
                 <small class="truncate">{{ auth.user()?.email }}</small>
               </div>
               <a routerLink="/profile" routerLinkActive="active" (click)="accountOpen.set(false)">
-                <span aria-hidden="true">🙂</span> Profile
+                <span aria-hidden="true">🙂</span> {{ text('admin.nav.profile', 'Profile') }}
               </a>
               <a routerLink="/profile/security" (click)="accountOpen.set(false)">
-                <span aria-hidden="true">🔐</span> Security &amp; devices
+                <span aria-hidden="true">🔐</span> {{ text('admin.nav.securityDevices', 'Security & devices') }}
               </a>
               @if (auth.hasRole('Admin')) {
                 <a routerLink="/settings" routerLinkActive="active" (click)="accountOpen.set(false)">
-                  <span aria-hidden="true">⚙️</span> Application settings
+                  <span aria-hidden="true">⚙️</span> {{ text('admin.nav.appSettings', 'Application settings') }}
                 </a>
               }
               <button type="button" (click)="logout()">
@@ -126,17 +131,16 @@
       @if (auth.isAuthenticated() && permissionsLoaded() && !hasAppAccess()) {
         <div class="no-app-access">
           <span aria-hidden="true">🚫</span>
-          <h1>You don't have access to this application</h1>
-          <p>Your account isn't granted any page in the admin console. Ask an administrator to grant you
-             access, or sign out and continue using the site(s) you do have access to.</p>
+          <h1>{{ text('admin.shell.noAccessTitle', "You don't have access to this application") }}</h1>
+          <p>{{ text('admin.shell.noAccessBody', "Your account isn't granted any page in the admin console. Ask an administrator to grant you access, or sign out and continue using the site(s) you do have access to.") }}</p>
           <button type="button" class="btn-secondary" (click)="logout()">{{ i18n.t('admin.nav.signout') }}</button>
         </div>
       } @else {
         @if (accessDeniedMessage(); as message) {
           <div class="banner access-denied-banner" role="alert">
             <span aria-hidden="true">🚫</span>
-            <span class="grow">You don't have access to {{ message }}. Ask an administrator to grant it on the Roles page.</span>
-            <button type="button" (click)="dismissAccessDenied()" aria-label="Dismiss">✕</button>
+            <span class="grow">{{ text('admin.shell.accessDenied', "You don't have access to {page}. Ask an administrator to grant it on the Roles page.", { page: message }) }}</span>
+            <button type="button" (click)="dismissAccessDenied()" [attr.aria-label]="text('admin.shell.dismiss', 'Dismiss')">✕</button>
           </div>
         }
         <router-outlet />

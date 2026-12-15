@@ -20,16 +20,18 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
     <div class="users-wrap">
       <div class="head"><h1 class="page-title">Users &amp; access</h1><button class="btn-primary" type="button" (click)="openCreate()">+ New user</button></div>
       @if (appFilter(); as app) { <div class="scope-chip">Scoped to website: <strong>{{ app }}</strong><a routerLink="/users">Clear</a></div> }
-      @if (message()) { <div class="banner" [class.ok]="ok()">{{ message() }}</div> }
+      <!-- While a modal is open the banner renders inside it instead, so the feedback is not hidden behind the overlay. -->
+      @if (message() && !showCreate() && !editingUser()) { <div class="banner" [class.ok]="ok()">{{ message() }}</div> }
 
       <brand-modal [open]="showCreate()" heading="New user" (closed)="closeCreate()">
-        <form (ngSubmit)="create()">
+        @if (message()) { <div class="banner" [class.ok]="ok()">{{ message() }}</div> }
+        <form (ngSubmit)="create()" autocomplete="off">
           <div class="grid">
-            <label class="field"><span>Email</span><input class="input" type="email" name="cEmail" [(ngModel)]="cEmail" required /></label>
+            <label class="field"><span>Email</span><input class="input" type="email" name="cEmail" autocomplete="off" [(ngModel)]="cEmail" required /></label>
             <label class="field"><span>Display name</span><input class="input" name="cName" [(ngModel)]="cName" required /></label>
             <label class="field"><span>Username (optional)</span><input class="input" name="cUsername" [(ngModel)]="cUsername" /></label>
             <label class="field"><span>Phone (optional, E.164)</span><input class="input" name="cPhone" [(ngModel)]="cPhone" /></label>
-            <label class="field wide"><span>Temporary password (min 12)</span><input class="input" type="password" name="cPassword" [(ngModel)]="cPassword" required /></label>
+            <label class="field wide"><span>Temporary password (min 12)</span><input class="input" type="password" name="cPassword" autocomplete="new-password" [(ngModel)]="cPassword" required /></label>
           </div>
           <div class="roles"><span class="roles-label">System roles:</span>@for (r of allRoles(); track r) { <label class="chk"><input type="checkbox" [checked]="cRoles.has(r)" (change)="toggleRole(cRoles, r)" /> {{ r }}</label> }</div>
           <div class="roles"><span class="roles-label">Custom roles:</span>@for (r of customRoles(); track r.id) { <label class="chk"><input type="checkbox" [checked]="cCustomRoles.has(r.key)" (change)="toggleCustomRole(cCustomRoles, r.key)" /> {{ r.name }}</label> }</div>
@@ -48,6 +50,7 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
 
       <brand-modal [open]="!!editingUser()" heading="Edit user" (closed)="closeEdit()">
         @if (editingUser(); as u) {
+          @if (message()) { <div class="banner" [class.ok]="ok()">{{ message() }}</div> }
           <form (ngSubmit)="saveUser(u)">
             <div class="grid">
               <label class="field"><span>Email</span><input class="input" [value]="u.email" disabled /></label>
@@ -55,37 +58,26 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
               <label class="field"><span>Username</span><input class="input" name="eUsername" [(ngModel)]="eUsername" /></label>
               <label class="field"><span>Phone</span><input class="input" name="ePhone" [(ngModel)]="ePhone" /></label>
             </div>
-            <div class="roles"><span class="roles-label">System roles:</span>@for (r of allRoles(); track r) { <label class="chk"><input type="checkbox" [checked]="eRoles.has(r)" (change)="toggleRole(eRoles, r)" /> {{ r }}</label> }</div>
+            <div class="roles"><span class="roles-label">System roles:</span>@for (r of allRoles(); track r) { <label class="chk" [attr.title]="isSelfAdminRole(u, r) ? selfHint : null"><input type="checkbox" [checked]="eRoles.has(r)" [disabled]="isSelfAdminRole(u, r)" (change)="toggleRole(eRoles, r)" /> {{ r }}</label> }</div>
             <div class="roles"><span class="roles-label">Custom roles:</span>@for (r of customRoles(); track r.id) { <label class="chk"><input type="checkbox" [checked]="eCustomRoles.has(r.key)" (change)="toggleCustomRole(eCustomRoles, r.key)" /> {{ r.name }}</label> } @if (!customRoles().length) { <span class="muted">No custom roles have been created.</span> }</div>
-            <div class="roles"><span class="roles-label">Groups:</span>@for (g of groups(); track g.id) { <label class="chk"><input type="checkbox" [checked]="eGroups.has(g.id)" (change)="toggleGroup(u, g)" /> {{ g.name }}</label> } @if (!groups().length) { <span class="muted">No groups have been created.</span> }</div>
+            <div class="roles"><span class="roles-label">Groups (saved immediately):</span>@for (g of groups(); track g.id) { <label class="chk"><input type="checkbox" [checked]="eGroups.has(g.id)" [disabled]="busy()" (change)="toggleGroup(u, g, $event)" /> {{ g.name }}</label> } @if (!groups().length) { <span class="muted">No groups have been created.</span> }</div>
             <div class="form-actions"><button class="btn-primary" type="submit" [disabled]="busy() || !eName">{{ busy() ? 'Saving…' : 'Save changes' }}</button><button class="btn-secondary" type="button" (click)="closeEdit()">Cancel</button></div>
           </form>
-          <div class="admin-actions"><button class="btn-secondary" type="button" [disabled]="busy()" (click)="toggleActive(u)">{{ u.isActive ? 'Deactivate user' : 'Activate user' }}</button><span class="reset"><input class="input sm" type="password" placeholder="New password (min 12)" [(ngModel)]="resetPw" name="resetPassword" /><button class="btn-secondary" type="button" [disabled]="busy() || resetPw.length < 12" (click)="reset(u)">Reset password</button></span><button class="btn-danger" type="button" [disabled]="busy() || u.id === selfId()" (click)="remove(u)">Delete user</button></div>
+          <div class="admin-actions"><button class="btn-secondary" type="button" [disabled]="busy() || (u.isActive && isSelf(u))" [attr.title]="u.isActive && isSelf(u) ? selfHint : null" (click)="toggleActive(u)">{{ u.isActive ? 'Deactivate user' : 'Activate user' }}</button><span class="reset"><input class="input sm" type="password" placeholder="New password (min 12)" autocomplete="new-password" [(ngModel)]="resetPw" name="resetPassword" /><button class="btn-secondary" type="button" [disabled]="busy() || resetPw.length < 12" (click)="reset(u)">Reset password</button></span><button class="btn-danger" type="button" [disabled]="busy() || isSelf(u)" [attr.title]="isSelf(u) ? selfHint : null" (click)="remove(u)">Delete user</button></div>
+          @if (isSelf(u)) { <p class="muted">{{ selfHint }}</p> }
         }
       </brand-modal>
     </div>`,
   styles: [`
     .users-wrap { max-width: 1080px; margin: 0 auto; padding: 1rem; font-family: inherit; }
-    .users-wrap { max-width: 1080px; margin: 0 auto; padding: 2rem; font-family: inherit; }
     .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; gap: 0.75rem; }
     .page-title { margin: 0; color: var(--text); font-size: 1.55rem; line-height: 1.2; font-weight: 700; }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.75rem; }
     .field.wide { grid-column: 1 / -1; }
-    .field span, .roles-label { display: block; margin-bottom: 0.35rem; color: var(--muted); font-size: 0.82rem; font-weight: 600; }
-    .input { width: 100%; box-sizing: border-box; padding: 0.55rem 0.7rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
-    .input:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 25%, transparent); }
-    .input.sm { width: auto; }
+    .roles-label { display: block; margin-bottom: 0.35rem; color: var(--muted); font-size: var(--text-sm); font-weight: 600; }
     .roles, .admin-actions, .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem; margin-top: 1rem; }
-    .chk { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--text); font-size: 0.9rem; }
-    .btn-primary, .btn-secondary, .btn-danger { padding: 0.55rem 0.9rem; border-radius: 6px; cursor: pointer; font: inherit; }
-    .btn-primary { background: var(--brand); color: var(--brand-text); border: 0; }
-    .btn-secondary { background: var(--bg); color: var(--text); border: 1px solid var(--border); }
-    .btn-danger { background: var(--danger); color: var(--on-accent); border: 0; }
-    button:disabled { opacity: 0.55; cursor: default; }
-    .badge { display: inline-block; margin-right: 0.25rem; padding: 0.12rem 0.5rem; border-radius: 10px; font-size: 0.78rem; background: color-mix(in srgb, var(--brand) 14%, var(--surface)); color: var(--brand); }
-    .linkish { border: 0; background: none; color: var(--brand); cursor: pointer; font: inherit; }
-    .badge { display: inline-block; margin-right: 0.25rem; padding: 0.2rem 0.6rem; border-radius: 12px; font-size: 0.8rem; font-weight: 500; background: color-mix(in srgb, var(--brand) 14%, var(--surface)); color: var(--brand); border: 1px solid color-mix(in srgb, var(--brand) 30%, transparent); }
-    .linkish { border: 0; background: none; color: var(--brand); cursor: pointer; font: inherit; font-weight: 600; text-decoration: none; padding: 0.25rem 0.5rem; border-radius: 4px; transition: background 0.2s; }
+    .badge { margin-right: 0.25rem; border: 1px solid var(--brand-border); }
+    .linkish { font-weight: 600; text-decoration: none; padding: 0.25rem 0.5rem; border-radius: 4px; transition: background 0.2s; }
     .linkish:hover { background: color-mix(in srgb, var(--brand) 10%, transparent); }
     td { padding: 14px 16px; font-size: 0.95rem; vertical-align: middle; border-bottom: 1px solid var(--border); }
     tr:hover td { background-color: color-mix(in srgb, var(--text) 3%, transparent); }
@@ -94,9 +86,8 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
     .inactive td { opacity: 0.6; }
     .admin-actions { border-top: 1px solid var(--border); padding-top: 1rem; margin-top: 1.25rem; }
     .reset { display: inline-flex; align-items: center; gap: 0.4rem; }
-    .banner, .scope-chip { display: flex; align-items: center; gap: 0.5rem; padding: 0.65rem 0.8rem; margin-bottom: 1rem; border: 1px solid var(--border); border-radius: 6px; }
-    .banner { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, var(--surface)); }
-    .banner.ok { color: var(--success); background: color-mix(in srgb, var(--success) 12%, var(--surface)); }
+    .banner { margin-bottom: 1rem; }
+    .scope-chip { display: flex; align-items: center; gap: 0.5rem; padding: 0.65rem 0.8rem; margin-bottom: 1rem; border: 1px solid var(--border); border-radius: 6px; }
     .scope-chip { background: color-mix(in srgb, var(--brand) 10%, var(--surface)); border-color: var(--brand-border); }
     .scope-chip a { color: var(--brand); text-decoration: none; margin-left: auto; }
     .muted { color: var(--muted); font-size: 0.85rem; }
@@ -118,6 +109,11 @@ export class UsersComponent implements OnInit {
   eName = ''; eUsername = ''; ePhone = ''; resetPw = ''; readonly eRoles = new Set<Role>(); readonly eCustomRoles = new Set<string>(); readonly eGroups = new Set<string>();
   readonly columns: BrandTableColumn<UserListItem>[] = [{ key:'email',label:'Email',value:u=>u.email },{ key:'displayName',label:'Name',value:u=>u.displayName },{ key:'roles',label:'Roles',value:u=>u.roles.join(', '),filterable:true },{ key:'websites',label:'Websites',value:u=>this.websitesFor(u),filterable:true },{ key:'status',label:'Status',value:u=>u.isActive?'Active':'Disabled',filterable:true },{ key:'twoFactor',label:'2FA',value:u=>u.twoFactorEnabled?'Enabled':'Not enrolled',filterable:true },{ key:'lastLogin',label:'Last login',value:u=>u.lastLoginAt??'' },{ key:'actions',label:'' }];
   trackById = (u: UserListItem) => u.id; selfId(): string | undefined { return this.auth.user()?.id; }
+  /** Self-lockout guard (the API enforces the same rule): an admin cannot deactivate, delete or
+   *  demote their own account from here, so the last admin can never lock everyone out. */
+  readonly selfHint = 'You cannot deactivate, delete or remove the Admin role from your own account.';
+  isSelf(u: UserListItem): boolean { const id = this.selfId(); return !!id && u.id === id; }
+  isSelfAdminRole(u: UserListItem, r: Role): boolean { return r === 'Admin' && this.isSelf(u) && u.roles.includes('Admin'); }
   ngOnInit(): void {
     this.appFilter.set(this.route.snapshot.queryParamMap.get('app'));
     this.reload();
@@ -133,14 +129,14 @@ export class UsersComponent implements OnInit {
     this.rbac.listGroups().subscribe({next:g=>this.groups.set(g)});
   }
   private reload(): void { this.loading.set(true); this.api.list().subscribe({next: list=>{this.users.set(list);this.loading.set(false);},error:e=>{this.loading.set(false);this.fail(e,'Could not load users.');}}); }
-  openCreate(): void { this.showCreate.set(true); } closeCreate(): void { this.showCreate.set(false); } closeEdit(): void { this.editingUser.set(null); }
+  openCreate(): void { this.message.set(null); this.showCreate.set(true); } closeCreate(): void { this.showCreate.set(false); } closeEdit(): void { this.editingUser.set(null); }
   toggleRole(set: Set<Role>, role: Role): void { set.has(role) ? set.delete(role) : set.add(role); } toggleCustomRole(set: Set<string>, key: string): void { set.has(key) ? set.delete(key) : set.add(key); }
   create(): void { if (!this.cEmail || !this.cName || this.cPassword.length < 12) return; const req: CreateUserRequest={email:this.cEmail.trim(),displayName:this.cName.trim(),username:this.cUsername.trim()||null,phoneNumber:this.cPhone.trim()||null,password:this.cPassword,roles:[...this.cRoles],customRoleKeys:[...this.cCustomRoles]}; this.busy.set(true); this.api.create(req).subscribe({next:()=>{this.busy.set(false);this.closeCreate();this.cEmail=this.cName=this.cUsername=this.cPhone=this.cPassword='';this.cRoles.clear();this.cRoles.add('Viewer');this.cCustomRoles.clear();this.succeed('User created.');this.reload();},error:e=>{this.busy.set(false);this.fail(e,'Could not create user.');}}); }
-  edit(u: UserListItem): void { this.eRoles.clear();u.roles.forEach(r=>this.eRoles.add(r));this.eCustomRoles.clear();u.customRoleKeys.forEach(r=>this.eCustomRoles.add(r));this.eGroups.clear();u.groupIds.forEach(g=>this.eGroups.add(g));this.eName=u.displayName;this.eUsername=u.username??'';this.ePhone=u.phoneNumber??'';this.resetPw='';this.editingUser.set(u); }
-  saveUser(u: UserListItem): void { if (!this.eName.trim()) return; const req: UpdateUserRequest={displayName:this.eName.trim(),username:this.eUsername.trim()||null,phoneNumber:this.ePhone.trim()||null,roles:[...this.eRoles],customRoleKeys:[...this.eCustomRoles]};this.busy.set(true);this.api.update(u.id,req).subscribe({next:()=>{this.busy.set(false);this.succeed('User details and roles updated.');this.reload();},error:e=>{this.busy.set(false);this.fail(e,'Could not save user changes.');}}); }
-  toggleGroup(u: UserListItem,g: GroupView): void { this.busy.set(true);const was=this.eGroups.has(g.id);(was?this.rbac.removeMember(g.id,u.id):this.rbac.addMember(g.id,u.id)).subscribe({next:()=>{this.busy.set(false);was?this.eGroups.delete(g.id):this.eGroups.add(g.id);this.succeed(was?'Removed from group.':'Added to group.');this.rbac.listGroups().subscribe({next:gs=>this.groups.set(gs)});this.reload();},error:e=>{this.busy.set(false);this.fail(e,'Could not update group membership.');}}); }
-  toggleActive(u: UserListItem): void { this.busy.set(true);this.api.update(u.id,{isActive:!u.isActive}).subscribe({next:()=>{this.busy.set(false);this.succeed(u.isActive?'User deactivated.':'User activated.');this.reload();},error:e=>{this.busy.set(false);this.fail(e,'Could not update user.');}}); }
-  reset(u: UserListItem): void { if(this.resetPw.length<12)return;this.busy.set(true);this.api.resetPassword(u.id,this.resetPw).subscribe({next:()=>{this.busy.set(false);this.resetPw='';this.succeed('Password reset; user must change it on next sign-in.');},error:e=>{this.busy.set(false);this.fail(e,'Could not reset password.');}}); }
-  remove(u: UserListItem): void { if(u.id===this.selfId())return;this.busy.set(true);this.api.remove(u.id).subscribe({next:()=>{this.busy.set(false);this.closeEdit();this.succeed('User deleted.');this.reload();},error:e=>{this.busy.set(false);this.fail(e,'Could not delete user.');}}); }
+  edit(u: UserListItem): void { this.eRoles.clear();u.roles.forEach(r=>this.eRoles.add(r));this.eCustomRoles.clear();u.customRoleKeys.forEach(r=>this.eCustomRoles.add(r));this.eGroups.clear();u.groupIds.forEach(g=>this.eGroups.add(g));this.eName=u.displayName;this.eUsername=u.username??'';this.ePhone=u.phoneNumber??'';this.resetPw='';this.message.set(null);this.editingUser.set(u); }
+  saveUser(u: UserListItem): void { if (!this.eName.trim()) return; if (this.isSelf(u) && u.roles.includes('Admin') && !this.eRoles.has('Admin')) { this.ok.set(false); this.message.set(this.selfHint); return; } const req: UpdateUserRequest={displayName:this.eName.trim(),username:this.eUsername.trim()||null,phoneNumber:this.ePhone.trim()||null,roles:[...this.eRoles],customRoleKeys:[...this.eCustomRoles]};this.busy.set(true);this.api.update(u.id,req).subscribe({next:()=>{this.busy.set(false);this.succeed('User details and roles updated.');this.reload();},error:e=>{this.busy.set(false);this.fail(e,'Could not save user changes.');}}); }
+  toggleGroup(u: UserListItem,g: GroupView,ev?: Event): void { const box=ev?.target as HTMLInputElement|undefined;this.busy.set(true);const was=this.eGroups.has(g.id);(was?this.rbac.removeMember(g.id,u.id):this.rbac.addMember(g.id,u.id)).subscribe({next:()=>{this.busy.set(false);was?this.eGroups.delete(g.id):this.eGroups.add(g.id);this.succeed(was?'Removed from group.':'Added to group.');this.rbac.listGroups().subscribe({next:gs=>this.groups.set(gs)});this.reload();},error:e=>{this.busy.set(false);if(box)box.checked=was;this.fail(e,'Could not update group membership.');}}); }
+  toggleActive(u: UserListItem): void { if(u.isActive&&this.isSelf(u))return;if(u.isActive&&!confirm(`Deactivate ${u.email}? They are signed out everywhere.`))return;this.busy.set(true);this.api.update(u.id,{isActive:!u.isActive}).subscribe({next:()=>{this.busy.set(false);this.succeed(u.isActive?'User deactivated.':'User activated.');this.reload();},error:e=>{this.busy.set(false);this.fail(e,'Could not update user.');}}); }
+  reset(u: UserListItem): void { if(this.resetPw.length<12)return;if(!confirm(`Reset the password for ${u.email}? All their sessions end.`))return;this.busy.set(true);this.api.resetPassword(u.id,this.resetPw).subscribe({next:()=>{this.busy.set(false);this.resetPw='';this.succeed('Password reset; user must change it on next sign-in.');},error:e=>{this.busy.set(false);this.fail(e,'Could not reset password.');}}); }
+  remove(u: UserListItem): void { if(this.isSelf(u))return;if(!confirm(`Delete ${u.email}? Their sessions are revoked.`))return;this.busy.set(true);this.api.remove(u.id).subscribe({next:()=>{this.busy.set(false);this.closeEdit();this.succeed('User deleted.');this.reload();},error:e=>{this.busy.set(false);this.fail(e,'Could not delete user.');}}); }
   private succeed(msg:string):void{this.ok.set(true);this.message.set(msg);} private fail(err:HttpErrorResponse,fallback:string):void{this.ok.set(false);this.message.set(typeof err.error?.error==='string'?err.error.error:fallback);}
 }

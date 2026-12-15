@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, HostListener, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, HostListener, OnInit, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse, HttpEventType } from '@angular/common/http';
@@ -27,29 +27,29 @@ type PreviewKind = 'image' | 'pdf' | 'text';
       <header class="head">
         <div>
           <h1>Documents</h1>
-          <nav class="crumbs">
-            <button class="crumb" (click)="open(null)">🏠 Home</button>
+          <nav class="crumbs" aria-label="Folder path">
+            <button class="crumb" type="button" (click)="open(null)"><span aria-hidden="true">🏠</span> Home</button>
             @for (c of breadcrumb(); track c.id) {
-              <span class="sep">›</span>
+              <span class="sep" aria-hidden="true">›</span>
               <button class="crumb" (click)="open(c.id)">{{ c.name }}</button>
             }
           </nav>
         </div>
         <div class="tools">
           @if (canEdit()) {
-            <button class="btn secondary" (click)="toggleNewFolder()">
-              <svg class="ico" viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2Zm2 6a1 1 0 0 1 1 1v2h2a1 1 0 1 1 0 2h-2v2a1 1 0 1 1-2 0v-2H9a1 1 0 1 1 0-2h2v-2a1 1 0 0 1 1-1Z"/></svg>
+            <button class="btn-secondary" (click)="toggleNewFolder()">
+              <svg aria-hidden="true" focusable="false" class="ico" viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2Zm2 6a1 1 0 0 1 1 1v2h2a1 1 0 1 1 0 2h-2v2a1 1 0 1 1-2 0v-2H9a1 1 0 1 1 0-2h2v-2a1 1 0 0 1 1-1Z"/></svg>
               New folder
             </button>
-            <button class="btn primary" (click)="picker.click()">
-              <svg class="ico" viewBox="0 0 24 24"><path d="M12 3a1 1 0 0 1 1 1v9.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.4l3.3 3.3V4a1 1 0 0 1 1-1Zm-7 15a1 1 0 0 1 1-1h12a1 1 0 1 1 0 2H6a1 1 0 0 1-1-1Z"/></svg>
+            <button class="btn-primary" (click)="picker.click()">
+              <svg aria-hidden="true" focusable="false" class="ico" viewBox="0 0 24 24"><path d="M12 3a1 1 0 0 1 1 1v9.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.4l3.3 3.3V4a1 1 0 0 1 1-1Zm-7 15a1 1 0 0 1 1-1h12a1 1 0 1 1 0 2H6a1 1 0 0 1-1-1Z"/></svg>
               Upload
             </button>
             <input #picker type="file" hidden multiple (change)="onPick($event)">
           }
           @if (folderId() && canManage()) {
-            <button class="btn secondary" (click)="openShare(currentAsFolder())">
-              <svg class="ico" viewBox="0 0 24 24"><path d="M18 8a3 3 0 1 0-2.8-4H15a3 3 0 0 0 .1 2l-6 3.5a3 3 0 1 0 0 5L15 18a3 3 0 1 0 .8-1.7L9.9 13a3 3 0 0 0 0-2l6-3.5c.5.9 1.4 1.5 2.4 1.5Z"/></svg>
+            <button class="btn-secondary" (click)="openShare(currentAsFolder())">
+              <svg aria-hidden="true" focusable="false" class="ico" viewBox="0 0 24 24"><path d="M18 8a3 3 0 1 0-2.8-4H15a3 3 0 0 0 .1 2l-6 3.5a3 3 0 1 0 0 5L15 18a3 3 0 1 0 .8-1.7L9.9 13a3 3 0 0 0 0-2l6-3.5c.5.9 1.4 1.5 2.4 1.5Z"/></svg>
               Share this folder
             </button>
           }
@@ -58,17 +58,17 @@ type PreviewKind = 'image' | 'pdf' | 'text';
 
       @if (newFolderOpen()) {
         <div class="newfolder">
-          <input class="input" placeholder="Folder name" [(ngModel)]="newFolderName" name="nf"
+          <input class="input" placeholder="Folder name" aria-label="Folder name" [(ngModel)]="newFolderName" name="nf"
                  (keyup.enter)="createFolder()" />
-          <button class="btn primary" [disabled]="!newFolderName.trim()" (click)="createFolder()">Create</button>
-          <button class="btn secondary" (click)="toggleNewFolder()">Cancel</button>
+          <button class="btn-primary" [disabled]="!newFolderName.trim()" (click)="createFolder()">Create</button>
+          <button class="btn-secondary" (click)="toggleNewFolder()">Cancel</button>
         </div>
       }
 
       @if (canEdit()) {
         <label class="dropzone" [class.drag]="dragging()"
                (dragover)="onDragOver($event)" (dragleave)="dragging.set(false)" (drop)="onDrop($event)">
-          <svg class="ico xl" viewBox="0 0 24 24"><path d="M12 3a1 1 0 0 1 1 1v9.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.4l3.3 3.3V4a1 1 0 0 1 1-1Z"/></svg>
+          <svg aria-hidden="true" focusable="false" class="ico xl" viewBox="0 0 24 24"><path d="M12 3a1 1 0 0 1 1 1v9.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.4l3.3 3.3V4a1 1 0 0 1 1-1Z"/></svg>
           <strong>Drop files here, click Upload, or paste</strong>
           <small>Into {{ folderName() }} · up to {{ maxMb }} MB each</small>
         </label>
@@ -89,14 +89,14 @@ type PreviewKind = 'image' | 'pdf' | 'text';
         </ul>
       }
 
-      @if (error()) { <div class="banner">{{ error() }}</div> }
+      @if (error()) { <div class="banner" role="alert">{{ error() }}</div> }
 
       @if (loading()) {
         <app-loading-state mode="list" [count]="5" title="Loading files…" />
       } @else if (view(); as v) {
         @if (!v.folders.length && !v.files.length && !v.sharedWithMe.length) {
           <div class="empty">
-            <svg class="ico xl" viewBox="0 0 24 24"><path d="M4 6a2 2 0 0 1 2-2h5l2 3h5a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6Z"/></svg>
+            <svg aria-hidden="true" focusable="false" class="ico xl" viewBox="0 0 24 24"><path d="M4 6a2 2 0 0 1 2-2h5l2 3h5a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6Z"/></svg>
             <p>This folder is empty.</p>
           </div>
         }
@@ -105,25 +105,25 @@ type PreviewKind = 'image' | 'pdf' | 'text';
           <div class="grid">
             @for (f of v.folders; track f.id) {
               <figure class="card folder" (dblclick)="open(f.id)">
-                <button class="tile" (click)="open(f.id)" title="Open">
-                  <svg class="ico folder-ico" viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2Z"/></svg>
-                  @if (f.shareCount) { <span class="shared-tag" title="Shared">👥 {{ f.shareCount }}</span> }
+                <button class="tile" type="button" (click)="open(f.id)" title="Open" [attr.aria-label]="'Open folder ' + f.name">
+                  <svg aria-hidden="true" focusable="false" class="ico folder-ico" viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2Z"/></svg>
+                  @if (f.shareCount) { <span class="shared-tag" title="Shared"><span aria-hidden="true">👥</span> {{ f.shareCount }}</span> }
                 </button>
                 <figcaption>
                   <span class="name" [title]="f.name">{{ f.name }}</span>
                 </figcaption>
                 <div class="actions">
                   @if (canEdit()) {
-                    <button class="icon-btn" (click)="renameFolder(f)" title="Rename">
-                      <svg class="ico" viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16v4Zm14.7-11.3a1 1 0 0 0 0-1.4l-2-2a1 1 0 0 0-1.4 0L14 6.6 17.4 10l1.3-1.3Z"/></svg>
+                    <button class="icon-btn" type="button" (click)="renameFolder(f)" title="Rename" [attr.aria-label]="'Rename ' + f.name">
+                      <svg aria-hidden="true" focusable="false" class="ico" viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16v4Zm14.7-11.3a1 1 0 0 0 0-1.4l-2-2a1 1 0 0 0-1.4 0L14 6.6 17.4 10l1.3-1.3Z"/></svg>
                     </button>
                   }
                   @if (canManage()) {
-                    <button class="icon-btn" (click)="openShare(f)" title="Share">
-                      <svg class="ico" viewBox="0 0 24 24"><path d="M18 8a3 3 0 1 0-2.8-4H15a3 3 0 0 0 .1 2l-6 3.5a3 3 0 1 0 0 5L15 18a3 3 0 1 0 .8-1.7L9.9 13a3 3 0 0 0 0-2l6-3.5c.5.9 1.4 1.5 2.4 1.5Z"/></svg>
+                    <button class="icon-btn" type="button" (click)="openShare(f)" title="Share" [attr.aria-label]="'Share ' + f.name">
+                      <svg aria-hidden="true" focusable="false" class="ico" viewBox="0 0 24 24"><path d="M18 8a3 3 0 1 0-2.8-4H15a3 3 0 0 0 .1 2l-6 3.5a3 3 0 1 0 0 5L15 18a3 3 0 1 0 .8-1.7L9.9 13a3 3 0 0 0 0-2l6-3.5c.5.9 1.4 1.5 2.4 1.5Z"/></svg>
                     </button>
-                    <button class="icon-btn danger" (click)="deleteFolder(f)" title="Delete">
-                      <svg class="ico" viewBox="0 0 24 24"><path d="M9 3h6a1 1 0 0 1 1 1v1h4a1 1 0 1 1 0 2h-1v12a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V7H4a1 1 0 0 1 0-2h4V4a1 1 0 0 1 1-1Z"/></svg>
+                    <button class="icon-btn danger" type="button" (click)="deleteFolder(f)" title="Delete" [attr.aria-label]="'Delete ' + f.name">
+                      <svg aria-hidden="true" focusable="false" class="ico" viewBox="0 0 24 24"><path d="M9 3h6a1 1 0 0 1 1 1v1h4a1 1 0 1 1 0 2h-1v12a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V7H4a1 1 0 0 1 0-2h4V4a1 1 0 0 1 1-1Z"/></svg>
                     </button>
                   }
                 </div>
@@ -137,9 +137,9 @@ type PreviewKind = 'image' | 'pdf' | 'text';
           <div class="grid">
             @for (f of v.sharedWithMe; track f.id) {
               <figure class="card folder" (click)="open(f.id)">
-                <button class="tile shared" (click)="open(f.id)" title="Open">
-                  <svg class="ico folder-ico" viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2Z"/></svg>
-                  <span class="shared-tag">👥</span>
+                <button class="tile shared" type="button" (click)="open(f.id)" title="Open" [attr.aria-label]="'Open shared folder ' + f.name">
+                  <svg aria-hidden="true" focusable="false" class="ico folder-ico" viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2Z"/></svg>
+                  <span class="shared-tag" aria-hidden="true">👥</span>
                 </button>
                 <figcaption><span class="name" [title]="f.name">{{ f.name }}</span></figcaption>
               </figure>
@@ -152,7 +152,7 @@ type PreviewKind = 'image' | 'pdf' | 'text';
           <div class="grid">
             @for (d of v.files; track d.id) {
               <figure class="card">
-                <button class="tile doc" [attr.data-kind]="kind(d).cls" (click)="preview(d)" title="Preview">
+                <button class="tile doc" type="button" [attr.data-kind]="kind(d).cls" (click)="preview(d)" title="Preview" [attr.aria-label]="'Preview ' + d.fileName">
                   <span class="type">{{ kind(d).label }}</span>
                 </button>
                 <figcaption>
@@ -160,12 +160,12 @@ type PreviewKind = 'image' | 'pdf' | 'text';
                   <span class="meta">{{ size(d.size) }} · {{ d.createdAt | date:'mediumDate' }}</span>
                 </figcaption>
                 <div class="actions">
-                  <button class="icon-btn" (click)="downloadFile(d)" [disabled]="busy().has(d.id)" title="Download">
-                    <svg class="ico" viewBox="0 0 24 24"><path d="M12 3a1 1 0 0 1 1 1v9.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.4l3.3 3.3V4a1 1 0 0 1 1-1Zm-7 15a1 1 0 0 1 1-1h12a1 1 0 1 1 0 2H6a1 1 0 0 1-1-1Z"/></svg>
+                  <button class="icon-btn" type="button" (click)="downloadFile(d)" [disabled]="busy().has(d.id)" title="Download" [attr.aria-label]="'Download ' + d.fileName">
+                    <svg aria-hidden="true" focusable="false" class="ico" viewBox="0 0 24 24"><path d="M12 3a1 1 0 0 1 1 1v9.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.4l3.3 3.3V4a1 1 0 0 1 1-1Zm-7 15a1 1 0 0 1 1-1h12a1 1 0 1 1 0 2H6a1 1 0 0 1-1-1Z"/></svg>
                   </button>
                   @if (canEdit()) {
-                    <button class="icon-btn danger" (click)="deleteFile(d)" title="Delete">
-                      <svg class="ico" viewBox="0 0 24 24"><path d="M9 3h6a1 1 0 0 1 1 1v1h4a1 1 0 1 1 0 2h-1v12a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V7H4a1 1 0 0 1 0-2h4V4a1 1 0 0 1 1-1Z"/></svg>
+                    <button class="icon-btn danger" type="button" (click)="deleteFile(d)" title="Delete" [attr.aria-label]="'Delete ' + d.fileName">
+                      <svg aria-hidden="true" focusable="false" class="ico" viewBox="0 0 24 24"><path d="M9 3h6a1 1 0 0 1 1 1v1h4a1 1 0 1 1 0 2h-1v12a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V7H4a1 1 0 0 1 0-2h4V4a1 1 0 0 1 1-1Z"/></svg>
                     </button>
                   }
                 </div>
@@ -178,13 +178,13 @@ type PreviewKind = 'image' | 'pdf' | 'text';
 
     <!-- Preview overlay -->
     @if (previewFile(); as pf) {
-      <div class="overlay" (click)="closePreview()">
-        <div class="panel" (click)="$event.stopPropagation()">
+      <div class="overlay" (click)="closePreview()" (keydown.escape)="closePreview()">
+        <div class="panel" role="dialog" aria-modal="true" aria-labelledby="file-preview-title" (click)="$event.stopPropagation()">
           <header class="p-head">
-            <span class="p-title" [title]="pf.fileName">{{ pf.fileName }}</span>
+            <span class="p-title" id="file-preview-title" [title]="pf.fileName">{{ pf.fileName }}</span>
             <span class="p-tools">
-              <button class="btn secondary" (click)="downloadFile(pf)">Download</button>
-              <button class="icon-btn" (click)="closePreview()" title="Close">✕</button>
+              <button class="btn-secondary" (click)="downloadFile(pf)">Download</button>
+              <button #previewClose class="icon-btn" type="button" (click)="closePreview()" title="Close" aria-label="Close preview"><span aria-hidden="true">✕</span></button>
             </span>
           </header>
           <div class="p-body">
@@ -200,20 +200,20 @@ type PreviewKind = 'image' | 'pdf' | 'text';
 
     <!-- Share dialog -->
     @if (shareFolder(); as sf) {
-      <div class="overlay" (click)="closeShare()">
-        <div class="panel narrow" (click)="$event.stopPropagation()">
+      <div class="overlay" (click)="closeShare()" (keydown.escape)="closeShare()">
+        <div class="panel narrow" role="dialog" aria-modal="true" aria-labelledby="file-share-title" (click)="$event.stopPropagation()">
           <header class="p-head">
-            <span class="p-title">Share "{{ sf.name }}"</span>
-            <button class="icon-btn" (click)="closeShare()" title="Close">✕</button>
+            <span class="p-title" id="file-share-title">Share "{{ sf.name }}"</span>
+            <button class="icon-btn" type="button" (click)="closeShare()" title="Close" aria-label="Close sharing"><span aria-hidden="true">✕</span></button>
           </header>
           <div class="p-body pad">
             <p class="muted sm">People and groups you add can access this folder and everything inside it.</p>
             <div class="share-add">
-              <select class="input sm" [(ngModel)]="addType" name="at" (ngModelChange)="addSubjectId=''">
+              <select #shareFirst class="input sm" aria-label="Share with" [(ngModel)]="addType" name="at" (ngModelChange)="addSubjectId=''">
                 <option value="user">Person</option>
                 <option value="group">Group</option>
               </select>
-              <select class="input" [(ngModel)]="addSubjectId" name="asid">
+              <select class="input" [attr.aria-label]="addType === 'group' ? 'Group' : 'Person'" [(ngModel)]="addSubjectId" name="asid">
                 <option value="">Choose {{ addType === 'group' ? 'a group' : 'a person' }}…</option>
                 @if (addType === 'user') {
                   @for (u of availableUsers(); track u.id) { <option [value]="u.id">{{ u.displayName }} ({{ u.email }})</option> }
@@ -221,21 +221,22 @@ type PreviewKind = 'image' | 'pdf' | 'text';
                   @for (g of availableGroups(); track g.id) { <option [value]="g.id">{{ g.name }}</option> }
                 }
               </select>
-              <select class="input sm" [(ngModel)]="addLevel" name="al">
+              <select class="input sm" aria-label="Access level" [(ngModel)]="addLevel" name="al">
                 <option value="viewer">Viewer</option>
                 <option value="editor">Editor</option>
               </select>
-              <button class="btn primary" [disabled]="!addSubjectId" (click)="addShare()">Add</button>
+              <button class="btn-primary" type="button" [disabled]="!addSubjectId" (click)="addShare()">Add</button>
             </div>
+            @if (shareError()) { <div class="banner" role="alert">{{ shareError() }}</div> }
 
             @if (shares().length) {
               <ul class="share-list">
                 @for (s of shares(); track s.subjectType + s.subjectId) {
                   <li>
-                    <span class="s-ico">{{ s.subjectType === 'group' ? '👥' : '👤' }}</span>
+                    <span class="s-ico" aria-hidden="true">{{ s.subjectType === 'group' ? '👥' : '👤' }}</span>
                     <span class="s-name">{{ s.subjectName }}</span>
                     <span class="badge">{{ s.level }}</span>
-                    <button class="icon-btn danger sm" (click)="removeShare(s)" title="Remove">✕</button>
+                    <button class="icon-btn danger sm" type="button" (click)="removeShare(s)" title="Remove" [attr.aria-label]="'Remove ' + s.subjectName"><span aria-hidden="true">✕</span></button>
                   </li>
                 }
               </ul>
@@ -256,14 +257,8 @@ type PreviewKind = 'image' | 'pdf' | 'text';
     .tools { display: flex; gap: .5rem; flex-wrap: wrap; }
     .ico { width: 18px; height: 18px; fill: currentColor; flex: none; }
     .ico.xl { width: 40px; height: 40px; fill: color-mix(in srgb, var(--brand) 45%, var(--muted)); }
-    .btn { display: inline-flex; align-items: center; gap: .45rem; border: 1px solid transparent; border-radius: 7px; padding: .5rem .9rem; font-size: .9rem; cursor: pointer; }
-    .btn.primary { background: var(--brand); color: var(--brand-text); }
-    .btn.secondary { background: var(--bg); color: var(--text); border-color: var(--border); }
-    .btn:disabled { opacity: .5; cursor: default; }
     .newfolder { display: flex; gap: .5rem; margin-bottom: 1rem; }
-    .input { padding: .5rem .7rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font-size: .92rem; }
-    .input:focus { outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 25%, transparent); }
-    .input.sm { flex: none; width: auto; }
+    .input.sm { flex: none; }
     .newfolder .input { flex: 1; }
     .dropzone { display: flex; flex-direction: column; align-items: center; gap: .3rem; text-align: center;
       border: 2px dashed var(--border); border-radius: 12px; padding: 1.5rem; color: var(--muted); cursor: pointer; transition: .15s; margin-bottom: 1rem; }
@@ -271,13 +266,13 @@ type PreviewKind = 'image' | 'pdf' | 'text';
     .dropzone strong { color: var(--text); }
     .uploads { list-style: none; margin: 0 0 1rem; padding: 0; display: flex; flex-direction: column; gap: .5rem; }
     .uploads li { display: flex; align-items: center; gap: .75rem; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: .5rem .85rem; font-size: .9rem; }
-    .uploads li.failed { border-color: #f3c9c6; }
+    .uploads li.failed { border-color: var(--danger-border); }
     .u-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .u-err { color: var(--danger); }
     .bar { width: 140px; height: 6px; background: var(--border); border-radius: 99px; overflow: hidden; }
     .fill { display: block; height: 100%; background: var(--brand); transition: width .2s; }
     .pct { width: 3ch; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
-    .banner { margin-bottom: 1rem; background: var(--danger-soft); color: var(--danger); border: 1px solid var(--danger-border); border-radius: 6px; padding: .7rem 1rem; }
+    .banner { margin-bottom: 1rem; }
     .muted { color: var(--muted); }
     .muted.sm { font-size: .85rem; }
     .empty { display: flex; flex-direction: column; align-items: center; gap: .5rem; color: var(--muted); padding: 3rem 0; }
@@ -305,16 +300,13 @@ type PreviewKind = 'image' | 'pdf' | 'text';
     .meta { color: var(--muted); font-size: .76rem; }
     .actions { display: flex; gap: .35rem; padding: 0 .75rem .75rem; opacity: 0; transition: opacity .15s; }
     .card:hover .actions, .card:focus-within .actions { opacity: 1; }
-    .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 30px;
-      border: 1px solid var(--border); background: var(--surface); border-radius: 7px; color: var(--text); cursor: pointer; transition: .12s; }
-    .icon-btn:hover { border-color: var(--brand); color: var(--brand); }
+    .icon-btn:hover { color: var(--brand); }
     .icon-btn.danger:hover { border-color: var(--danger-border); color: var(--danger); }
     .icon-btn.sm { width: 26px; height: 26px; }
-    .icon-btn:disabled { opacity: .5; cursor: default; }
 
     /* Overlays (modelled on the app's route-loader backdrop). */
     .overlay { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
-      background: color-mix(in srgb, #0a1020 55%, transparent); backdrop-filter: blur(2px); padding: 1.5rem; }
+      background: var(--overlay); backdrop-filter: blur(2px); padding: 1.5rem; }
     .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-sm);
       width: min(920px, 100%); max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; }
     .panel.narrow { width: min(480px, 100%); }
@@ -379,6 +371,17 @@ export class FilesComponent implements OnInit {
   addType: SubjectType = 'user';
   addSubjectId = '';
   addLevel: ShareLevel = 'viewer';
+  /** A share add/remove failure, shown inside the open share dialog rather than behind its overlay. */
+  shareError = signal<string | null>(null);
+
+  // Focus moves into whichever dialog opens, so keyboard users land inside it.
+  private readonly previewClose = viewChild<ElementRef<HTMLButtonElement>>('previewClose');
+  private readonly shareFirst = viewChild<ElementRef<HTMLSelectElement>>('shareFirst');
+
+  constructor() {
+    effect(() => this.previewClose()?.nativeElement.focus());
+    effect(() => this.shareFirst()?.nativeElement.focus());
+  }
 
   private uploadSeq = 0;
 
@@ -522,6 +525,7 @@ export class FilesComponent implements OnInit {
   openShare(f: FolderDto): void {
     this.shareFolder.set(f);
     this.addType = 'user'; this.addSubjectId = ''; this.addLevel = 'viewer';
+    this.shareError.set(null);
     this.loadShares(f.id);
     if (!this.users().length) this.usersApi.list().subscribe({ next: u => this.users.set(u), error: () => {} });
     if (!this.groups().length) this.rbac.listGroups().subscribe({ next: g => this.groups.set(g), error: () => {} });
@@ -545,16 +549,18 @@ export class FilesComponent implements OnInit {
   addShare(): void {
     const f = this.shareFolder();
     if (!f || !this.addSubjectId) return;
+    this.shareError.set(null);
     this.api.addShare(f.id, { subjectType: this.addType, subjectId: this.addSubjectId, level: this.addLevel }).subscribe({
       next: () => { this.addSubjectId = ''; this.loadShares(f.id); },
-      error: (e: HttpErrorResponse) => this.error.set(e.error?.error ?? 'Could not add the share.'),
+      error: (e: HttpErrorResponse) => this.shareError.set(e.error?.error ?? 'Could not add the share.'),
     });
   }
 
   removeShare(s: FolderShareDto): void {
     const f = this.shareFolder();
     if (!f) return;
-    this.api.removeShare(f.id, s.subjectType, s.subjectId).subscribe({ next: () => this.loadShares(f.id), error: () => this.error.set('Could not remove the share.') });
+    this.shareError.set(null);
+    this.api.removeShare(f.id, s.subjectType, s.subjectId).subscribe({ next: () => this.loadShares(f.id), error: () => this.shareError.set('Could not remove the share.') });
   }
 
   // ---- Helpers ----

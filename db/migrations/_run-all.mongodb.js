@@ -14,6 +14,8 @@ const MIGRATIONS = [
   '003_localization',
   '004_portfolio-structured-content',
   '005_normalize-usernames',
+  '006_unset-null-usernames',
+  '007_prune-dead-permissions',
 ];
 
 print(`Applying ${MIGRATIONS.length} migration(s)…`);

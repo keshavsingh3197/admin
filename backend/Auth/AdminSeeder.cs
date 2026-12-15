@@ -59,8 +59,9 @@ public sealed class AdminSeeder
         {
             _logger.LogError(ex,
                 "Could not create the unique username index — most likely two accounts whose usernames " +
-                "differ only by case. Run db/migrations/005_normalize-usernames.mongodb.js, which reports " +
-                "the collisions. Until then usernames are not enforced unique.");
+                "differ only by case, or several accounts storing an explicit null username. Run " +
+                "db/migrations/005_normalize-usernames.mongodb.js (reports case collisions) and " +
+                "006_unset-null-usernames.mongodb.js. Until then usernames are not enforced unique.");
         }
 
 

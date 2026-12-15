@@ -6,9 +6,11 @@ using MongoDB.Driver;
 namespace Admin.Api.Services;
 
 /// <summary>
-/// Cross-entity admin search. Notes are searched for every authenticated user (this app has a
-/// single shared notes list); Users/Websites/Roles/Groups results are restricted to Admins since
-/// only Admins can manage or view them elsewhere in this app.
+/// Cross-entity admin search. Every section is searched only when the caller could see the same
+/// records on the page that owns them: notes are per-user (only the caller's own, and only with
+/// <c>page.notes</c>), short links need <c>page.shortLinks</c>, and Users/Websites/Roles/Groups
+/// are restricted to Admins since only Admins can manage or view them elsewhere in this app. The
+/// caller (<c>SearchController</c>) resolves those grants; this service never widens them.
 /// </summary>
 public sealed class SearchService
 {
@@ -49,27 +51,46 @@ public sealed class SearchService
             new CreateIndexOptions { Name = "tx_users_search" }), cancellationToken: ct);
     }
 
-    public async Task<IReadOnlyList<SearchResultDto>> SearchAsync(string query, bool isAdmin, CancellationToken ct = default)
+    /// <summary>Maximum accepted query length; longer input is rejected by the controller.</summary>
+    public const int MaxQueryLength = 100;
+
+    public async Task<IReadOnlyList<SearchResultDto>> SearchAsync(
+        string query,
+        string userId,
+        bool canNotes,
+        bool canShortLinks,
+        bool isAdmin,
+        CancellationToken ct = default)
     {
         var q = query.Trim();
-        if (q.Length < 2) return Array.Empty<SearchResultDto>();
+        if (q.Length < 2 || q.Length > MaxQueryLength) return Array.Empty<SearchResultDto>();
 
         var results = new List<SearchResultDto>();
         // Anchored to the start of the value so Mongo can seek the index above instead of scanning
         // the collection. Escaped, so a query full of regex metacharacters is matched literally.
         var regex = new BsonRegularExpression("^" + System.Text.RegularExpressions.Regex.Escape(q), "i");
 
-        var notes = await _notes.Find(Builders<Note>.Filter.Or(
-                Builders<Note>.Filter.Regex(x => x.Title, regex),
-                Builders<Note>.Filter.Regex(x => x.Content, regex)))
-            .Limit(8).ToListAsync(ct);
-        results.AddRange(notes.Select(n => new SearchResultDto("Note", n.Id ?? "", n.Title, n.Category, "/notes")));
+        // Notes are owned per user (NoteService scopes every query by owner), so search does too:
+        // never return another user's notes, and nothing at all without page.notes.
+        if (canNotes && !string.IsNullOrEmpty(userId))
+        {
+            var notes = await _notes.Find(Builders<Note>.Filter.And(
+                    Builders<Note>.Filter.Eq(x => x.UserId, userId),
+                    Builders<Note>.Filter.Or(
+                        Builders<Note>.Filter.Regex(x => x.Title, regex),
+                        Builders<Note>.Filter.Regex(x => x.Content, regex))))
+                .Limit(8).ToListAsync(ct);
+            results.AddRange(notes.Select(n => new SearchResultDto("Note", n.Id ?? "", n.Title, n.Category, "/notes")));
+        }
 
-        var shortLinks = await _shortLinks.Find(Builders<ShortLink>.Filter.Or(
-                Builders<ShortLink>.Filter.Regex(x => x.Code, regex),
-                Builders<ShortLink>.Filter.Regex(x => x.TargetUrl, regex)))
-            .Limit(8).ToListAsync(ct);
-        results.AddRange(shortLinks.Select(s => new SearchResultDto("Short link", s.Id ?? "", s.Code, s.TargetUrl, "/short-links")));
+        if (canShortLinks)
+        {
+            var shortLinks = await _shortLinks.Find(Builders<ShortLink>.Filter.Or(
+                    Builders<ShortLink>.Filter.Regex(x => x.Code, regex),
+                    Builders<ShortLink>.Filter.Regex(x => x.TargetUrl, regex)))
+                .Limit(8).ToListAsync(ct);
+            results.AddRange(shortLinks.Select(s => new SearchResultDto("Short link", s.Id ?? "", s.Code, s.TargetUrl, "/short-links")));
+        }
 
         if (!isAdmin) return results;
 

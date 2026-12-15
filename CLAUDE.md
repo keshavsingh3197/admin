@@ -112,9 +112,9 @@ for `adminGuard` — or the sidebar will advertise a page that bounces the user 
 
 ## Traps
 
-- The real test project is `tests/Admin.Api.Tests/`. `backend/tests/Admin.Api.Tests/` is a stale copy
-  with no `.csproj`, and `Admin.Api.csproj` excludes `tests/**` from compile so the Docker publish
-  doesn't try to build xUnit sources.
+- The real test project is `tests/Admin.Api.Tests/`. The old stale copy under
+  `backend/tests/` has been removed; `Admin.Api.csproj` still excludes `tests/**` from compile as a
+  guard so the Docker publish never builds xUnit sources.
 - **Backend CI never runs tests** — `.github/workflows/backend-ci.yml` only restores, builds and
   publishes, and its path filter is `backend/**`, so changes under `tests/`, `db/` or `docs/` trigger
   no workflow at all. Run `dotnet test` yourself.

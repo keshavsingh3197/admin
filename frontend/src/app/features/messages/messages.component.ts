@@ -1,6 +1,6 @@
 import {
   AfterViewChecked, ChangeDetectionStrategy, Component, ElementRef, OnDestroy, ViewChild,
-  computed, effect, inject, signal,
+  computed, effect, inject, signal, untracked, viewChild,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -15,23 +15,26 @@ import {
 } from '../../core/models/chat.models';
 import { CallMedia, CallSummary } from '../../core/models/call.models';
 
+/** How long an error toast stays up before clearing itself, in milliseconds. */
+const ERROR_TOAST_MS = 6_000;
+
 @Component({
   selector: 'app-messages',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [CommonModule, FormsModule],
   template: `
-    <div class="chat">
+    <div class="chat" [class.has-active]="!!active()">
       <!-- Left: conversation list -->
       <aside class="side">
         <div class="side-head">
           <h1>Messages</h1>
-          <div class="vis-toggle" title="Who can find you when searching the chat directory">
-            <button type="button" class="vis-btn" [class.active]="visibility() === 'everyone'" (click)="setVisibility('everyone')">🌐 Everyone</button>
-            <button type="button" class="vis-btn" [class.active]="visibility() === 'family'" (click)="setVisibility('family')">👪 Family</button>
+          <div class="vis-toggle" role="group" aria-label="Who can find you in the chat directory" title="Who can find you when searching the chat directory">
+            <button type="button" class="vis-btn" [class.active]="visibility() === 'everyone'" [attr.aria-pressed]="visibility() === 'everyone'" (click)="setVisibility('everyone')"><span aria-hidden="true">🌐</span> Everyone</button>
+            <button type="button" class="vis-btn" [class.active]="visibility() === 'family'" [attr.aria-pressed]="visibility() === 'family'" (click)="setVisibility('family')"><span aria-hidden="true">👪</span> Family</button>
           </div>
-          <button class="btn primary sm" (click)="openDirectory()">＋ New</button>
-          <button class="btn secondary sm" (click)="openGroupBuilder()" title="Create a group">👪 Group</button>
+          <button class="btn-primary btn-sm" type="button" (click)="openDirectory()">＋ New</button>
+          <button class="btn-secondary btn-sm" (click)="openGroupBuilder()" title="Create a group">👪 Group</button>
         </div>
 
         @if (requests().length) {
@@ -41,9 +44,9 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
               <div class="req">
                 <span class="who"><span class="dot" [class]="presenceOf(c)"></span>{{ c.partnerName }}</span>
                 <div class="req-actions">
-                  <button class="btn primary xs" (click)="accept(c)">Accept</button>
-                  <button class="btn secondary xs" (click)="decline(c)">Decline</button>
-                  <button class="btn danger xs" (click)="block(c)">Block</button>
+                  <button class="btn-primary btn-sm" (click)="accept(c)">Accept</button>
+                  <button class="btn-secondary btn-sm" (click)="decline(c)">Decline</button>
+                  <button class="btn-danger btn-sm" (click)="block(c)">Block</button>
                 </div>
               </div>
             }
@@ -71,6 +74,7 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
       <section class="thread-pane">
         @if (active(); as a) {
           <header class="t-head">
+            <button class="btn-ghost btn-sm back" type="button" (click)="closeConversation()" aria-label="Back to conversations"><span aria-hidden="true">←</span></button>
             <span class="who"><span class="dot" [class]="presenceOf(a)"></span>
               <strong>{{ a.isGroup ? '👪 ' : '' }}{{ a.partnerName }}</strong>
               @if (a.isGroup) {
@@ -81,19 +85,19 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
               }</span>
             <span class="t-tools">
               @if (a.status === 'accepted') {
-                <button class="btn primary xs" [disabled]="calls.busy()" (click)="startCall(a)"
+                <button class="btn-primary btn-sm" [disabled]="calls.busy()" (click)="startCall(a)"
                         title="Start an audio call">📞 Call</button>
-                <button class="btn primary xs" [disabled]="calls.busy()" (click)="startCall(a, 'video')"
+                <button class="btn-primary btn-sm" [disabled]="calls.busy()" (click)="startCall(a, 'video')"
                         title="Start a video call">📹 Video</button>
               }
               @if (a.isGroup) {
                 @if (isOwner(a)) {
-                  <button class="btn secondary xs" (click)="renameGroup(a)">Rename</button>
+                  <button class="btn-secondary btn-sm" (click)="renameGroup(a)">Rename</button>
                 }
-                <button class="btn danger xs" (click)="leaveGroup(a)">Leave</button>
+                <button class="btn-danger btn-sm" (click)="leaveGroup(a)">Leave</button>
               } @else {
-                <button class="btn secondary xs" (click)="block(a)">Block</button>
-                <button class="btn danger xs" (click)="reportSpam(a)">Report spam</button>
+                <button class="btn-secondary btn-sm" (click)="block(a)">Block</button>
+                <button class="btn-danger btn-sm" (click)="reportSpam(a)">Report spam</button>
               }
             </span>
           </header>
@@ -105,11 +109,11 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
                   <span class="dot" [class]="chat.presence()[m.id] ?? m.presence"></span>{{ m.displayName }}
                   @if (m.isOwner) { <em class="tag">host</em> }
                   @if (isOwner(a) && !m.isOwner) {
-                    <button class="mini-btn" type="button" (click)="removeMember(a, m)" title="Remove">✕</button>
+                    <button class="mini-btn" type="button" (click)="removeMember(a, m)" title="Remove" [attr.aria-label]="'Remove ' + m.displayName"><span aria-hidden="true">✕</span></button>
                   }
                 </span>
               }
-              <button class="btn secondary xs" (click)="openAddMembers(a)">＋ Add people</button>
+              <button class="btn-secondary btn-sm" (click)="openAddMembers(a)">＋ Add people</button>
             </div>
           }
 
@@ -148,12 +152,12 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
                         <button class="attach" (click)="downloadAttachment(m)">📎 {{ att.fileName }}</button>
                       }
                       <div class="msg-tools">
-                        <button class="mini-btn" type="button" (click)="openForward(m)" title="Forward">↪</button>
-                        <button class="mini-btn" type="button" (click)="shareAttachment(m)" title="Copy share link">🔗</button>
+                        <button class="mini-btn" type="button" (click)="openForward(m)" title="Forward" aria-label="Forward"><span aria-hidden="true">↪</span></button>
+                        <button class="mini-btn" type="button" (click)="shareAttachment(m)" title="Copy share link" aria-label="Copy share link"><span aria-hidden="true">🔗</span></button>
                       </div>
                     } @else {
                       <div class="msg-tools">
-                        <button class="mini-btn" type="button" (click)="openForward(m)" title="Forward">↪</button>
+                        <button class="mini-btn" type="button" (click)="openForward(m)" title="Forward" aria-label="Forward"><span aria-hidden="true">↪</span></button>
                       </div>
                     }
                   }
@@ -172,19 +176,19 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
           } @else if (a.status === 'pending' && !a.isInitiator) {
             <div class="accept-bar">
               <span>{{ a.partnerName }} wants to chat.</span>
-              <button class="btn primary xs" (click)="accept(a)">Accept</button>
-              <button class="btn secondary xs" (click)="decline(a)">Decline</button>
-              <button class="btn danger xs" (click)="block(a)">Block</button>
+              <button class="btn-primary btn-sm" (click)="accept(a)">Accept</button>
+              <button class="btn-secondary btn-sm" (click)="decline(a)">Decline</button>
+              <button class="btn-danger btn-sm" (click)="block(a)">Block</button>
             </div>
           } @else {
             <form class="composer" (ngSubmit)="sendMessage()">
-              @if (file()) { <span class="file-chip">📎 {{ file()!.name }} <button type="button" (click)="clearFile()">✕</button></span> }
-              <button type="button" class="icon-btn" (click)="attach.click()" title="Attach a file or video">📎</button>
+              @if (file()) { <span class="file-chip">📎 {{ file()!.name }} <button type="button" (click)="clearFile()" aria-label="Remove attachment"><span aria-hidden="true">✕</span></button></span> }
+              <button type="button" class="icon-btn" (click)="attach.click()" title="Attach a file or video" aria-label="Attach a file or video"><span aria-hidden="true">📎</span></button>
               <input #attach type="file" hidden (change)="onFile($event)">
-              <button type="button" class="icon-btn" [class.recording]="recording()" (click)="toggleVoice()" title="Record a voice message">{{ recording() ? '⏹️' : '🎙️' }}</button>
-              <input class="input" placeholder="Type a message…" [(ngModel)]="draft" name="draft"
+              <button type="button" class="icon-btn" [class.recording]="recording()" [disabled]="sending() && !recording()" (click)="toggleVoice()" title="Record a voice message" [attr.aria-label]="recording() ? 'Stop recording and send' : 'Record a voice message'" [attr.aria-pressed]="recording()"><span aria-hidden="true">{{ recording() ? '⏹️' : '🎙️' }}</span></button>
+              <input class="input" placeholder="Type a message…" aria-label="Message" [(ngModel)]="draft" name="draft"
                      autocomplete="off" (ngModelChange)="onDraftChanged()" />
-              <button class="btn primary" type="submit" [disabled]="!draft.trim() && !file()">Send</button>
+              <button class="btn-primary" type="submit" [disabled]="sending() || (!draft.trim() && !file())">{{ sending() ? 'Sending…' : 'Send' }}</button>
             </form>
           }
         } @else {
@@ -196,15 +200,20 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
       </section>
     </div>
 
-    @if (error()) { <div class="toast">{{ error() }}</div> }
-    @if (notice()) { <div class="toast info">{{ notice() }}</div> }
+    @if (error()) {
+      <div class="toast" role="alert">
+        <span>{{ error() }}</span>
+        <button type="button" class="toast-close" aria-label="Dismiss" (click)="error.set(null)"><span aria-hidden="true">✕</span></button>
+      </div>
+    }
+    @if (notice()) { <div class="toast info" role="status">{{ notice() }}</div> }
 
     <!-- Directory picker -->
     @if (directoryOpen()) {
-      <div class="overlay" (click)="directoryOpen.set(false)">
-        <div class="panel" (click)="$event.stopPropagation()">
-          <header class="p-head"><span class="p-title">Start a chat</span>
-            <button class="icon-btn" (click)="directoryOpen.set(false)">✕</button></header>
+      <div class="overlay" (click)="directoryOpen.set(false)" (keydown.escape)="directoryOpen.set(false)">
+        <div class="panel" role="dialog" aria-modal="true" aria-labelledby="msg-directory-title" (click)="$event.stopPropagation()">
+          <header class="p-head"><span class="p-title" id="msg-directory-title">Start a chat</span>
+            <button #dialogFocus class="icon-btn" type="button" aria-label="Close" (click)="directoryOpen.set(false)"><span aria-hidden="true">✕</span></button></header>
           <div class="p-body">
             @for (u of directory(); track u.id) {
               <button class="dir-row" (click)="startChat(u)">
@@ -219,21 +228,21 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
 
     <!-- Group builder: also used to add people to an existing group -->
     @if (groupMode(); as mode) {
-      <div class="overlay" (click)="closeGroupBuilder()">
-        <div class="panel" (click)="$event.stopPropagation()">
+      <div class="overlay" (click)="closeGroupBuilder()" (keydown.escape)="closeGroupBuilder()">
+        <div class="panel" role="dialog" aria-modal="true" aria-labelledby="msg-group-title" (click)="$event.stopPropagation()">
           <header class="p-head">
-            <span class="p-title">{{ mode === 'create' ? 'New group' : 'Add people' }}</span>
-            <button class="icon-btn" (click)="closeGroupBuilder()">✕</button>
+            <span class="p-title" id="msg-group-title">{{ mode === 'create' ? 'New group' : 'Add people' }}</span>
+            <button #dialogFocus class="icon-btn" type="button" aria-label="Close" (click)="closeGroupBuilder()"><span aria-hidden="true">✕</span></button>
           </header>
           <div class="p-body">
             @if (mode === 'create') {
               <div class="pad">
-                <input class="input wide" placeholder="Group name" [(ngModel)]="groupTitle" name="groupTitle" />
+                <input class="input wide" placeholder="Group name" aria-label="Group name" [(ngModel)]="groupTitle" name="groupTitle" />
               </div>
             }
             @for (u of directory(); track u.id) {
-              <button class="dir-row" (click)="togglePick(u)">
-                <span class="pick" [class.on]="picked().includes(u.id)">{{ picked().includes(u.id) ? '☑' : '☐' }}</span>
+              <button class="dir-row" type="button" [attr.aria-pressed]="picked().includes(u.id)" (click)="togglePick(u)">
+                <span class="pick" aria-hidden="true" [class.on]="picked().includes(u.id)">{{ picked().includes(u.id) ? '☑' : '☐' }}</span>
                 <span class="dot" [class]="u.presence"></span>{{ u.displayName }}
               </button>
             }
@@ -241,7 +250,7 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
           </div>
           <footer class="p-foot">
             <span class="muted sm">{{ picked().length }} selected</span>
-            <button class="btn primary sm" [disabled]="!picked().length || (mode === 'create' && !groupTitle.trim())"
+            <button class="btn-primary btn-sm" [disabled]="!picked().length || (mode === 'create' && !groupTitle.trim())"
                     (click)="submitGroup()">{{ mode === 'create' ? 'Create group' : 'Add' }}</button>
           </footer>
         </div>
@@ -249,10 +258,10 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
     }
 
     @if (forwardTarget(); as fm) {
-      <div class="overlay" (click)="forwardTarget.set(null)">
-        <div class="panel" (click)="$event.stopPropagation()">
-          <header class="p-head"><span class="p-title">Forward to…</span>
-            <button class="icon-btn" (click)="forwardTarget.set(null)">✕</button></header>
+      <div class="overlay" (click)="forwardTarget.set(null)" (keydown.escape)="forwardTarget.set(null)">
+        <div class="panel" role="dialog" aria-modal="true" aria-labelledby="msg-forward-title" (click)="$event.stopPropagation()">
+          <header class="p-head"><span class="p-title" id="msg-forward-title">Forward to…</span>
+            <button #dialogFocus class="icon-btn" type="button" aria-label="Close" (click)="forwardTarget.set(null)"><span aria-hidden="true">✕</span></button></header>
           <div class="p-body">
             @for (c of threads(); track c.id) {
               <button class="dir-row" (click)="forwardTo(c)">
@@ -287,7 +296,7 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
     .conv-prev { color: var(--muted); font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .unread { background: var(--brand); color: var(--brand-text); border-radius: 99px; font-size: .7rem; padding: .05rem .4rem; }
     .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--faint); }
-    .dot.online { background: #2ecc71; } .dot.idle { background: #f1c40f; } .dot.offline { background: var(--faint); }
+    .dot.online { background: var(--success); } .dot.idle { background: var(--warning); } .dot.offline { background: var(--faint); }
     .thread-pane { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden; }
     .t-head { display: flex; align-items: center; justify-content: space-between; padding: .6rem 1rem; border-bottom: 1px solid var(--border); }
     .who { display: inline-flex; align-items: center; gap: .5rem; }
@@ -299,7 +308,7 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
     .bubble { max-width: 70%; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: .5rem .7rem; display: flex; flex-direction: column; gap: .25rem; }
     .bubble.mine { background: var(--brand); color: var(--brand-text); border-color: transparent; }
     .body { white-space: pre-wrap; word-break: break-word; font-size: .9rem; }
-    .attach { background: color-mix(in srgb, #000 6%, transparent); border: none; border-radius: 6px; padding: .25rem .5rem; cursor: pointer; font-size: .82rem; color: inherit; text-align: left; }
+    .attach { background: color-mix(in srgb, var(--text) 6%, transparent); border: none; border-radius: 6px; padding: .25rem .5rem; cursor: pointer; font-size: .82rem; color: inherit; text-align: left; }
     .att-img { max-width: 100%; max-height: 220px; border-radius: 8px; cursor: pointer; display: block; }
     .att-audio { max-width: 100%; }
     .att-video { max-width: 100%; max-height: 260px; border-radius: 8px; display: block; }
@@ -333,29 +342,30 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
     .typing { padding: .2rem .3rem; color: var(--muted); font-size: .78rem; font-style: italic; }
     .composer { display: flex; align-items: center; gap: .5rem; padding: .6rem .8rem; border-top: 1px solid var(--border); }
     .composer .input { flex: 1; }
-    .input { padding: .55rem .75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: .9rem; }
-    .input:focus { outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 25%, transparent); }
     .file-chip { display: inline-flex; align-items: center; gap: .35rem; font-size: .8rem; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: .2rem .5rem; }
     .file-chip button { background: none; border: none; cursor: pointer; }
-    .btn { display: inline-flex; align-items: center; gap: .4rem; border: 1px solid transparent; border-radius: 7px; padding: .5rem .85rem; font-size: .88rem; cursor: pointer; }
-    .btn.sm { padding: .35rem .7rem; font-size: .82rem; } .btn.xs { padding: .25rem .55rem; font-size: .78rem; }
-    .btn.primary { background: var(--brand); color: var(--brand-text); }
-    .btn.secondary { background: var(--bg); color: var(--text); border-color: var(--border); }
-    .btn.danger { background: transparent; color: var(--danger); border-color: color-mix(in srgb, var(--danger-border) 40%, transparent); }
-    .btn:disabled { opacity: .5; cursor: default; }
-    .icon-btn { background: var(--bg); border: 1px solid var(--border); border-radius: 7px; width: 34px; height: 34px; cursor: pointer; }
     .placeholder { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--muted); }
     .muted { color: var(--muted); } .muted.sm { font-size: .82rem; } .pad { padding: 1rem; }
-    .toast { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); background: var(--danger-soft); color: var(--danger); border: 1px solid var(--danger-border); border-radius: 8px; padding: .6rem 1rem; z-index: 50; }
+    .toast { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: .6rem; max-width: min(560px, 92vw); background: var(--danger-soft); color: var(--danger); border: 1px solid var(--danger-border); border-radius: 8px; padding: .6rem 1rem; z-index: 50; }
+    .toast-close { background: none; border: none; color: inherit; cursor: pointer; padding: 0 .2rem; font: inherit; }
     .toast.info { background: var(--success-soft); color: var(--success); border-color: var(--success-border); }
-    .overlay { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, #0a1020 55%, transparent); backdrop-filter: blur(2px); }
+    .overlay { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; background: var(--overlay); backdrop-filter: blur(2px); }
     .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; width: min(420px, 92%); max-height: 80vh; display: flex; flex-direction: column; overflow: hidden; }
     .p-head { display: flex; align-items: center; justify-content: space-between; padding: .75rem 1rem; border-bottom: 1px solid var(--border); }
     .p-title { font-weight: 600; }
     .p-body { overflow: auto; }
     .dir-row { display: flex; align-items: center; gap: .5rem; width: 100%; text-align: left; background: none; border: none; border-bottom: 1px solid var(--border); padding: .6rem 1rem; cursor: pointer; color: var(--text); }
     .dir-row:hover { background: var(--bg); }
-    @media (max-width: 720px) { .chat { grid-template-columns: 1fr; height: auto; } }
+    .back { display: none; }
+    /* One pane at a time on a phone: the list, or the open thread with a way back. The height stays
+       bounded so the thread keeps its own scroll area instead of growing the page. */
+    @media (max-width: 720px) {
+      .chat { grid-template-columns: 1fr; height: calc(100dvh - 120px); padding: .75rem; }
+      .chat.has-active .side { display: none; }
+      .chat:not(.has-active) .thread-pane { display: none; }
+      .back { display: inline-flex; }
+      .t-head { flex-wrap: wrap; gap: .4rem; }
+    }
   `],
 })
 export class MessagesComponent implements AfterViewChecked, OnDestroy {
@@ -372,6 +382,8 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
   directoryOpen = signal(false);
   error = signal<string | null>(null);
   notice = signal<string | null>(null);
+  /** True while a message or voice note is in flight — a second submit would post a duplicate. */
+  sending = signal(false);
   draft = '';
   /** When the last "typing" ping went out, so keystrokes don't flood the hub. */
   private lastTypingPing = 0;
@@ -389,6 +401,8 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
   readonly duration = formatDuration;
 
   private shouldScroll = false;
+  /** The close button of whichever dialog is open; focused so keyboard users land inside it. */
+  private readonly dialogFocus = viewChild<ElementRef<HTMLButtonElement>>('dialogFocus');
   private mediaRecorder: MediaRecorder | null = null;
   private recordedChunks: Blob[] = [];
 
@@ -402,8 +416,16 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
     this.usersApi.me().subscribe({ next: u => this.visibility.set(u.chatVisibility), error: () => {} });
     // Refresh the list whenever the server signals a change (also runs once on init).
     effect(() => { this.chat.conversationsDirty(); this.loadConversations(); });
-    // Append a pushed message to the open thread.
-    effect(() => { const m = this.chat.incoming(); if (m) this.onIncoming(m); });
+    // Append a pushed message to the open thread. Only `incoming` is tracked: onIncoming reads
+    // activeId(), and tracking that would replay the last pushed message on every conversation switch.
+    effect(() => { const m = this.chat.incoming(); if (m) untracked(() => this.onIncoming(m)); });
+    effect(() => this.dialogFocus()?.nativeElement.focus());
+    // An error toast clears itself after a few seconds (it can also be dismissed straight away).
+    effect(onCleanup => {
+      if (!this.error()) return;
+      const timer = setTimeout(() => this.error.set(null), ERROR_TOAST_MS);
+      onCleanup(() => clearTimeout(timer));
+    });
   }
 
   ngOnDestroy(): void {
@@ -546,10 +568,20 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
   openConversation(c: Conversation): void {
     this.activeId.set(c.id);
     this.chat.messages(c.id).subscribe({
-      next: ms => { this.messages.set(ms); this.shouldScroll = true; this.ensureMediaUrls(ms); },
-      error: () => this.error.set('Could not load this conversation.'),
+      next: ms => {
+        // A slower response for a conversation the user has already left must not replace the thread.
+        if (this.activeId() !== c.id) return;
+        this.messages.set(ms); this.shouldScroll = true; this.ensureMediaUrls(ms);
+      },
+      error: () => { if (this.activeId() === c.id) this.error.set('Could not load this conversation.'); },
     });
     if (c.unreadCount) this.chat.markRead(c.id).subscribe({ next: () => this.loadConversations(), error: () => {} });
+  }
+
+  /** Back to the conversation list — on a phone the list and the thread share one pane. */
+  closeConversation(): void {
+    this.activeId.set(null);
+    this.messages.set([]);
   }
 
   private onIncoming(m: Message): void {
@@ -607,18 +639,23 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
   sendMessage(): void {
     const id = this.activeId();
     const text = this.draft.trim();
-    if (!id || (!text && !this.file())) return;
+    if (!id || (!text && !this.file()) || this.sending()) return;
+    this.sending.set(true);
+    this.error.set(null);
     this.chat.send(id, text, this.file()).subscribe({
       next: m => {
+        this.sending.set(false);
         this.draft = ''; this.file.set(null);
         // Sending ends the sentence: stop the other side's dot straight away.
         this.chat.notifyTyping(id, false);
         this.lastTypingPing = 0;
+        // The user may have switched threads while this was in flight: only the open one gets it.
+        if (this.activeId() !== id) return;
         this.messages.update(list => list.some(x => x.id === m.id) ? list : [...list, m]);
         this.shouldScroll = true;
         this.ensureMediaUrls([m]);
       },
-      error: (e: HttpErrorResponse) => this.error.set(e.error?.error ?? 'Could not send the message.'),
+      error: (e: HttpErrorResponse) => { this.sending.set(false); this.error.set(e.error?.error ?? 'Could not send the message.'); },
     });
   }
 
@@ -637,6 +674,7 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
   }
 
   private act(obs: Observable<void>, openAfter: string | null = null): void {
+    this.error.set(null);
     obs.subscribe({
       next: () => { this.loadConversations(); if (openAfter) this.activeId.set(openAfter); },
       error: (e: HttpErrorResponse) => this.error.set(e.error?.error ?? 'Action failed.'),
@@ -650,6 +688,7 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
 
   startChat(u: DirectoryUser): void {
     this.directoryOpen.set(false);
+    this.error.set(null);
     this.chat.start(u.id).subscribe({
       next: c => { this.loadConversations(); this.activeId.set(c.id); this.messages.set([]); },
       error: (e: HttpErrorResponse) => this.error.set(e.error?.error ?? 'Could not start the chat.'),
@@ -724,14 +763,18 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
 
   private sendVoice(file: File): void {
     const id = this.activeId();
-    if (!id) return;
+    if (!id || this.sending()) return;
+    this.sending.set(true);
+    this.error.set(null);
     this.chat.send(id, '', file).subscribe({
       next: m => {
+        this.sending.set(false);
+        if (this.activeId() !== id) return;
         this.messages.update(list => list.some(x => x.id === m.id) ? list : [...list, m]);
         this.shouldScroll = true;
         this.ensureMediaUrls([m]);
       },
-      error: (e: HttpErrorResponse) => this.error.set(e.error?.error ?? 'Could not send the voice message.'),
+      error: (e: HttpErrorResponse) => { this.sending.set(false); this.error.set(e.error?.error ?? 'Could not send the voice message.'); },
     });
   }
 

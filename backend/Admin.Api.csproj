@@ -67,9 +67,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The admin Docker build publishes this app project from the backend folder. The test project
-         lives under backend/tests, so exclude it here or the publish step tries to compile xUnit files
-         into the runtime app and fails during deployment. -->
+    <!-- The real test project lives at ../tests/Admin.Api.Tests. A stale copy used to sit under
+         backend/tests; it has been removed, and this exclusion stays only as a guard so a stray copy
+         never gets compiled into the runtime app by the Docker publish. -->
     <Compile Remove="tests/**/*.cs" />
     <None Remove="tests/**/*" />
     <Content Remove="tests/**/*" />

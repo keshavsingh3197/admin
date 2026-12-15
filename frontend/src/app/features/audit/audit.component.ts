@@ -2,7 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { AuditService } from '../../core/services/audit.service';
-import { AuditEntry } from '../../core/models/audit.models';
+import { AuditEntry, AuditQuery } from '../../core/models/audit.models';
 
 /** How an event is presented: a plain-English name and the tone it should read in. */
 interface EventStyle {
@@ -65,9 +65,14 @@ const PAGE_SIZE = 50;
           <h1 class="page-title">Audit log</h1>
           <p class="subtitle">Who did what, and when. Read-only.</p>
         </div>
-        <button class="btn-secondary" [class.btn-spin]="loading()" type="button" (click)="reload()" [disabled]="loading()">
-          {{ loading() ? 'Loading…' : 'Refresh' }}
-        </button>
+        <span class="row">
+          <button class="btn-secondary" [class.btn-spin]="exporting()" type="button" (click)="exportCsv()" [disabled]="exporting() || loading()">
+            {{ exporting() ? 'Exporting…' : 'Export CSV' }}
+          </button>
+          <button class="btn-secondary" [class.btn-spin]="loading()" type="button" (click)="reload()" [disabled]="loading()">
+            {{ loading() ? 'Loading…' : 'Refresh' }}
+          </button>
+        </span>
       </header>
 
       <div class="card filters">
@@ -191,6 +196,7 @@ export class AuditComponent {
   readonly total = signal(0);
   readonly skip = signal(0);
   readonly loading = signal(false);
+  readonly exporting = signal(false);
   readonly error = signal<string | null>(null);
   readonly knownEvents = signal<string[]>([]);
 
@@ -226,17 +232,7 @@ export class AuditComponent {
     this.loading.set(true);
     this.error.set(null);
     this.api
-      .list({
-        event: this.eventFilter() || undefined,
-        q: this.search().trim() || undefined,
-        success: this.outcome() === '' ? undefined : this.outcome() === 'true',
-        // A date input gives a local calendar day; `to` is exclusive server-side, so the day the
-        // user picked is included by asking for everything before the following midnight.
-        from: this.from() ? new Date(this.from()).toISOString() : undefined,
-        to: this.to() ? new Date(new Date(this.to()).getTime() + 86_400_000).toISOString() : undefined,
-        skip: this.skip(),
-        take: PAGE_SIZE,
-      })
+      .list({ ...this.filterQuery(), skip: this.skip(), take: PAGE_SIZE })
       .subscribe({
         next: page => {
           this.entries.set(page.items);
@@ -249,6 +245,32 @@ export class AuditComponent {
           this.loading.set(false);
         },
       });
+  }
+
+  /** Downloads the currently filtered trail as CSV. The file holds personal data (emails, IPs), so
+   *  it goes straight to the browser's download and is never logged or kept in component state. */
+  exportCsv(): void {
+    if (this.exporting()) return;
+    this.exporting.set(true);
+    this.error.set(null);
+    this.api.exportCsv(this.filterQuery()).subscribe({
+      next: blob => {
+        this.exporting.set(false);
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `audit-log-${new Date().toISOString().slice(0, 10)}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        // Revoke on the next tick so the browser has started the download before the URL dies.
+        setTimeout(() => URL.revokeObjectURL(url));
+      },
+      error: () => {
+        this.exporting.set(false);
+        this.error.set('The audit log could not be exported.');
+      },
+    });
   }
 
   /** Typing re-queries the server, so it is debounced; every other filter applies immediately. */
@@ -284,6 +306,26 @@ export class AuditComponent {
   /** A failed event reads as a failure whatever its usual tone — the outcome outranks the label. */
   toneClass(row: AuditEntry): string {
     return row.success ? this.styleFor(row.event).tone : 'down';
+  }
+
+  /** The active filters, shared by the list and the export so both describe the same rows. */
+  private filterQuery(): AuditQuery {
+    return {
+      event: this.eventFilter() || undefined,
+      q: this.search().trim() || undefined,
+      success: this.outcome() === '' ? undefined : this.outcome() === 'true',
+      // A date input gives a local calendar day. 'YYYY-MM-DD' alone parses as UTC midnight, so the
+      // time suffix forces local midnight. `to` is exclusive server-side, so the picked day is
+      // included by asking for everything before the following local midnight (setDate is DST-safe).
+      from: this.from() ? new Date(`${this.from()}T00:00`).toISOString() : undefined,
+      to: this.to() ? AuditComponent.nextLocalMidnight(this.to()).toISOString() : undefined,
+    };
+  }
+
+  private static nextLocalMidnight(day: string): Date {
+    const d = new Date(`${day}T00:00`);
+    d.setDate(d.getDate() + 1);
+    return d;
   }
 
   /** Any filter change returns to the first page: staying on page 4 of a different result set is a bug. */

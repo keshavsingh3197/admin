@@ -264,44 +264,9 @@ public sealed class SsoController : ControllerBase
         return new SsoSessionResponse(tokens.AccessToken, tokens.AccessTokenExpiresAt, tokens.User);
     }
 
-    /// <summary>
-    /// Checks whether an account is restricted to a single application/portal:
-    /// - MobileUser can only access the mobile app.
-    /// - StudioUser can only access AnimStudio (appKey == "studio" or "animstudio").
-    /// </summary>
+    /// <summary>Login-time single-app confinement; see <see cref="AppRestrictedLogin"/>.</summary>
     private static bool IsRestrictedAppUser(IReadOnlyList<string>? roles, string? appKey, out string? refusalMessage)
-    {
-        refusalMessage = null;
-        if (roles is null || roles.Count == 0) return false;
-
-        var hasAdminOrEditor = roles.Contains(Roles.Admin, StringComparer.OrdinalIgnoreCase) ||
-                               roles.Contains(Roles.Editor, StringComparer.OrdinalIgnoreCase);
-        if (hasAdminOrEditor) return false;
-
-        if (roles.Contains("MobileUser", StringComparer.OrdinalIgnoreCase))
-        {
-            var isMobile = string.Equals(appKey, "mobile", StringComparison.OrdinalIgnoreCase) ||
-                           string.Equals(appKey, "famsphere", StringComparison.OrdinalIgnoreCase);
-            if (!isMobile)
-            {
-                refusalMessage = "Access denied. Mobile accounts can only sign into the mobile application and cannot access web portals.";
-                return true;
-            }
-        }
-
-        if (roles.Contains("StudioUser", StringComparer.OrdinalIgnoreCase))
-        {
-            var isStudio = string.Equals(appKey, "studio", StringComparison.OrdinalIgnoreCase) ||
-                           string.Equals(appKey, "animstudio", StringComparison.OrdinalIgnoreCase);
-            if (!isStudio)
-            {
-                refusalMessage = "Access denied. This account is restricted to AnimStudio and cannot access other services without administrator approval.";
-                return true;
-            }
-        }
-
-        return false;
-    }
+        => AppRestrictedLogin.IsRestrictedAppUser(roles, appKey, out refusalMessage);
 
 }
 

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Admin.Api.Dtos;
 using Admin.Api.Models;
 using KeshavSingh.Storage;
+using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace Admin.Api.Services;
@@ -37,6 +38,9 @@ public class FileService
     /// <summary>Documents in a folder (root = the caller's own private, folder-less documents).</summary>
     public async Task<IReadOnlyList<UserFileDto>> ListDtosInFolderAsync(string? folderId, Caller caller, CancellationToken ct = default)
     {
+        // Ids are ObjectId keys: a malformed one would throw a FormatException (500) while the filter is
+        // serialized, so it is treated as "not found" instead (as in every id-taking method below).
+        if (folderId is not null && !ObjectId.TryParse(folderId, out _)) return [];
         var list = folderId is null
             ? await _files.Find(f => f.OwnerUserId == caller.UserId && f.FolderId == null)
                 .SortByDescending(f => f.CreatedAt).ToListAsync(ct)
@@ -76,6 +80,7 @@ public class FileService
     /// <summary>Loads a document the caller may read (Viewer+); null if missing or not permitted.</summary>
     public async Task<UserFile?> GetForReadAsync(string id, Caller caller, CancellationToken ct = default)
     {
+        if (!ObjectId.TryParse(id, out _)) return null;
         var file = await _files.Find(f => f.Id == id).FirstOrDefaultAsync(ct);
         if (file is null) return null;
         return await AccessAsync(file, caller, ct) >= FolderAccess.Viewer ? file : null;
@@ -86,6 +91,7 @@ public class FileService
     /// <summary>Deletes a document the caller may edit (Editor+, its own owner, or admin).</summary>
     public async Task<bool> DeleteAsync(string id, Caller caller, CancellationToken ct = default)
     {
+        if (!ObjectId.TryParse(id, out _)) return false;
         var file = await _files.Find(f => f.Id == id).FirstOrDefaultAsync(ct);
         if (file is null || await AccessAsync(file, caller, ct) < FolderAccess.Editor) return false;
 
@@ -97,6 +103,7 @@ public class FileService
     /// <summary>Moves a document to another folder (Editor+ on both sides; root only to its own owner).</summary>
     public async Task<bool> MoveAsync(string id, string? targetFolderId, Caller caller, CancellationToken ct = default)
     {
+        if (!ObjectId.TryParse(id, out _)) return false;
         var file = await _files.Find(f => f.Id == id).FirstOrDefaultAsync(ct);
         if (file is null || await AccessAsync(file, caller, ct) < FolderAccess.Editor) return false;
 

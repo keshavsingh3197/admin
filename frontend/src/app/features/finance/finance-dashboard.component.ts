@@ -24,7 +24,7 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
       @if (loading()) {
         <app-loading-state mode="cards" [count]="6" title="Loading financial overview…" />
       } @else if (errorMessage()) {
-        <div class="error-banner">⚠️ {{ errorMessage() }}</div>
+        <div class="banner" role="alert"><span aria-hidden="true">⚠️</span> {{ errorMessage() }}</div>
       } @else if (metrics(); as m) {
         @if (!hasData()) {
           <div class="empty-card">
@@ -159,7 +159,7 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
               <option [value]="6">Last 6 months</option>
               <option [value]="12">Last 12 months</option>
             </select>
-            <a class="btn-secondary sm" routerLink="/finance/manage">Import statement</a>
+            <a class="btn-secondary btn-sm" routerLink="/finance/manage">Import statement</a>
           </span>
         </div>
 
@@ -220,7 +220,7 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
                 }
               </ul>
               <div class="sugg-ops">
-                <button class="btn-primary sm" [disabled]="!picked().length || applying()" (click)="apply()">
+                <button class="btn-primary btn-sm" [disabled]="!picked().length || applying()" (click)="apply()">
                   Add {{ picked().length || '' }} selected</button>
                 @if (applyMsg()) { <span class="muted">{{ applyMsg() }}</span> }
               </div>
@@ -247,10 +247,7 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
     .fin-head { display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; margin-bottom:1.5rem; }
     .subtitle { color:var(--muted); margin:0.25rem 0 0; }
     .loading { color:var(--muted); }
-    .btn-primary { background:var(--brand); color:var(--brand-text); border:none; padding:0.55rem 1.1rem;
-      border-radius:6px; cursor:pointer; text-decoration:none; font-size:0.95rem; display:inline-block; font-weight:600; }
-    .error-banner { background:color-mix(in srgb, var(--st-critical) 14%, var(--surface)); color:var(--st-critical);
-      border:1px solid color-mix(in srgb, var(--st-critical) 40%, var(--surface)); border-radius:6px; padding:0.75rem 1rem; }
+    a.btn-primary, a.btn-secondary { text-decoration:none; }
     .empty-card { text-align:center; padding:3rem 1.5rem; border:1px solid var(--border); border-radius:12px;
       background:var(--surface); box-shadow:var(--shadow-sm); }
     .empty-icon { font-size:2.5rem; } .empty-card h2 { margin:0.75rem 0 0.4rem; color:var(--text); }
@@ -320,7 +317,6 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
     .head-tools { display:flex; align-items:center; gap:.5rem; }
     .mini-select { background:var(--bg); color:var(--text); border:1px solid var(--border);
                    border-radius:6px; padding:.25rem .4rem; font-size:.8rem; }
-    .btn-secondary.sm { padding:.3rem .6rem; font-size:.8rem; }
     .stat-row { display:flex; flex-wrap:wrap; gap:1.25rem; margin:.5rem 0 1rem; }
     .stat { display:flex; flex-direction:column; }
     .stat small { color:var(--muted); font-size:.74rem; text-transform:uppercase; letter-spacing:.04em; }
@@ -331,7 +327,7 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
     .bar-col { display:flex; flex-direction:column; align-items:center; gap:.25rem; flex:1; height:100%; }
     .bar-pair { display:flex; align-items:flex-end; gap:2px; flex:1; width:100%; justify-content:center; }
     .bar { width:40%; max-width:18px; border-radius:3px 3px 0 0; min-height:2px; }
-    .bar.in { background:#34a853; } .bar.out { background:#ea4335; }
+    .bar.in { background:var(--st-good); } .bar.out { background:var(--st-critical); }
     .bar-col small { color:var(--muted); font-size:.68rem; }
     .sub { font-size:.82rem; text-transform:uppercase; letter-spacing:.05em; color:var(--muted);
            margin:1.1rem 0 .4rem; }

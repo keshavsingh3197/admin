@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, OnInit, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -26,7 +26,13 @@ type Tab = 'household' | 'members' | 'income' | 'expenses' | 'investments' | 'li
         </div>
       </div>
 
-      @if (errorMessage()) { <div class="error-banner">⚠️ {{ errorMessage() }}</div> }
+      @if (errorMessage()) {
+        <div class="banner" role="alert">
+          <span aria-hidden="true">⚠️</span> <span class="grow">{{ errorMessage() }}</span>
+          @if (failedLists().size) { <button class="btn-secondary btn-sm" type="button" (click)="loadAll()">Retry</button> }
+          <button class="btn-ghost btn-sm" type="button" aria-label="Dismiss" (click)="errorMessage.set(null)"><span aria-hidden="true">✕</span></button>
+        </div>
+      }
 
       <div class="tabs">
         @for (t of tabs; track t.key) {
@@ -65,11 +71,11 @@ type Tab = 'household' | 'members' | 'income' | 'expenses' | 'investments' | 'li
                     <tr>
                       @for (cell of rowCells(row); track $index) { <td>{{ cell }}</td> }
                       <td class="actions">
-                        <button class="btn-secondary sm" (click)="openEdit(row)">Edit</button>
-                        <button class="btn-danger sm" (click)="remove(row)">Delete</button>
+                        <button class="btn-secondary btn-sm" (click)="openEdit(row)">Edit</button>
+                        <button class="btn-danger btn-sm" (click)="remove(row)">Delete</button>
                       </td>
                     </tr>
-                  } @empty { <tr><td class="empty" [attr.colspan]="columns().length + 1">Nothing here yet.</td></tr> }
+                  } @empty { <tr><td class="empty" [attr.colspan]="columns().length + 1">{{ failedLists().has(tab()) ? 'Could not load this list.' : 'Nothing here yet.' }}</td></tr> }
                 </tbody>
               </table>
             </div>
@@ -77,8 +83,8 @@ type Tab = 'household' | 'members' | 'income' | 'expenses' | 'investments' | 'li
               <div class="pager">
                 <span class="muted">{{ pageInfo().start }}–{{ pageInfo().end }} of {{ pageInfo().total }}</span>
                 <span class="pager-btns">
-                  <button class="btn-secondary sm" (click)="prev()" [disabled]="!canPrev()">‹ Prev</button>
-                  <button class="btn-secondary sm" (click)="next()" [disabled]="!canNext()">Next ›</button>
+                  <button class="btn-secondary btn-sm" (click)="prev()" [disabled]="!canPrev()">‹ Prev</button>
+                  <button class="btn-secondary btn-sm" (click)="next()" [disabled]="!canNext()">Next ›</button>
                 </span>
               </div>
             }
@@ -88,9 +94,9 @@ type Tab = 'household' | 'members' | 'income' | 'expenses' | 'investments' | 'li
 
       <!-- Add/edit modal -->
       @if (editing()) {
-        <div class="scrim" (click)="close()">
-          <div class="dialog" (click)="$event.stopPropagation()">
-            <h2>{{ model.id ? 'Edit' : 'Add' }} {{ singular() }}</h2>
+        <div class="scrim" (click)="close()" (keydown.escape)="close()">
+          <div #editDialog class="dialog" role="dialog" aria-modal="true" aria-labelledby="finance-edit-title" tabindex="-1" (click)="$event.stopPropagation()">
+            <h2 id="finance-edit-title">{{ model.id ? 'Edit' : 'Add' }} {{ singular() }}</h2>
 
             @switch (tab()) {
               @case ('members') {
@@ -183,17 +189,18 @@ type Tab = 'household' | 'members' | 'income' | 'expenses' | 'investments' | 'li
                     <option [ngValue]="null">— Household —</option>
                     @for (mem of members(); track mem.id) { <option [ngValue]="mem.id">{{ mem.name }}</option> }
                   </select>
-                  <button type="button" class="btn-secondary sm" (click)="toggleAddMember()">+ New</button>
+                  <button type="button" class="btn-secondary btn-sm" (click)="toggleAddMember()">+ New</button>
                 </div>
                 @if (addingMember()) {
                   <div class="member-row" style="margin-top:0.4rem">
                     <input class="input" [(ngModel)]="newMemberName" placeholder="New member name">
-                    <button type="button" class="btn-primary sm" (click)="addMemberInline()" [disabled]="busy()">Add</button>
+                    <button type="button" class="btn-primary btn-sm" (click)="addMemberInline()" [disabled]="busy()">Add</button>
                   </div>
                 }
               </label>
             }
 
+            @if (formError()) { <div class="banner" role="alert">{{ formError() }}</div> }
             <div class="form-actions">
               <button class="btn-primary" (click)="save()" [disabled]="busy()">Save</button>
               <button class="btn-secondary" (click)="close()">Cancel</button>
@@ -204,9 +211,9 @@ type Tab = 'household' | 'members' | 'income' | 'expenses' | 'investments' | 'li
 
       <!-- CSV import modal -->
       @if (importing()) {
-        <div class="scrim" (click)="closeImport()">
-          <div class="dialog" (click)="$event.stopPropagation()">
-            <h2>Import bank statement</h2>
+        <div class="scrim" (click)="closeImport()" (keydown.escape)="closeImport()">
+          <div #importDialog class="dialog" role="dialog" aria-modal="true" aria-labelledby="finance-import-title" tabindex="-1" (click)="$event.stopPropagation()">
+            <h2 id="finance-import-title">Import bank statement</h2>
             <label class="field"><span>Statement file (.csv, .xlsx or .pdf)</span>
               <input class="input" type="file" accept=".csv,text/csv,.xlsx,.pdf,application/pdf"
                      (change)="onImportFile($event)"></label>
@@ -296,7 +303,8 @@ type Tab = 'household' | 'members' | 'income' | 'expenses' | 'investments' | 'li
               </div>
               <label class="check"><input type="checkbox" [(ngModel)]="imp.hasHeader"> First row is a header</label>
             }
-            @if (importMsg()) { <p class="muted">{{ importMsg() }}</p> }
+            @if (importMsg()) { <p class="muted" role="status">{{ importMsg() }}</p> }
+            @if (formError()) { <div class="banner" role="alert">{{ formError() }}</div> }
             <div class="form-actions">
               <button class="btn-primary" (click)="submitImport()"
                       [disabled]="busy() || (!imp.csvText && !xlsxFile() && !pdfPreview())">Import</button>
@@ -329,26 +337,21 @@ type Tab = 'household' | 'members' | 'income' | 'expenses' | 'investments' | 'li
     .pager { display:flex; justify-content:space-between; align-items:center; margin-top:0.9rem; }
     .pager-btns { display:flex; gap:0.4rem; }
     .field { display:block; margin-bottom:0.75rem; } .field span { display:block; font-size:0.82rem; color:var(--muted); margin-bottom:0.25rem; }
-    .input { display:block; width:100%; padding:0.5rem 0.7rem; border:1px solid var(--border); border-radius:6px;
-      font-size:0.95rem; box-sizing:border-box; background:var(--surface); color:var(--text); }
-    .input:focus { outline:none; border-color:var(--brand); box-shadow:0 0 0 2px color-mix(in srgb, var(--brand) 28%, transparent); }
     .member-row { display:flex; gap:0.5rem; align-items:center; }
     .member-row .input { flex:1; }
     .check { display:flex; align-items:center; gap:0.4rem; font-size:0.9rem; color:var(--text); margin-bottom:0.5rem; }
     .grid-2 { display:grid; grid-template-columns:1fr 1fr; gap:0.75rem; }
     @media (max-width:560px){ .grid-2{ grid-template-columns:1fr; } }
     .form-actions { display:flex; gap:0.6rem; margin-top:0.75rem; }
-    .btn-primary { background:var(--brand); color:var(--brand-text); border:none; padding:0.5rem 1rem; border-radius:6px; cursor:pointer; text-decoration:none; font-weight:600; }
-    .btn-primary[disabled] { opacity:0.6; cursor:default; }
-    .btn-secondary { background:transparent; border:1px solid var(--border); padding:0.5rem 1rem; border-radius:6px; cursor:pointer; text-decoration:none; color:var(--text); }
-    .btn-danger { background:transparent; border:1px solid var(--danger-border); color:var(--danger); padding:0.5rem 1rem; border-radius:6px; cursor:pointer; }
-    .btn-secondary.sm, .btn-danger.sm, .btn-primary.sm { padding:0.3rem 0.6rem; font-size:0.82rem; }
-    .actions .btn-secondary.sm { margin-left:0.3rem; }
-    .error-banner { background:color-mix(in srgb, var(--danger) 14%, var(--surface)); color:var(--danger);
-      border:1px solid color-mix(in srgb, var(--danger-border) 40%, var(--surface)); border-radius:6px; padding:0.75rem 1rem; margin-bottom:1rem; }
-    .scrim { position:fixed; inset:0; background:rgba(0,0,0,0.55); display:flex; align-items:center; justify-content:center; z-index:1000; padding:1rem; }
+    a.btn-secondary { text-decoration:none; }
+    .actions .btn-sm + .btn-sm { margin-left:0.3rem; }
+    .banner { margin-bottom:1rem; }
+    .banner .grow { flex:1; min-width:0; }
+    .dialog .banner { margin:0.75rem 0 0; }
+    .scrim { position:fixed; inset:0; background:var(--overlay); display:flex; align-items:center; justify-content:center; z-index:1000; padding:1rem; }
     .dialog { background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:12px;
       padding:1.5rem; width:100%; max-width:540px; max-height:90vh; overflow-y:auto; box-shadow:var(--shadow-sm); }
+    .dialog:focus { outline:none; }
     .dialog h2 { margin:0 0 1rem; color:var(--text); }
     .preview-scroll { max-height:220px; overflow:auto; border:1px solid var(--border); border-radius:6px; margin-bottom:0.75rem; }
     .preview { border-collapse:collapse; width:100%; font-size:0.74rem; }
@@ -385,7 +388,20 @@ export class FinanceManageComponent implements OnInit {
   editing = signal(false);
   busy = signal(false);
   errorMessage = signal<string | null>(null);
+  /** A failure inside the open add/edit or import dialog, shown there rather than behind its scrim. */
+  formError = signal<string | null>(null);
+  /** Lists whose last load failed, so their table says so instead of a false "Nothing here yet". */
+  failedLists = signal<Set<Tab>>(new Set());
   model: any = {};
+
+  // Focus moves into a dialog when it opens, so keyboard users (and Escape) land inside it.
+  private readonly editDialog = viewChild<ElementRef<HTMLElement>>('editDialog');
+  private readonly importDialog = viewChild<ElementRef<HTMLElement>>('importDialog');
+
+  constructor() {
+    effect(() => this.editDialog()?.nativeElement.focus());
+    effect(() => this.importDialog()?.nativeElement.focus());
+  }
 
   household: Household = { id: '', name: 'My Household', currency: 'INR', emergencyFundTargetMonths: 6 };
   members = signal<FamilyMember[]>([]);
@@ -427,20 +443,44 @@ export class FinanceManageComponent implements OnInit {
 
   loadAll(): void {
     this.loading.set(true);
+    this.errorMessage.set(null);
+    this.failedLists.set(new Set());
     this.api.getHousehold().subscribe({ next: h => this.household = h, error: () => this.fail('load your household') });
-    this.api.listMembers().subscribe({ next: v => this.members.set(v) });
-    this.api.listIncome().subscribe({ next: v => this.income.set(v) });
-    this.api.listExpenses().subscribe({ next: v => this.expenses.set(v) });
-    this.api.listInvestments().subscribe({ next: v => this.investments.set(v) });
-    this.api.listLiabilities().subscribe({ next: v => this.liabilities.set(v) });
-    this.api.listGoals().subscribe({ next: v => { this.goals.set(v); this.loading.set(false); }, error: () => this.loading.set(false) });
+
+    // Every list reports its own failure, and the spinner waits for all of them — not just the last.
+    const lists: { tab: Tab; label: string; load: () => Observable<any[]>; set: (v: any[]) => void }[] = [
+      { tab: 'members', label: 'members', load: () => this.api.listMembers(), set: v => this.members.set(v) },
+      { tab: 'income', label: 'income', load: () => this.api.listIncome(), set: v => this.income.set(v) },
+      { tab: 'expenses', label: 'expenses', load: () => this.api.listExpenses(), set: v => this.expenses.set(v) },
+      { tab: 'investments', label: 'investments', load: () => this.api.listInvestments(), set: v => this.investments.set(v) },
+      { tab: 'liabilities', label: 'debts', load: () => this.api.listLiabilities(), set: v => this.liabilities.set(v) },
+      { tab: 'goals', label: 'goals', load: () => this.api.listGoals(), set: v => this.goals.set(v) },
+    ];
+    let pending = lists.length;
+    const settle = () => { if (--pending === 0) this.loading.set(false); };
+    for (const list of lists) {
+      list.load().subscribe({
+        next: v => { list.set(v); settle(); },
+        error: () => {
+          this.failedLists.update(s => new Set(s).add(list.tab));
+          this.fail(`load your ${list.label}`);
+          settle();
+        },
+      });
+    }
     if (this.tab() === 'transactions') this.loadTransactions();
   }
 
   loadTransactions(): void {
     this.api.listTransactions(this.txSkip(), this.txLimit).subscribe({
-      next: r => { this.transactions.set(r.items); this.txTotal.set(r.total); },
-      error: () => this.fail('load transactions'),
+      next: r => {
+        this.transactions.set(r.items); this.txTotal.set(r.total);
+        this.failedLists.update(s => { const n = new Set(s); n.delete('transactions'); return n; });
+      },
+      error: () => {
+        this.failedLists.update(s => new Set(s).add('transactions'));
+        this.fail('load transactions');
+      },
     });
   }
 
@@ -529,13 +569,14 @@ export class FinanceManageComponent implements OnInit {
     }
   }
 
-  openCreate(): void { this.model = this.blank(); this.addingMember.set(false); this.editing.set(true); }
+  openCreate(): void { this.model = this.blank(); this.addingMember.set(false); this.formError.set(null); this.editing.set(true); }
   openEdit(row: any): void {
     this.model = { ...row };
     if (this.model.dateOfBirth) this.model.dateOfBirth = String(this.model.dateOfBirth).slice(0, 10);
     if (this.model.targetDate) this.model.targetDate = String(this.model.targetDate).slice(0, 10);
     if (this.model.date) this.model.date = String(this.model.date).slice(0, 10);
     this.addingMember.set(false);
+    this.formError.set(null);
     this.editing.set(true);
   }
   close(): void { this.editing.set(false); }
@@ -545,6 +586,7 @@ export class FinanceManageComponent implements OnInit {
     const name = this.newMemberName.trim();
     if (!name) return;
     this.busy.set(true);
+    this.formError.set(null);
     this.api.createMember({ name, isEarning: false }).subscribe({
       next: m => {
         this.busy.set(false);
@@ -553,7 +595,7 @@ export class FinanceManageComponent implements OnInit {
         this.addingMember.set(false);
         this.newMemberName = '';
       },
-      error: () => { this.busy.set(false); this.fail('add the member'); },
+      error: () => { this.busy.set(false); this.formFail('add the member'); },
     });
   }
 
@@ -571,11 +613,12 @@ export class FinanceManageComponent implements OnInit {
   save(): void {
     const kind = this.tab();
     const body = this.buildBody(kind);
-    if (!body) { this.fail('complete the required fields'); return; }
+    if (!body) { this.formError.set('Please complete the required fields.'); return; }
+    this.formError.set(null);
     this.busy.set(true);
     this.dispatch(kind, this.model.id, body).subscribe({
       next: () => { this.busy.set(false); this.editing.set(false); this.errorMessage.set(null); this.reloadCurrent(); },
-      error: () => { this.busy.set(false); this.fail('save this item'); },
+      error: () => { this.busy.set(false); this.formFail('save this item'); },
     });
   }
 
@@ -609,7 +652,7 @@ export class FinanceManageComponent implements OnInit {
 
   // ---- CSV import ----
 
-  openImport(): void { this.imp = this.blankImport(); this.csvColumns.set([]); this.importMsg.set(null); this.amountMode = 'single'; this.importing.set(true); }
+  openImport(): void { this.imp = this.blankImport(); this.csvColumns.set([]); this.importMsg.set(null); this.formError.set(null); this.amountMode = 'single'; this.importing.set(true); }
   closeImport(): void {
     this.importing.set(false);
     // Drop the picked file so reopening the dialog doesn't re-import the last statement by accident,
@@ -663,6 +706,7 @@ export class FinanceManageComponent implements OnInit {
 
     this.busy.set(true);
     this.importMsg.set(null);
+    this.formError.set(null);
     this.api.previewPdf(file, this.pdfPassword || null).subscribe({
       next: preview => {
         this.busy.set(false);
@@ -686,7 +730,7 @@ export class FinanceManageComponent implements OnInit {
         this.busy.set(false);
         this.pdfPreview.set(null);
         this.csvColumns.set([]);
-        this.errorMessage.set(e.error?.error ?? 'Could not read that PDF. Please try again.');
+        this.formError.set(e.error?.error ?? 'Could not read that PDF. Please try again.');
       },
     });
   }
@@ -724,6 +768,7 @@ export class FinanceManageComponent implements OnInit {
 
     const workbook = this.xlsxFile();
     const pdf = this.pdfFile();
+    this.formError.set(null);
     this.busy.set(true);
     const request = pdf
       ? this.api.importPdf(pdf, this.pdfPassword || null, req)
@@ -742,13 +787,14 @@ export class FinanceManageComponent implements OnInit {
       error: (e: HttpErrorResponse) => {
         this.busy.set(false);
         // The server explains what it could not read (wrong password, scanned pages); pass that on.
-        if (e.error?.error) this.errorMessage.set(e.error.error);
-        else this.fail('import the statement');
+        if (e.error?.error) this.formError.set(e.error.error);
+        else this.formFail('import the statement');
       },
     });
   }
 
   private fail(what: string): void { this.errorMessage.set(`Could not ${what}. Please try again.`); }
+  private formFail(what: string): void { this.formError.set(`Could not ${what}. Please try again.`); }
 
   private num(v: any): number { return Number(v) || 0; }
   private optNum(v: any): number | null { return v === '' || v === null || v === undefined ? null : Number(v); }

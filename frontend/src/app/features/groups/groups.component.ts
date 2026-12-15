@@ -153,24 +153,19 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem; }
     .field.wide { grid-column: 1 / -1; }
     .field span { display: block; margin-bottom: 0.3rem; font-size: 0.8rem; color: var(--muted); }
-    .input { width: 100%; padding: 0.5rem 0.6rem; border: 1px solid var(--border); border-radius: 6px; font-size: 0.95rem; background: var(--bg); color: var(--text); }
-    .input.sm { width: auto; display: inline-block; }
+    .input.sm { display: inline-block; }
     .section { margin: 1rem 0; }
     .section-label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 0.4rem; }
     .chips { display: flex; flex-wrap: wrap; gap: 0.6rem 0.6rem; }
     .chk { font-size: 0.9rem; color: var(--text); display: inline-flex; align-items: center; gap: 0.3rem; }
     .chk .hint { font-size: 0.78rem; color: var(--muted); font-weight: normal; }
     .form-actions { display: flex; gap: 0.6rem; margin-top: 1rem; }
-    .btn-primary { padding: 0.5rem 1rem; background: var(--brand); color: var(--brand-text); border: none; border-radius: 6px; cursor: pointer; }
-    .btn-primary:disabled, .btn-secondary:disabled { opacity: 0.55; cursor: default; }
-    .btn-secondary { padding: 0.45rem 0.8rem; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
     .table-scroll { overflow-x: auto; }
     td { text-align: left; padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--border); font-size: 0.9rem; color: var(--text); }
-    .badge { display: inline-block; background: color-mix(in srgb, var(--brand) 14%, var(--surface)); color: var(--brand); border-radius: 10px; padding: 0.1rem 0.55rem; font-size: 0.78rem; margin-right: 0.3rem; }
+    .badge { margin-right: 0.3rem; }
     .badge.member { display: inline-flex; align-items: center; gap: 0.35rem; background: var(--bg); color: var(--text); border: 1px solid var(--border); }
     .badge.member .rm { background: none; border: none; color: var(--muted); cursor: pointer; padding: 0; font-size: 0.8rem; }
-    .linkish { background: none; border: none; color: var(--brand); cursor: pointer; padding: 0 0.3rem; }
-    .linkish.danger { color: var(--danger); }
+    .linkish { padding: 0 0.3rem; }
     .edit-row td { background: var(--bg); }
     .edit-panel { display: flex; flex-direction: column; gap: 0.75rem; }
     .view-row td { background: var(--bg); }
@@ -180,8 +175,7 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
     .grant-perms { display: flex; flex-wrap: wrap; gap: 0.4rem; }
     .add-member { display: flex; align-items: center; gap: 0.5rem; }
     .muted { color: var(--muted); font-size: 0.85rem; }
-    .banner { background: color-mix(in srgb, var(--danger) 12%, var(--surface)); color: var(--danger); border: 1px solid color-mix(in srgb, var(--danger-border) 30%, var(--border)); border-radius: 6px; padding: 0.6rem 0.75rem; margin-bottom: 1rem; }
-    .banner.ok { background: color-mix(in srgb, var(--success) 12%, var(--surface)); color: var(--success); border-color: color-mix(in srgb, var(--success-border) 30%, var(--border)); }
+    .banner { margin-bottom: 1rem; }
   `]
 })
 export class GroupsComponent implements OnInit {
@@ -231,11 +225,12 @@ export class GroupsComponent implements OnInit {
   ngOnInit(): void {
     this.appFilter.set(this.route.snapshot.queryParamMap.get('app'));
     this.reload();
-    this.api.listRoles().subscribe({ next: r => this.roles.set(r), error: () => {} });
-    this.usersApi.list().subscribe({ next: u => this.users.set(u), error: () => {} });
+    // A failed lookup leaves an empty picker, so say why instead of implying none exist.
+    this.api.listRoles().subscribe({ next: r => this.roles.set(r), error: (err: HttpErrorResponse) => this.fail(err, 'Could not load roles.') });
+    this.usersApi.list().subscribe({ next: u => this.users.set(u), error: (err: HttpErrorResponse) => this.fail(err, 'Could not load users.') });
     this.api.catalog().subscribe({
       next: c => { this.adminPermItems.set(c.adminPermissions); this.siteActionItems.set(c.siteActions); this.websites.set(c.websites); },
-      error: () => {},
+      error: (err: HttpErrorResponse) => this.fail(err, 'Could not load permission catalog.'),
     });
   }
 
@@ -311,6 +306,7 @@ export class GroupsComponent implements OnInit {
   }
 
   remove(g: GroupView): void {
+    if (!confirm(`Delete group "${g.name}"? Members lose any access it grants.`)) return;
     this.busy.set(true);
     this.api.deleteGroup(g.id).subscribe({
       next: () => { this.busy.set(false); this.succeed('Group deleted.'); this.reload(); },
@@ -333,6 +329,7 @@ export class GroupsComponent implements OnInit {
   }
 
   removeMember(g: GroupView, userId: string): void {
+    if (!confirm(`Remove ${this.userName(userId)} from "${g.name}"? They lose any access the group grants.`)) return;
     this.busy.set(true);
     this.api.removeMember(g.id, userId).subscribe({
       next: () => { this.busy.set(false); this.succeed('Member removed.'); this.reload(); },

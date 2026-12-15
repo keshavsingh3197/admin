@@ -3,6 +3,7 @@ using Admin.Api.Services;
 using KeshavSingh.Core;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Admin.Api.Controllers;
 
@@ -20,8 +21,12 @@ public sealed class VideosController : ControllerBase
         _videos = videos;
     }
 
+    /// <summary>Longest free-text filter accepted; each filter is an unindexed regex scan.</summary>
+    private const int MaxFilterLength = 100;
+
     [HttpGet("search")]
     [AllowAnonymous]
+    [EnableRateLimiting("public-config")]
     public async Task<ActionResult<ChannelVideoSearchResponse>> Search(
         [FromQuery] string? q = null,
         [FromQuery] string? channel = null,
@@ -32,6 +37,15 @@ public sealed class VideosController : ControllerBase
         [FromQuery] int limit = 24,
         CancellationToken ct = default)
     {
+        if ((q?.Length ?? 0) > MaxFilterLength
+            || (channel?.Length ?? 0) > MaxFilterLength
+            || (niche?.Length ?? 0) > MaxFilterLength
+            || (locale?.Length ?? 0) > MaxFilterLength
+            || (format?.Length ?? 0) > MaxFilterLength)
+        {
+            return BadRequest(new { error = $"Search filters must be at most {MaxFilterLength} characters." });
+        }
+
         var res = await _videos.SearchAsync(
             new ChannelVideoSearchQuery(q, channel, niche, locale, format, skip, limit),
             ct);

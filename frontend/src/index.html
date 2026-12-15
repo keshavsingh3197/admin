@@ -5,7 +5,16 @@
   <title>Admin | keshavsingh.in</title>
   <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="icon" type="image/x-icon" href="favicon.ico">
+  <!-- GitHub Pages cannot set response headers, so the referrer policy has to live here. Cross-origin
+       requests and links get only the origin, never a path or query that could carry personal data. -->
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <link rel="icon" href="favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="manifest" href="site.webmanifest">
+  <meta name="theme-color" content="#0f1724">
+  <meta name="application-name" content="KS Admin">
+  <meta name="apple-mobile-web-app-title" content="KS Admin">
   <style>
     #boot-loader {
       position: fixed;
@@ -52,7 +61,7 @@
 <body>
   <div id="boot-loader" role="status" aria-live="polite">
     <div class="brand">
-      <div class="badge">KS</div>
+      <div class="badge"><img src="favicon.svg" alt="" width="40" height="40" style="display:block;border-radius:10px"></div>
       <div>Admin</div>
       <div class="hint">Preparing secure workspace...</div>
     </div>

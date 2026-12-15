@@ -22,6 +22,12 @@ public class ShortLink
     [BsonElement("createdAt")]
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
+    /// <summary>The user id (JWT <c>sub</c>) that created the link. Null for links created before this
+    /// was tracked. Short links remain a shared family utility, so this is attribution, not an
+    /// access check; every change is also recorded in the admin audit trail.</summary>
+    [BsonElement("createdByUserId")]
+    public string? CreatedByUserId { get; set; }
+
     [BsonElement("lastAccessedAt")]
     public DateTime? LastAccessedAt { get; set; }
 
