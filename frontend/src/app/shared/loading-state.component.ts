@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { I18nService } from '../core/services/i18n.service';
 
 export type LoadingStateMode = 'cards' | 'list' | 'table' | 'inline';
 
@@ -9,14 +10,14 @@ export type LoadingStateMode = 'cards' | 'list' | 'table' | 'inline';
     @if (mode() === 'inline') {
       <div class="adm-inline" [class.compact]="compact()" role="status" aria-live="polite">
         <span class="adm-spinner" aria-hidden="true"></span>
-        <span>{{ title() }}</span>
+        <span>{{ heading() }}</span>
       </div>
     } @else {
       <div class="adm-state" [class.compact]="compact()" role="status" aria-live="polite">
         <div class="adm-head">
           <span class="adm-spinner" aria-hidden="true"></span>
           <div class="adm-copy">
-            <strong>{{ title() }}</strong>
+            <strong>{{ heading() }}</strong>
             @if (subtitle()) {
               <span>{{ subtitle() }}</span>
             }
@@ -137,9 +138,14 @@ export type LoadingStateMode = 'cards' | 'list' | 'table' | 'inline';
 export class LoadingStateComponent {
   readonly mode = input<LoadingStateMode>('list');
   readonly count = input<number>(3);
-  readonly title = input<string>('Loading…');
+  private readonly i18n = inject(I18nService);
+
+  /** Already-translated text from the caller; empty means the generic "Loading…" in the active language. */
+  readonly title = input<string>('');
   readonly subtitle = input<string>('');
   readonly compact = input<boolean>(false);
+
+  readonly heading = computed(() => this.title() || this.i18n.t('common.state.loading'));
 
   readonly items = computed(() =>
     Array.from({ length: Math.max(1, this.count()) }, (_, idx) => idx),

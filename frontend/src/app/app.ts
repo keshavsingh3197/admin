@@ -2,7 +2,6 @@ import { Component, DestroyRef, ElementRef, HostListener, computed, effect, inje
 import { RouterOutlet, RouterLink, RouterLinkActive, Router } from '@angular/router';
 import { NavigationCancel, NavigationEnd, NavigationError } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
 import { AuthService } from './core/services/auth.service';
 import { AnalyticsService } from './core/services/analytics.service';
 import { ChatService } from './core/services/chat.service';
@@ -16,6 +15,7 @@ import { MeetingReminderComponent } from './features/meetings/meeting-reminder.c
 import { AvatarComponent } from './shared/avatar.component';
 import { CommandPaletteComponent } from './shared/command-palette.component';
 import { GlobalLoaderComponent } from './shared/global-loader.component';
+import { LanguagePickerComponent } from './shared/language-picker.component';
 import { NAV_GROUPS, NavGroup, NavLink } from './core/models/navigation';
 
 /**
@@ -29,10 +29,10 @@ import { NAV_GROUPS, NavGroup, NavLink } from './core/models/navigation';
  */
 @Component({
   selector: 'app-root',
-  // FormsModule: the language picker in the topbar is an ngModel-bound <select>.
   imports: [
-    RouterOutlet, RouterLink, RouterLinkActive, FormsModule,
+    RouterOutlet, RouterLink, RouterLinkActive,
     CallOverlayComponent, MeetingReminderComponent, AvatarComponent, CommandPaletteComponent, GlobalLoaderComponent,
+    LanguagePickerComponent,
   ],
   templateUrl: './app.html',
   styleUrl: './app.css'
@@ -56,7 +56,12 @@ export class App {
    *  the "no access to this app" screen never flashes for a legitimate user still loading. */
   readonly permissionsLoaded = signal(false);
   /** Set from `?denied=<page.key>`, left by `pagePermissionGuard` when it turns back a nav attempt. */
-  readonly accessDeniedMessage = signal<string | null>(null);
+  private readonly accessDeniedKey = signal<string | null>(null);
+  /** The denied page's label in the current language — recomputed on a language switch. */
+  readonly accessDeniedMessage = computed(() => {
+    const key = this.accessDeniedKey();
+    return key ? this.labelForPermission(key) : null;
+  });
   /** Current URL, tracked so the topbar can name the page and the palette can highlight it. */
   private readonly currentUrl = signal('/');
 
@@ -174,7 +179,7 @@ export class App {
             .subscribe({ error: () => {} });
 
           const denied = this.router.parseUrl(event.urlAfterRedirects).queryParamMap.get('denied');
-          this.accessDeniedMessage.set(denied ? this.labelForPermission(denied) : null);
+          this.accessDeniedKey.set(denied);
         }
       });
   }
@@ -194,23 +199,20 @@ export class App {
 
   /** The brand label — a configured value that is itself a translation key. */
   brandName(): string {
-    return this.i18n.configText(CONFIG_KEYS.brandName, 'Admin');
+    return this.i18n.configText(CONFIG_KEYS.brandName, this.i18n.t('admin.shell.brand'));
   }
 
   /**
-   * A section heading, falling back to the compiled-in English. `I18nService.t` returns the KEY when
-   * a string is missing, which would print "admin.nav.group.workspace" in the sidebar before the
-   * catalogue loads — so an unresolved key is treated as no translation at all.
+   * A section heading. `I18nService.t` already falls back to the built-in Hindi/English text before the
+   * catalogue loads; the compiled-in English `fallback` is the last resort for a key known to neither,
+   * so the sidebar never prints "admin.nav.group.workspace".
    */
   groupLabel(group: NavGroup): string {
     const text = this.i18n.t(group.labelKey);
     return text === group.labelKey ? group.fallback : text;
   }
 
-  /**
-   * A link title/label, falling back to the compiled-in English fallback if the translation
-   * has not yet loaded or is missing in the current bundle.
-   */
+  /** A link label, with the same fallback order as {@link groupLabel}. */
   linkLabel(link: NavLink): string {
     const text = this.i18n.t(link.labelKey);
     return (text === link.labelKey && link.fallback) ? link.fallback : text;
@@ -223,11 +225,7 @@ export class App {
   }
 
   dismissAccessDenied(): void {
-    this.accessDeniedMessage.set(null);
-  }
-
-  switchLanguage(code: string): void {
-    this.i18n.use(code);
+    this.accessDeniedKey.set(null);
   }
 
   toggleNav(): void {
