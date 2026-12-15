@@ -1,9 +1,10 @@
-import { CommonModule } from '@angular/common';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
+import { I18nService } from '../../core/services/i18n.service';
 import { AnalyticsService } from '../../core/services/analytics.service';
 import { EcosystemOverview, WebsiteDashboard, WebsiteOption } from '../../core/models/analytics.models';
+import { DateStyle, formatDateTime, formatNumber } from '../localization/locale-format';
 import { LoadingStateComponent } from '../../shared/loading-state.component';
 
 type MetricKey =
@@ -15,18 +16,18 @@ type Tab = 'ecosystem' | 'website' | 'identity';
 
 @Component({
   selector: 'app-analytics',
-  imports: [CommonModule, LoadingStateComponent],
+  imports: [LoadingStateComponent],
   template: `
     <section class="analytics-page" [attr.aria-busy]="loadingWebsites() || loadingDashboard()">
       <header class="page-head">
         <div class="head-copy">
-          <h1 class="page-title">Analytics</h1>
-          <p class="subtitle">Traffic and health across every website. Pick a website to drill into its status and visitors.</p>
+          <h1 class="page-title">{{ i18n.t('admin.nav.analytics') }}</h1>
+          <p class="subtitle">{{ i18n.t('admin.analytics.subtitle') }}</p>
         </div>
 
         <div class="controls">
           <label class="field">
-            <span>Website</span>
+            <span>{{ i18n.t('admin.analytics.website') }}</span>
             <select
               id="website-select"
               [value]="selectedKey()"
@@ -39,75 +40,74 @@ type Tab = 'ecosystem' | 'website' | 'identity';
           </label>
           <button type="button" class="btn-secondary" [class.btn-spin]="loadingDashboard()"
                   [disabled]="loadingDashboard() || loadingWebsites()" [attr.aria-busy]="loadingDashboard()"
-                  (click)="refresh()">Refresh</button>
+                  (click)="refresh()">{{ i18n.t('common.actions.refresh') }}</button>
         </div>
       </header>
 
       @if (error()) {
         <div class="banner" role="alert">
-          <span class="grow">{{ error() }}</span>
-          <button type="button" class="btn-sm btn-secondary" (click)="retry()">Try again</button>
+          <span class="grow">{{ i18n.t(error()) }}</span>
+          <button type="button" class="btn-sm btn-secondary" (click)="retry()">{{ i18n.t('common.actions.retry') }}</button>
         </div>
       }
 
       @if (loadingWebsites() && !dashboard()) {
-        <app-loading-state mode="cards" [count]="3" title="Loading analytics dashboard…" subtitle="Gathering traffic and health telemetry…" />
+        <app-loading-state mode="cards" [count]="3" [title]="i18n.t('admin.analytics.loadingTitle')" [subtitle]="i18n.t('admin.analytics.loadingSubtitle')" />
       }
 
       @if (dashboard(); as d) {
-        <div class="tabs" role="tablist" aria-label="Analytics views" (keydown)="onTabKey($event)">
+        <div class="tabs" role="tablist" [attr.aria-label]="i18n.t('admin.analytics.tabsLabel')" (keydown)="onTabKey($event)">
           @for (t of tabs; track t.id) {
             <button type="button" role="tab" class="tab" [id]="'an-tab-' + t.id"
                     [attr.aria-selected]="activeTab() === t.id" [attr.aria-controls]="'an-panel'"
                     [attr.tabindex]="activeTab() === t.id ? 0 : -1"
-                    [class.active]="activeTab() === t.id" (click)="selectTab(t.id)">{{ t.label }}</button>
+                    [class.active]="activeTab() === t.id" (click)="selectTab(t.id)">{{ i18n.t(t.label) }}</button>
           }
         </div>
 
         <div class="dashboard-body" id="an-panel" role="tabpanel" [attr.aria-labelledby]="'an-tab-' + activeTab()">
           @if (loadingDashboard()) {
-            <div class="loading-overlay" role="status"><span class="spinner" aria-hidden="true"></span> Refreshing…</div>
+            <div class="loading-overlay" role="status"><span class="spinner" aria-hidden="true"></span> {{ i18n.t('admin.analytics.refreshing') }}</div>
           }
 
           @if (activeTab() === 'ecosystem') {
             @if (overview(); as ov) {
-              <section class="cards" aria-label="Ecosystem totals">
-                <div class="card stat"><h2>Total visits (24h)</h2><strong>{{ ov.totalVisits24h | number }}</strong></div>
-                <div class="card stat"><h2>Unique visitors (24h)</h2><strong>{{ ov.uniqueVisitors24h | number }}</strong></div>
-                <div class="card stat"><h2>Total visits (7d)</h2><strong>{{ ov.totalVisits7d | number }}</strong></div>
-                <div class="card stat"><h2>Top website (7d)</h2><strong class="txt">{{ ov.topWebsiteName || '—' }}</strong></div>
+              <section class="cards" [attr.aria-label]="i18n.t('admin.analytics.ecosystemTotals')">
+                <div class="card stat"><h2>{{ i18n.t('admin.analytics.totalVisits24h') }}</h2><strong>{{ num(ov.totalVisits24h) }}</strong></div>
+                <div class="card stat"><h2>{{ i18n.t('admin.analytics.uniqueVisitors24h') }}</h2><strong>{{ num(ov.uniqueVisitors24h) }}</strong></div>
+                <div class="card stat"><h2>{{ i18n.t('admin.analytics.totalVisits7d') }}</h2><strong>{{ num(ov.totalVisits7d) }}</strong></div>
+                <div class="card stat"><h2>{{ i18n.t('admin.analytics.topWebsite7d') }}</h2><strong class="txt">{{ ov.topWebsiteName || '—' }}</strong></div>
               </section>
 
               <section class="detail-card">
-                <h2 class="section-title">7-day traffic trend</h2>
+                <h2 class="section-title">{{ i18n.t('admin.analytics.trendTitle') }}</h2>
                 @if (ov.dailyTrend.length) {
-                  <div class="chart-bars" role="list" aria-label="Visits per day, last 7 days">
+                  <div class="chart-bars" role="list" [attr.aria-label]="i18n.t('admin.analytics.trendAria')">
                     @for (pt of ov.dailyTrend; track pt.date) {
-                      <div class="bar-col" role="listitem" [attr.aria-label]="pt.date + ': ' + pt.visits + ' visits, ' + pt.uniqueVisitors + ' unique'"
-                           [title]="pt.date + ': ' + pt.visits + ' visits (' + pt.uniqueVisitors + ' unique)'">
-                        <span class="bar-val" aria-hidden="true">{{ pt.visits | number }}</span>
+                      <div class="bar-col" role="listitem" [attr.aria-label]="barLabel(pt)" [title]="barLabel(pt)">
+                        <span class="bar-val" aria-hidden="true">{{ num(pt.visits) }}</span>
                         <div class="bar-track" aria-hidden="true">
                           <div class="bar-fill" [style.height.%]="barPercent(pt.visits, maxDailyVisits())"></div>
                         </div>
-                        <span class="bar-lbl" aria-hidden="true">{{ pt.date.slice(5) }}</span>
+                        <span class="bar-lbl" aria-hidden="true">{{ dt(pt.date, 'dayMonth') }}</span>
                       </div>
                     }
                   </div>
                 } @else {
-                  <p class="empty sm">No visits recorded in the last 7 days.</p>
+                  <p class="empty sm">{{ i18n.t('admin.analytics.noVisits7d') }}</p>
                 }
               </section>
 
               <section class="detail-card">
-                <h2 class="section-title">Traffic by website</h2>
+                <h2 class="section-title">{{ i18n.t('admin.analytics.bySite') }}</h2>
                 @if (ov.websites.length) {
                   <ul class="rank-list">
                     @for (site of ov.websites; track site.websiteKey) {
                       <li class="rank-row">
                         <div class="rank-head">
                           <button type="button" class="btn-link site-link" (click)="inspectSite(site.websiteKey)"
-                                  [attr.aria-label]="'Open analytics for ' + site.name">{{ site.name }}</button>
-                          <span class="num muted">{{ site.visits7d | number }} (7d) · {{ site.visits24h | number }} (24h) · {{ site.uniqueVisitors7d | number }} unique</span>
+                                  [attr.aria-label]="i18n.t('admin.analytics.openFor', { name: site.name })">{{ site.name }}</button>
+                          <span class="num muted">{{ i18n.t('admin.analytics.siteSummary', { d7: num(site.visits7d), d1: num(site.visits24h), u7: num(site.uniqueVisitors7d) }) }}</span>
                         </div>
                         <div class="rank-track" aria-hidden="true">
                           <div class="rank-fill" [style.width.%]="barPercent(site.visits7d, maxSiteVisits())"></div>
@@ -116,107 +116,107 @@ type Tab = 'ecosystem' | 'website' | 'identity';
                     }
                   </ul>
                 } @else {
-                  <p class="empty sm">No website traffic yet.</p>
+                  <p class="empty sm">{{ i18n.t('admin.analytics.noSiteTraffic') }}</p>
                 }
               </section>
 
               <section class="detail-card">
                 <div class="detail-grid">
                   <div>
-                    <h3>Top pages (7d)</h3>
+                    <h3>{{ i18n.t('admin.analytics.topPages7d') }}</h3>
                     @if (ov.topPages.length) {
                       <ul>
                         @for (p of ov.topPages; track p.websiteKey + p.path) {
-                          <li><span class="truncate"><span class="badge neutral">{{ p.websiteKey }}</span> {{ p.path }}</span><strong class="num">{{ p.visits | number }}</strong></li>
+                          <li><span class="truncate"><span class="badge neutral">{{ p.websiteKey }}</span> {{ p.path }}</span><strong class="num">{{ num(p.visits) }}</strong></li>
                         }
                       </ul>
                     } @else {
-                      <p class="hint">No page views yet.</p>
+                      <p class="hint">{{ i18n.t('admin.analytics.noPageViews') }}</p>
                     }
                   </div>
                   <div>
-                    <h3>Top countries (7d)</h3>
+                    <h3>{{ i18n.t('admin.analytics.topCountries7d') }}</h3>
                     @if (ov.topCountries.length) {
                       <ul>
                         @for (c of ov.topCountries; track c.country) {
-                          <li><span>{{ c.country }}</span><strong class="num">{{ c.visits | number }}</strong></li>
+                          <li><span>{{ c.country }}</span><strong class="num">{{ num(c.visits) }}</strong></li>
                         }
                       </ul>
                     } @else {
-                      <p class="hint">No country data yet.</p>
+                      <p class="hint">{{ i18n.t('admin.analytics.noCountryData') }}</p>
                     }
                   </div>
                 </div>
               </section>
             } @else if (overviewError()) {
               <div class="banner" role="alert">
-                <span class="grow">Unable to load the ecosystem overview.</span>
-                <button type="button" class="btn-sm btn-secondary" (click)="loadOverview()">Try again</button>
+                <span class="grow">{{ i18n.t('admin.analytics.overviewError') }}</span>
+                <button type="button" class="btn-sm btn-secondary" (click)="loadOverview()">{{ i18n.t('common.actions.retry') }}</button>
               </div>
             } @else {
-              <app-loading-state mode="inline" title="Loading ecosystem overview…" />
+              <app-loading-state mode="inline" [title]="i18n.t('admin.analytics.overviewLoading')" />
             }
           } @else if (activeTab() === 'website') {
             <section class="card site-overview">
               <div class="spread">
                 <div class="stack-xs">
                   <h2>{{ d.website.name }}</h2>
-                  <a [href]="d.website.url" target="_blank" rel="noopener noreferrer">{{ d.website.url }}<span class="sr-only"> (opens in a new tab)</span></a>
+                  <a [href]="d.website.url" target="_blank" rel="noopener noreferrer">{{ d.website.url }}<span class="sr-only"> {{ i18n.t('common.label.opensNewTab') }}</span></a>
                 </div>
                 <span class="status" [class.ok]="d.status.isReachable" [class.down]="!d.status.isReachable">
                   <span class="dot" aria-hidden="true"></span>
-                  {{ d.status.isReachable ? 'Reachable' : 'Unreachable' }}
+                  {{ i18n.t(d.status.isReachable ? 'admin.analytics.reachable' : 'admin.analytics.unreachable') }}
                   @if (d.status.statusCode !== null) { · HTTP {{ d.status.statusCode }} }
-                  @if (d.status.responseMs !== null) { · {{ d.status.responseMs }} ms }
+                  @if (d.status.responseMs !== null) { · {{ i18n.t('admin.analytics.responseMs', { ms: num(d.status.responseMs) }) }} }
                 </span>
               </div>
-              <small class="hint">Checked {{ d.status.checkedAtUtc | date: 'medium' }}</small>
+              <small class="hint">{{ i18n.t('admin.analytics.checkedAt', { time: dt(d.status.checkedAtUtc, 'medium') }) }}</small>
             </section>
 
-            <section class="cards" aria-label="Website metrics">
-              <button type="button" class="card stat pick" [class.active]="selectedMetric() === 'websiteStatus'" [attr.aria-pressed]="selectedMetric() === 'websiteStatus'" (click)="selectMetric('websiteStatus')"><span class="lbl">Website status</span><strong [class.ok-txt]="d.status.isReachable" [class.down-txt]="!d.status.isReachable">{{ d.status.isReachable ? 'Up' : 'Down' }}</strong></button>
-              <button type="button" class="card stat pick" [class.active]="selectedMetric() === 'visitsLast24h'" [attr.aria-pressed]="selectedMetric() === 'visitsLast24h'" (click)="selectMetric('visitsLast24h')"><span class="lbl">Visits (24h)</span><strong>{{ d.metrics.visitsLast24h | number }}</strong></button>
-              <button type="button" class="card stat pick" [class.active]="selectedMetric() === 'uniqueVisitorsLast24h'" [attr.aria-pressed]="selectedMetric() === 'uniqueVisitorsLast24h'" (click)="selectMetric('uniqueVisitorsLast24h')"><span class="lbl">Unique visitors (24h)</span><strong>{{ d.metrics.uniqueVisitorsLast24h | number }}</strong></button>
+            <section class="cards" [attr.aria-label]="i18n.t('admin.analytics.websiteMetrics')">
+              <button type="button" class="card stat pick" [class.active]="selectedMetric() === 'websiteStatus'" [attr.aria-pressed]="selectedMetric() === 'websiteStatus'" (click)="selectMetric('websiteStatus')"><span class="lbl">{{ i18n.t('admin.analytics.websiteStatus') }}</span><strong [class.ok-txt]="d.status.isReachable" [class.down-txt]="!d.status.isReachable">{{ i18n.t(d.status.isReachable ? 'admin.analytics.up' : 'admin.analytics.down') }}</strong></button>
+              <button type="button" class="card stat pick" [class.active]="selectedMetric() === 'visitsLast24h'" [attr.aria-pressed]="selectedMetric() === 'visitsLast24h'" (click)="selectMetric('visitsLast24h')"><span class="lbl">{{ i18n.t('admin.analytics.visits24h') }}</span><strong>{{ num(d.metrics.visitsLast24h) }}</strong></button>
+              <button type="button" class="card stat pick" [class.active]="selectedMetric() === 'uniqueVisitorsLast24h'" [attr.aria-pressed]="selectedMetric() === 'uniqueVisitorsLast24h'" (click)="selectMetric('uniqueVisitorsLast24h')"><span class="lbl">{{ i18n.t('admin.analytics.uniqueVisitors24h') }}</span><strong>{{ num(d.metrics.uniqueVisitorsLast24h) }}</strong></button>
             </section>
 
             <section class="detail-card" aria-live="polite">
-              <h2 class="section-title">{{ detailTitle() }}</h2>
+              <h2 class="section-title">{{ i18n.t(detailTitle()) }}</h2>
               @if (selectedMetric() === 'visitsLast24h' || selectedMetric() === 'uniqueVisitorsLast24h') {
                 <div class="detail-grid">
                   <div>
-                    <h3>Top countries</h3>
+                    <h3>{{ i18n.t('admin.analytics.topCountries') }}</h3>
                     @if (d.details.topCountries.length) {
                       <ul>
                         @for (c of d.details.topCountries; track c.country) {
-                          <li><span>{{ c.country }}</span><strong class="num">{{ c.visits | number }}</strong></li>
+                          <li><span>{{ c.country }}</span><strong class="num">{{ num(c.visits) }}</strong></li>
                         }
                       </ul>
-                    } @else { <p class="hint">No country data in the last 24 hours.</p> }
+                    } @else { <p class="hint">{{ i18n.t('admin.analytics.noCountry24h') }}</p> }
                   </div>
                   <div>
-                    <h3>Top pages</h3>
+                    <h3>{{ i18n.t('admin.analytics.topPages') }}</h3>
                     @if (d.details.topPages.length) {
                       <ul>
                         @for (p of d.details.topPages; track p.path) {
-                          <li><span class="truncate">{{ p.path }}</span><strong class="num">{{ p.visits | number }}</strong></li>
+                          <li><span class="truncate">{{ p.path }}</span><strong class="num">{{ num(p.visits) }}</strong></li>
                         }
                       </ul>
-                    } @else { <p class="hint">No page views in the last 24 hours.</p> }
+                    } @else { <p class="hint">{{ i18n.t('admin.analytics.noPages24h') }}</p> }
                   </div>
                 </div>
 
-                <h3>Recent visits</h3>
+                <h3>{{ i18n.t('admin.analytics.recentVisits') }}</h3>
                 @if (d.details.recentVisits.length) {
                   <div class="table-scroll visits">
                     <table class="tbl">
-                      <caption class="sr-only">Most recent visits to {{ d.website.name }}</caption>
+                      <caption class="sr-only">{{ i18n.t('admin.analytics.recentCaption', { name: d.website.name }) }}</caption>
                       <thead>
-                        <tr><th scope="col">Time</th><th scope="col">Path</th><th scope="col">Country</th><th scope="col">Referrer</th><th scope="col">Visitor</th></tr>
+                        <tr><th scope="col">{{ i18n.t('admin.analytics.col.time') }}</th><th scope="col">{{ i18n.t('admin.analytics.col.path') }}</th><th scope="col">{{ i18n.t('admin.analytics.col.country') }}</th><th scope="col">{{ i18n.t('admin.analytics.col.referrer') }}</th><th scope="col">{{ i18n.t('admin.analytics.col.visitor') }}</th></tr>
                       </thead>
                       <tbody>
                         @for (v of d.details.recentVisits; track v.timestamp + v.visitorKey + v.path) {
                           <tr>
-                            <td class="nowrap">{{ v.timestamp | date:'short' }}</td>
+                            <td class="nowrap">{{ dt(v.timestamp, 'short') }}</td>
                             <td class="path">{{ v.path }}</td>
                             <td>{{ v.country }}</td>
                             <td class="path">{{ v.referrer || '—' }}</td>
@@ -227,26 +227,25 @@ type Tab = 'ecosystem' | 'website' | 'identity';
                     </table>
                   </div>
                 } @else {
-                  <p class="empty sm">No visits recorded in the last 24 hours.</p>
+                  <p class="empty sm">{{ i18n.t('admin.analytics.noVisits24h') }}</p>
                 }
               } @else if (selectedMetric() === 'websiteStatus') {
-                <p class="hint">Availability check for {{ d.website.name }} was executed from the admin server using a direct HTTP request.</p>
+                <p class="hint">{{ i18n.t('admin.analytics.statusHint', { name: d.website.name }) }}</p>
               } @else {
-                <p class="hint">Click Visits or Unique visitors to see geographic and page-level traffic details for this website.</p>
+                <p class="hint">{{ i18n.t('admin.analytics.pickHint') }}</p>
               }
             </section>
           } @else {
             <section class="card idp-card">
-              <h2 class="section-title">Identity platform metrics</h2>
-              <p class="hint">These come from the shared identity provider used by every *.keshavsingh.in app, so they're the
-                same no matter which website is selected above. Select a tile to manage that area.</p>
+              <h2 class="section-title">{{ i18n.t('admin.analytics.idpTitle') }}</h2>
+              <p class="hint">{{ i18n.t('admin.analytics.idpHint') }}</p>
               <div class="idp-grid">
-                <button type="button" class="idp-tile" (click)="goTo('/users')"><span>Total users</span><strong>{{ d.metrics.totalUsers | number }}</strong></button>
-                <button type="button" class="idp-tile" (click)="goTo('/users')"><span>Active users</span><strong>{{ d.metrics.activeUsers | number }}</strong></button>
-                <button type="button" class="idp-tile" (click)="goTo('/security')"><span>Active sessions</span><strong>{{ d.metrics.activeSessions | number }}</strong></button>
-                <button type="button" class="idp-tile" (click)="goTo('/notes')"><span>Notes</span><strong>{{ d.metrics.totalNotes | number }}</strong></button>
-                <button type="button" class="idp-tile" (click)="goTo('/data-retention')"><span>Successful logins (24h)</span><strong>{{ d.metrics.successfulLoginsLast24h | number }}</strong></button>
-                <button type="button" class="idp-tile" (click)="goTo('/data-retention')"><span>Failed logins (24h)</span><strong [class.down-txt]="d.metrics.failedLoginsLast24h > 0">{{ d.metrics.failedLoginsLast24h | number }}</strong></button>
+                <button type="button" class="idp-tile" (click)="goTo('/users')"><span>{{ i18n.t('admin.analytics.totalUsers') }}</span><strong>{{ num(d.metrics.totalUsers) }}</strong></button>
+                <button type="button" class="idp-tile" (click)="goTo('/users')"><span>{{ i18n.t('admin.analytics.activeUsers') }}</span><strong>{{ num(d.metrics.activeUsers) }}</strong></button>
+                <button type="button" class="idp-tile" (click)="goTo('/security')"><span>{{ i18n.t('admin.analytics.activeSessions') }}</span><strong>{{ num(d.metrics.activeSessions) }}</strong></button>
+                <button type="button" class="idp-tile" (click)="goTo('/notes')"><span>{{ i18n.t('admin.nav.notes') }}</span><strong>{{ num(d.metrics.totalNotes) }}</strong></button>
+                <button type="button" class="idp-tile" (click)="goTo('/data-retention')"><span>{{ i18n.t('admin.analytics.loginsOk24h') }}</span><strong>{{ num(d.metrics.successfulLoginsLast24h) }}</strong></button>
+                <button type="button" class="idp-tile" (click)="goTo('/data-retention')"><span>{{ i18n.t('admin.analytics.loginsFailed24h') }}</span><strong [class.down-txt]="d.metrics.failedLoginsLast24h > 0">{{ num(d.metrics.failedLoginsLast24h) }}</strong></button>
               </div>
             </section>
           }
@@ -255,9 +254,9 @@ type Tab = 'ecosystem' | 'website' | 'identity';
 
       @if (!loadingWebsites() && !error() && websites().length === 0) {
         <div class="card empty">
-          <strong>No websites configured yet</strong>
-          <span>Add website URLs in Settings to start collecting analytics.</span>
-          <button type="button" class="btn-primary" (click)="goTo('/settings')">Open Settings</button>
+          <strong>{{ i18n.t('admin.analytics.noSites') }}</strong>
+          <span>{{ i18n.t('admin.analytics.noSitesHint') }}</span>
+          <button type="button" class="btn-primary" (click)="goTo('/settings')">{{ i18n.t('admin.analytics.openSettings') }}</button>
         </div>
       }
     </section>
@@ -337,6 +336,7 @@ export class AnalyticsComponent implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+  protected readonly i18n = inject(I18nService);
 
   readonly websites = signal<WebsiteOption[]>([]);
   readonly dashboard = signal<WebsiteDashboard | null>(null);
@@ -344,14 +344,16 @@ export class AnalyticsComponent implements OnInit {
   readonly selectedKey = signal<string>('');
   readonly loadingWebsites = signal(false);
   readonly loadingDashboard = signal(false);
+  /** A translation key ('' = no error), so the banner follows a language switch. */
   readonly error = signal<string>('');
   readonly selectedMetric = signal<MetricKey>('visitsLast24h');
   readonly activeTab = signal<Tab>('ecosystem');
   readonly overviewError = signal(false);
+  /** `label` is a translation key, resolved in the template so it follows a language switch. */
   readonly tabs: ReadonlyArray<{ id: Tab; label: string }> = [
-    { id: 'ecosystem', label: 'All websites' },
-    { id: 'website', label: 'Selected website' },
-    { id: 'identity', label: 'Identity platform' },
+    { id: 'ecosystem', label: 'admin.analytics.tab.ecosystem' },
+    { id: 'website', label: 'admin.analytics.tab.website' },
+    { id: 'identity', label: 'admin.analytics.tab.identity' },
   ];
 
   ngOnInit(): void {
@@ -439,7 +441,7 @@ export class AnalyticsComponent implements OnInit {
       },
       error: () => {
         this.loadingWebsites.set(false);
-        this.error.set('Unable to load websites.');
+        this.error.set('admin.analytics.err.websites');
       }
     });
   }
@@ -456,7 +458,7 @@ export class AnalyticsComponent implements OnInit {
       error: () => {
         this.loadingDashboard.set(false);
         this.dashboard.set(null);
-        this.error.set('Unable to load analytics for the selected website.');
+        this.error.set('admin.analytics.err.dashboard');
       }
     });
   }
@@ -496,12 +498,32 @@ export class AnalyticsComponent implements OnInit {
     this.router.navigateByUrl(route);
   }
 
+  /** The detail panel's heading, as a translation key. */
   detailTitle(): string {
     switch (this.selectedMetric()) {
-      case 'visitsLast24h': return 'Visit breakdown (24h)';
-      case 'uniqueVisitorsLast24h': return 'Unique visitors breakdown (24h)';
-      case 'websiteStatus': return 'Website availability';
-      default: return 'Metric details';
+      case 'visitsLast24h': return 'admin.analytics.detail.visits';
+      case 'uniqueVisitorsLast24h': return 'admin.analytics.detail.unique';
+      case 'websiteStatus': return 'admin.analytics.detail.status';
+      default: return 'admin.analytics.detail.default';
     }
+  }
+
+  /** Number in the active language (Indian grouping in both hi and en). */
+  num(value: number | null | undefined): string {
+    return formatNumber(value, this.i18n.locale());
+  }
+
+  /** Date/time in the active language — month names and all. */
+  dt(value: string | Date | null | undefined, style: DateStyle): string {
+    return formatDateTime(value, this.i18n.locale(), style);
+  }
+
+  /** Accessible label / tooltip for one bar of the 7-day chart. */
+  barLabel(pt: { date: string; visits: number; uniqueVisitors: number }): string {
+    return this.i18n.t('admin.analytics.barLabel', {
+      date: this.dt(pt.date, 'mediumDate'),
+      visits: this.num(pt.visits),
+      unique: this.num(pt.uniqueVisitors),
+    });
   }
 }

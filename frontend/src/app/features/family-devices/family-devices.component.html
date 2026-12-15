@@ -2,62 +2,62 @@
   <!-- Header Bar -->
   <header class="page-header">
     <div class="header-titles">
-      <h1 class="page-title">Family Hub &amp; Device Management</h1>
-      <p class="subtitle">Monitor connected mobile devices, view contacts, chat, and manage app versions.</p>
+      <h1 class="page-title">{{ i18n.t('admin.devices.title') }}</h1>
+      <p class="subtitle">{{ i18n.t('admin.devices.subtitle') }}</p>
     </div>
     <div class="header-actions">
       <button type="button" class="btn btn-secondary" [class.btn-spin]="loading()" (click)="refreshAll()" [disabled]="loading()">
-        @if (!loading()) { <span aria-hidden="true">⟳</span> } Refresh
+        @if (!loading()) { <span aria-hidden="true">⟳</span> } {{ i18n.t('common.actions.refresh') }}
       </button>
       <button type="button" class="btn btn-primary" [class.btn-spin]="generatingQr()" [disabled]="generatingQr()" (click)="generateQr()">
-        @if (!generatingQr()) { <span aria-hidden="true">📷</span> } Generate Pairing QR
+        @if (!generatingQr()) { <span aria-hidden="true">📷</span> } {{ i18n.t('admin.devices.generateQr') }}
       </button>
     </div>
   </header>
 
   <!-- Notifications -->
   <div class="status-slot" role="status" aria-live="polite">
-    @if (successMessage()) {
+    @if (successMessage(); as msg) {
       <div class="alert alert-success">
-        <span class="grow">{{ successMessage() }}</span>
-        <button type="button" class="alert-close" aria-label="Dismiss message" (click)="successMessage.set(null)">✕</button>
+        <span class="grow">{{ say(msg) }}</span>
+        <button type="button" class="alert-close" [attr.aria-label]="i18n.t('admin.common.dismissMessage')" (click)="successMessage.set(null)">✕</button>
       </div>
     }
   </div>
-  @if (error()) {
+  @if (error(); as err) {
     <div class="alert alert-danger" role="alert">
-      <span class="grow">{{ error() }}</span>
-      <button type="button" class="alert-close" aria-label="Dismiss error" (click)="error.set(null)">✕</button>
+      <span class="grow">{{ say(err) }}</span>
+      <button type="button" class="alert-close" [attr.aria-label]="i18n.t('admin.common.dismissError')" (click)="error.set(null)">✕</button>
     </div>
   }
 
   <!-- Stats Strip -->
-  <section class="stats-strip" aria-label="Device summary">
+  <section class="stats-strip" [attr.aria-label]="i18n.t('admin.devices.summary')">
     <div class="stat-card">
-      <div class="stat-label">Total Devices</div>
-      <div class="stat-value">{{ totalDevicesCount() }}</div>
-      <div class="stat-sub">FamSphere Clients</div>
+      <div class="stat-label">{{ i18n.t('admin.devices.totalDevices') }}</div>
+      <div class="stat-value">{{ num(totalDevicesCount()) }}</div>
+      <div class="stat-sub">{{ i18n.t('admin.devices.clients') }}</div>
     </div>
     <div class="stat-card">
-      <div class="stat-label">Online Now</div>
-      <div class="stat-value online-text">{{ onlineDevicesCount() }}</div>
-      <div class="stat-sub">Active in last 15 min</div>
+      <div class="stat-label">{{ i18n.t('admin.devices.onlineNow') }}</div>
+      <div class="stat-value online-text">{{ num(onlineDevicesCount()) }}</div>
+      <div class="stat-sub">{{ i18n.t('admin.devices.activeLast15') }}</div>
     </div>
     <div class="stat-card" [class.alert-border]="lostDevicesCount() > 0">
-      <div class="stat-label">Lost Devices</div>
-      <div class="stat-value" [class.danger-text]="lostDevicesCount() > 0">{{ lostDevicesCount() }}</div>
-      <div class="stat-sub">{{ lostDevicesCount() > 0 ? 'Urgent Recovery Mode' : 'All devices secure' }}</div>
+      <div class="stat-label">{{ i18n.t('admin.devices.lostDevices') }}</div>
+      <div class="stat-value" [class.danger-text]="lostDevicesCount() > 0">{{ num(lostDevicesCount()) }}</div>
+      <div class="stat-sub">{{ i18n.t(lostDevicesCount() > 0 ? 'admin.devices.urgentRecovery' : 'admin.devices.allSecure') }}</div>
     </div>
   </section>
 
   <!-- Navigation Tabs -->
-  <div class="tabs-bar" role="tablist" aria-label="Family hub sections" (keydown)="onTabKey($event)">
+  <div class="tabs-bar" role="tablist" [attr.aria-label]="i18n.t('admin.devices.sections')" (keydown)="onTabKey($event)">
     @for (t of visibleTabs(); track t.id) {
       <button type="button" role="tab" class="tab-btn" [id]="'fd-tab-' + t.id" aria-controls="fd-panel"
               [class.active]="activeTab() === t.id" [attr.aria-selected]="activeTab() === t.id"
               [attr.tabindex]="activeTab() === t.id ? 0 : -1" (click)="setTab(t.id)">
-        <span aria-hidden="true">{{ t.icon }}</span> {{ t.label }}
-        @if (t.count !== null) { <span class="tab-count">{{ t.count }}</span> }
+        <span aria-hidden="true">{{ t.icon }}</span> {{ i18n.t(t.label) }}
+        @if (t.count !== null) { <span class="tab-count">{{ num(t.count) }}</span> }
       </button>
     }
   </div>
@@ -67,26 +67,26 @@
   @if (activeTab() === 'fleet') {
     <div class="fleet-grid">
       @if (loading() && devices().length === 0) {
-        <app-loading-state mode="cards" [count]="3" title="Loading family devices…" />
+        <app-loading-state mode="cards" [count]="3" [title]="i18n.t('admin.devices.loadingDevices')" />
       } @else if (devicesFailed() && devices().length === 0) {
         <div class="empty-state span-all" role="alert">
           <div class="empty-icon" aria-hidden="true">⚠️</div>
-          <h2>Could not load devices</h2>
-          <button type="button" class="btn btn-secondary" (click)="refreshAll()">Try again</button>
+          <h2>{{ i18n.t('admin.devices.devicesFailed') }}</h2>
+          <button type="button" class="btn btn-secondary" (click)="refreshAll()">{{ i18n.t('common.actions.retry') }}</button>
         </div>
       } @else if (devices().length === 0) {
         <div class="empty-state span-all">
           <div class="empty-icon" aria-hidden="true">📱</div>
-          <h2>No Family Devices Enrolled Yet</h2>
-          <p>Install FamSphere on mobile and log in to register your device automatically, or generate a pairing QR code.</p>
-          <button type="button" class="btn btn-primary" (click)="generateQr()">Generate Pairing QR</button>
+          <h2>{{ i18n.t('admin.devices.noDevices') }}</h2>
+          <p>{{ i18n.t('admin.devices.noDevicesHint') }}</p>
+          <button type="button" class="btn btn-primary" (click)="generateQr()">{{ i18n.t('admin.devices.generateQr') }}</button>
         </div>
       }
 
       @for (dev of devices(); track dev.deviceId) {
         <article class="device-card" [class.lost-card]="dev.isLost" [attr.aria-label]="dev.deviceName || dev.model">
           @if (dev.isLost) {
-            <div class="lost-badge"><span aria-hidden="true">⚠️</span> LOST MODE ACTIVE</div>
+            <div class="lost-badge"><span aria-hidden="true">⚠️</span> {{ i18n.t('admin.devices.lostModeActive') }}</div>
           }
           <div class="card-top">
             <div class="device-avatar" aria-hidden="true">
@@ -96,8 +96,8 @@
               <div class="device-name-row">
                 <h2 class="device-name">{{ dev.deviceName || dev.model }}</h2>
                 <span class="status-dot" [class.online]="isRecentlyActive(dev.lastActiveAt)"
-                      [title]="isRecentlyActive(dev.lastActiveAt) ? 'Online' : 'Offline'"></span>
-                <span class="sr-only">{{ isRecentlyActive(dev.lastActiveAt) ? 'Online' : 'Offline' }}</span>
+                      [title]="i18n.t(isRecentlyActive(dev.lastActiveAt) ? 'admin.devices.online' : 'admin.devices.offline')"></span>
+                <span class="sr-only">{{ i18n.t(isRecentlyActive(dev.lastActiveAt) ? 'admin.devices.online' : 'admin.devices.offline') }}</span>
               </div>
               <p class="device-spec">{{ dev.brand }} {{ dev.model }} · {{ dev.osName }} {{ dev.osVersion }}</p>
             </div>
@@ -106,43 +106,43 @@
           <!-- Battery & Activity Details -->
           <dl class="device-details">
             <div class="detail-item">
-              <dt class="detail-label">Battery</dt>
+              <dt class="detail-label">{{ i18n.t('admin.devices.battery') }}</dt>
               <dd class="battery-meter" [class.low]="dev.batteryLevel <= 20 && !dev.isCharging">
                 <span class="battery-icon" aria-hidden="true">
                   {{ dev.isCharging ? '⚡' : (dev.batteryLevel <= 20 ? '🪫' : '🔋') }}
                 </span>
-                <span class="battery-pct">{{ dev.batteryLevel }}%</span>
-                @if (dev.isCharging) { <span class="sr-only">(charging)</span> }
+                <span class="battery-pct">{{ pct(dev.batteryLevel) }}</span>
+                @if (dev.isCharging) { <span class="sr-only">{{ i18n.t('admin.devices.charging') }}</span> }
               </dd>
             </div>
 
             <div class="detail-item">
-              <dt class="detail-label">Last Active</dt>
-              <dd class="detail-val">{{ dev.lastActiveAt | date:'short' }}</dd>
+              <dt class="detail-label">{{ i18n.t('admin.devices.lastActive') }}</dt>
+              <dd class="detail-val">{{ dt(dev.lastActiveAt, 'short') }}</dd>
             </div>
 
             <div class="detail-item full-width">
-              <dt class="detail-label">Last Known Location</dt>
+              <dt class="detail-label">{{ i18n.t('admin.devices.lastLocation') }}</dt>
               <dd>
               @if (dev.lastLocation; as loc) {
                 <div class="location-snapshot">
-                  <span class="loc-coords"><span aria-hidden="true">📍</span> {{ loc.latitude | number:'1.4-4' }}, {{ loc.longitude | number:'1.4-4' }}</span>
+                  <span class="loc-coords"><span aria-hidden="true">📍</span> {{ fixed(loc.latitude, 4) }}, {{ fixed(loc.longitude, 4) }}</span>
                   @if (loc.address) {
                     <span class="loc-addr">{{ loc.address }}</span>
                   }
                   <a [href]="getGoogleMapsUrl(loc.latitude, loc.longitude)" target="_blank" rel="noopener noreferrer" class="map-link">
-                    Open Map <span aria-hidden="true">↗</span><span class="sr-only">for {{ dev.deviceName || dev.model }} (opens in a new tab)</span>
+                    {{ i18n.t('admin.devices.openMap') }} <span aria-hidden="true">↗</span><span class="sr-only">{{ i18n.t('admin.devices.openMapFor', { name: dev.deviceName || dev.model }) }}</span>
                   </a>
                 </div>
               } @else {
-                <span class="text-muted">No GPS coordinates reported yet</span>
+                <span class="text-muted">{{ i18n.t('admin.devices.noGps') }}</span>
               }
               </dd>
             </div>
 
             @if (dev.isLost && dev.lostMessage) {
               <div class="detail-item full-width lost-msg-box">
-                <dt class="lost-msg-label">Lost Note:</dt>
+                <dt class="lost-msg-label">{{ i18n.t('admin.devices.lostNote') }}</dt>
                 <dd class="lost-msg-content">{{ dev.lostMessage }}</dd>
               </div>
             }
@@ -151,16 +151,16 @@
           <!-- Card Actions -->
           <div class="card-footer">
             <button type="button" class="btn btn-sm btn-outline" (click)="openSettingsModal(dev)"
-                    [attr.aria-label]="'Settings for ' + (dev.deviceName || dev.model)">
-              Settings
+                    [attr.aria-label]="i18n.t('admin.devices.settingsFor', { name: dev.deviceName || dev.model })">
+              {{ i18n.t('admin.nav.settings') }}
             </button>
             <button type="button" class="btn btn-sm btn-outline" (click)="showHistory(dev)"
-                    [attr.aria-label]="'Location history for ' + (dev.deviceName || dev.model)">
-              History
+                    [attr.aria-label]="i18n.t('admin.devices.historyFor', { name: dev.deviceName || dev.model })">
+              {{ i18n.t('admin.devices.history') }}
             </button>
             <button type="button" class="btn btn-sm" [class.btn-danger]="!dev.isLost" [class.btn-success]="dev.isLost" (click)="openLostModal(dev)"
-                    [attr.aria-label]="(dev.isLost ? 'Mark found: ' : 'Mark lost: ') + (dev.deviceName || dev.model)">
-              <span aria-hidden="true">{{ dev.isLost ? '✓' : '⚠️' }}</span> {{ dev.isLost ? 'Mark Found' : 'Mark Lost' }}
+                    [attr.aria-label]="i18n.t(dev.isLost ? 'admin.devices.markFoundAria' : 'admin.devices.markLostAria', { name: dev.deviceName || dev.model })">
+              <span aria-hidden="true">{{ dev.isLost ? '✓' : '⚠️' }}</span> {{ i18n.t(dev.isLost ? 'admin.devices.markFound' : 'admin.devices.markLost') }}
             </button>
           </div>
         </article>
@@ -173,11 +173,11 @@
     <div class="history-view">
       @if (!devices().length) {
         <div class="empty-state card-box">
-          <p>No devices to show history for yet.</p>
+          <p>{{ i18n.t('admin.devices.noHistoryDevices') }}</p>
         </div>
       } @else {
       <div class="history-selector-bar">
-        <label for="fd-history-device">Device</label>
+        <label for="fd-history-device">{{ i18n.t('admin.devices.device') }}</label>
         <select id="fd-history-device" [ngModel]="selectedDevice()?.deviceId" (ngModelChange)="selectDeviceById($event)">
           @for (d of devices(); track d.deviceId) {
             <option [value]="d.deviceId">{{ d.deviceName || d.model }} ({{ d.brand }} {{ d.model }})</option>
@@ -185,7 +185,7 @@
         </select>
         <button type="button" class="btn btn-sm btn-secondary" [class.btn-spin]="historyLoading()"
                 [disabled]="!selectedDevice() || historyLoading()" (click)="loadHistory(selectedDevice()!.deviceId)">
-          Refresh History
+          {{ i18n.t('admin.devices.refreshHistory') }}
         </button>
       </div>
 
@@ -194,60 +194,60 @@
           <!-- Latest GPS Card -->
           @if (dev.lastLocation; as latest) {
             <section class="latest-loc-banner" aria-labelledby="fd-latest-title">
-              <h2 id="fd-latest-title" class="banner-title">Current / Last Known Position</h2>
+              <h2 id="fd-latest-title" class="banner-title">{{ i18n.t('admin.devices.currentPosition') }}</h2>
               <div class="coords-row">
-                <span class="coord-tag">Lat: {{ latest.latitude | number:'1.6-6' }}</span>
-                <span class="coord-tag">Lng: {{ latest.longitude | number:'1.6-6' }}</span>
+                <span class="coord-tag">{{ i18n.t('admin.devices.lat', { value: fixed(latest.latitude, 6) }) }}</span>
+                <span class="coord-tag">{{ i18n.t('admin.devices.lng', { value: fixed(latest.longitude, 6) }) }}</span>
                 @if (latest.accuracy) {
-                  <span class="coord-tag">Accuracy: ±{{ latest.accuracy | number:'1.0-1' }}m</span>
+                  <span class="coord-tag">{{ i18n.t('admin.devices.accuracy', { value: fixed(latest.accuracy, 0, 1) }) }}</span>
                 }
                 @if (latest.speed) {
-                  <span class="coord-tag">Speed: {{ latest.speed | number:'1.1-1' }} m/s</span>
+                  <span class="coord-tag">{{ i18n.t('admin.devices.speed', { value: fixed(latest.speed, 1) }) }}</span>
                 }
               </div>
               <div class="map-actions-row">
                 <a [href]="getGoogleMapsUrl(latest.latitude, latest.longitude)" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary">
-                  Open Google Maps<span class="sr-only"> (opens in a new tab)</span>
+                  {{ i18n.t('admin.devices.openGoogleMaps') }}<span class="sr-only"> {{ i18n.t('common.label.opensNewTab') }}</span>
                 </a>
                 <a [href]="getOpenStreetMapUrl(latest.latitude, latest.longitude)" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary">
-                  Open OpenStreetMap<span class="sr-only"> (opens in a new tab)</span>
+                  {{ i18n.t('admin.devices.openOsm') }}<span class="sr-only"> {{ i18n.t('common.label.opensNewTab') }}</span>
                 </a>
               </div>
             </section>
           }
 
           <!-- Breadcrumb Timeline List -->
-          <h2 class="section-h">Location Movement Breadcrumbs <small class="text-muted">(last 48 hours)</small></h2>
+          <h2 class="section-h">{{ i18n.t('admin.devices.breadcrumbs') }} <small class="text-muted">{{ i18n.t('admin.devices.last48h') }}</small></h2>
           @if (historyLoading() && locationHistory().length === 0) {
-            <app-loading-state mode="list" [count]="3" [compact]="true" title="Loading location history…" />
+            <app-loading-state mode="list" [count]="3" [compact]="true" [title]="i18n.t('admin.devices.loadingHistory')" />
           } @else if (historyFailed()) {
             <div class="empty-state card-box" role="alert">
-              <p>Could not load location history.</p>
-              <button type="button" class="btn btn-sm btn-secondary" (click)="loadHistory(dev.deviceId)">Try again</button>
+              <p>{{ i18n.t('admin.devices.historyFailed') }}</p>
+              <button type="button" class="btn btn-sm btn-secondary" (click)="loadHistory(dev.deviceId)">{{ i18n.t('common.actions.retry') }}</button>
             </div>
           } @else if (locationHistory().length === 0) {
-            <p class="text-muted">No location records captured in the selected window.</p>
+            <p class="text-muted">{{ i18n.t('admin.devices.noHistory') }}</p>
           } @else {
             <ol class="timeline">
               @for (point of locationHistory(); track point.id) {
                 <li class="timeline-item" [class.timeline-lost]="point.isLostPing">
-                  <time class="timeline-time" [attr.datetime]="point.recordedAt">{{ point.recordedAt | date:'medium' }}</time>
+                  <time class="timeline-time" [attr.datetime]="point.recordedAt">{{ dt(point.recordedAt, 'medium') }}</time>
                   <div class="timeline-dot" aria-hidden="true"></div>
                   <div class="timeline-card">
                     <div class="timeline-coords">
-                      <span aria-hidden="true">📍</span> <strong>{{ point.latitude | number:'1.5-5' }}, {{ point.longitude | number:'1.5-5' }}</strong>
+                      <span aria-hidden="true">📍</span> <strong>{{ fixed(point.latitude, 5) }}, {{ fixed(point.longitude, 5) }}</strong>
                       @if (point.batteryLevel !== null && point.batteryLevel !== undefined) {
-                        <span class="battery-pill"><span aria-hidden="true">🔋</span> {{ point.batteryLevel }}%<span class="sr-only"> battery</span></span>
+                        <span class="battery-pill"><span aria-hidden="true">🔋</span> {{ pct(point.batteryLevel) }}<span class="sr-only"> {{ i18n.t('admin.devices.batteryWord') }}</span></span>
                       }
                       @if (point.isLostPing) {
-                        <span class="badge-lost-ping">Lost Mode Ping</span>
+                        <span class="badge-lost-ping">{{ i18n.t('admin.devices.lostPing') }}</span>
                       }
                     </div>
                     @if (point.address) {
                       <div class="timeline-address">{{ point.address }}</div>
                     }
                     <a [href]="getGoogleMapsUrl(point.latitude, point.longitude)" target="_blank" rel="noopener noreferrer" class="timeline-link">
-                      View on Map <span aria-hidden="true">↗</span><span class="sr-only"> (opens in a new tab)</span>
+                      {{ i18n.t('admin.devices.viewOnMap') }} <span aria-hidden="true">↗</span><span class="sr-only"> {{ i18n.t('common.label.opensNewTab') }}</span>
                     </a>
                   </div>
                 </li>
@@ -265,32 +265,32 @@
     @if (auditLogs().length === 0) {
       <div class="empty-state card-box" [attr.role]="logsFailed() ? 'alert' : null">
         @if (logsFailed()) {
-          <p>Could not load the security audit log.</p>
-          <button type="button" class="btn btn-sm btn-secondary" (click)="loadAuditLogs()">Try again</button>
+          <p>{{ i18n.t('admin.devices.logsFailed') }}</p>
+          <button type="button" class="btn btn-sm btn-secondary" (click)="loadAuditLogs()">{{ i18n.t('common.actions.retry') }}</button>
         } @else {
-          <p>No security events recorded yet.</p>
+          <p>{{ i18n.t('admin.devices.noLogs') }}</p>
         }
       </div>
     } @else {
     <div class="logs-container scroll-y">
       <table class="logs-table">
-        <caption class="sr-only">Security audit log, newest first</caption>
+        <caption class="sr-only">{{ i18n.t('admin.devices.logsCaption') }}</caption>
         <thead>
           <tr>
-            <th scope="col">Timestamp</th>
-            <th scope="col">Event</th>
-            <th scope="col">Severity</th>
-            <th scope="col">Device</th>
-            <th scope="col">Details</th>
+            <th scope="col">{{ i18n.t('admin.devices.col.timestamp') }}</th>
+            <th scope="col">{{ i18n.t('admin.devices.col.event') }}</th>
+            <th scope="col">{{ i18n.t('admin.devices.col.severity') }}</th>
+            <th scope="col">{{ i18n.t('admin.devices.device') }}</th>
+            <th scope="col">{{ i18n.t('admin.devices.col.details') }}</th>
           </tr>
         </thead>
         <tbody>
           @for (log of auditLogs(); track log.id) {
             <tr [class.row-danger]="log.severity === 'Critical'" [class.row-warn]="log.severity === 'Warning'">
-              <td class="log-time">{{ log.timestamp | date:'short' }}</td>
+              <td class="log-time">{{ dt(log.timestamp, 'short') }}</td>
               <td><span class="log-type">{{ log.eventType }}</span></td>
-              <td><span class="severity-pill" [attr.data-severity]="log.severity">{{ log.severity }}</span></td>
-              <td class="log-device">{{ log.deviceId || 'System' }}</td>
+              <td><span class="severity-pill" [attr.data-severity]="log.severity">{{ severityName(log.severity) }}</span></td>
+              <td class="log-device">{{ log.deviceId || i18n.t('admin.devices.system') }}</td>
               <td class="log-details">{{ log.details }}</td>
             </tr>
           }
@@ -304,24 +304,24 @@
   @if (activeTab() === 'qr' && generatedQr(); as qr) {
     <section class="qr-display-card" aria-labelledby="fd-qr-title">
       <div class="qr-header">
-        <h2 id="fd-qr-title">Family Pairing QR Code</h2>
-        <p>Scan this QR code with the FamSphere mobile camera to quickly pair and sync this device.</p>
+        <h2 id="fd-qr-title">{{ i18n.t('admin.devices.qrTitle') }}</h2>
+        <p>{{ i18n.t('admin.devices.qrHint') }}</p>
       </div>
 
       <div class="qr-visual-box">
         <!-- Text Fallback & Session Code -->
-        <div class="qr-code-code" aria-label="Session code">{{ qr.sessionCode }}</div>
+        <div class="qr-code-code" [attr.aria-label]="i18n.t('admin.devices.sessionCode')">{{ qr.sessionCode }}</div>
         <div class="qr-payload-meta">
-          <span>Type: <strong>{{ qr.payloadType }}</strong></span> ·
-          <span>Expires: <strong>{{ qr.expiresAt | date:'shortTime' }}</strong></span>
+          <span>{{ i18n.t('admin.devices.qrType') }} <strong>{{ qr.payloadType }}</strong></span> ·
+          <span>{{ i18n.t('admin.devices.qrExpires') }} <strong>{{ dt(qr.expiresAt, 'shortTime') }}</strong></span>
         </div>
       </div>
 
       <div class="qr-instructions">
-        <p>Open <strong>FamSphere</strong> on mobile → Tap the <strong>QR Scanner</strong> icon in the top navigation bar → Point camera at this code to automatically authenticate and register device tracking.</p>
+        <p>{{ i18n.t('admin.devices.qrSteps') }}</p>
       </div>
 
-      <button type="button" class="btn btn-secondary" (click)="setTab('fleet')">Back to Fleet</button>
+      <button type="button" class="btn btn-secondary" (click)="setTab('fleet')">{{ i18n.t('admin.devices.backToFleet') }}</button>
     </section>
   }
 
@@ -333,10 +333,8 @@
         <div class="security-card-header">
           <span class="security-shield" aria-hidden="true">🛡️</span>
           <div>
-            <h2>Mobile-Only Security Isolation</h2>
-            <p class="security-desc">
-              Accounts provisioned here are saved directly in MongoDB with role <strong>MobileUser</strong>. They are strictly blocked from logging into the Admin web console or any web SSO services, ensuring Google Play Reviewers and test accounts only receive access to mobile app features without exposing web infrastructure.
-            </p>
+            <h2>{{ i18n.t('admin.devices.isolationTitle') }}</h2>
+            <p class="security-desc">{{ i18n.t('admin.devices.isolationBody') }}</p>
           </div>
         </div>
       </div>
@@ -344,60 +342,60 @@
       <!-- Provisioning Card -->
       <section class="provision-card" aria-labelledby="fd-provision-title">
         <div class="provision-card-header">
-          <h2 id="fd-provision-title"><span aria-hidden="true">➕</span> Provision Mobile / Reviewer Account</h2>
-          <p class="provision-sub">Credentials are stored directly in MongoDB (PBKDF2 hashed) and never committed to source code or git.</p>
+          <h2 id="fd-provision-title"><span aria-hidden="true">➕</span> {{ i18n.t('admin.devices.provisionTitle') }}</h2>
+          <p class="provision-sub">{{ i18n.t('admin.devices.provisionSub') }}</p>
         </div>
 
         <form (ngSubmit)="provisionUser()" class="provision-form" novalidate [attr.aria-busy]="provisioningUser()">
           <div class="form-group">
-            <label for="fd-map-user">Map existing admin user <span class="text-muted">(optional)</span></label>
+            <label for="fd-map-user">{{ i18n.t('admin.devices.mapUser') }} <span class="text-muted">({{ i18n.t('common.label.optional') }})</span></label>
             <select id="fd-map-user" class="form-control" (change)="onSelectAdminUser($event)" [disabled]="provisioningUser()"
                     aria-describedby="fd-map-help">
-              <option value="">— Select an admin user to map —</option>
+              <option value="">{{ i18n.t('admin.devices.mapUserPlaceholder') }}</option>
               @for (u of adminUsers(); track u.id) {
                 <option [value]="u.id">
                   {{ u.displayName || u.email }} ({{ u.email }})
                 </option>
               }
             </select>
-            <small id="fd-map-help" class="text-muted">{{ adminUsers().length }} users available. Selecting one auto-fills the fields below; a new password must still be set for their mobile-only access.</small>
+            <small id="fd-map-help" class="text-muted">{{ i18n.t('admin.devices.mapUserHelp', { n: num(adminUsers().length) }) }}</small>
           </div>
 
           <div class="form-row">
             <div class="form-group flex-1">
-              <label for="fd-new-email">Email Address <span class="required" aria-hidden="true">*</span></label>
+              <label for="fd-new-email">{{ i18n.t('admin.devices.emailAddress') }} <span class="required" aria-hidden="true">*</span></label>
               <input id="fd-new-email" type="email" class="form-control" [(ngModel)]="newEmail" name="newEmail" autocomplete="off"
-                     placeholder="e.g. play-review@famsphere.internal" required aria-required="true" [disabled]="provisioningUser()"
+                     [placeholder]="i18n.t('admin.devices.emailPlaceholder')" required aria-required="true" [disabled]="provisioningUser()"
                      [attr.aria-invalid]="emailError() ? true : null" [attr.aria-describedby]="emailError() ? 'fd-email-err' : null">
-              @if (emailError(); as e) { <small id="fd-email-err" class="field-err">{{ e }}</small> }
+              @if (emailError(); as e) { <small id="fd-email-err" class="field-err">{{ i18n.t(e) }}</small> }
             </div>
             <div class="form-group flex-1">
-              <label for="fd-new-username">Username <span class="text-muted">(optional)</span></label>
+              <label for="fd-new-username">{{ i18n.t('admin.devices.username') }} <span class="text-muted">({{ i18n.t('common.label.optional') }})</span></label>
               <input id="fd-new-username" type="text" class="form-control" [(ngModel)]="newUsername" name="newUsername" autocomplete="off"
-                     placeholder="e.g. reviewer2026" [disabled]="provisioningUser()">
+                     [placeholder]="i18n.t('admin.devices.usernamePlaceholder')" [disabled]="provisioningUser()">
             </div>
           </div>
 
           <div class="form-row">
             <div class="form-group flex-1">
-              <label for="fd-new-display">Display Name</label>
+              <label for="fd-new-display">{{ i18n.t('admin.channels.displayName') }}</label>
               <input id="fd-new-display" type="text" class="form-control" [(ngModel)]="newDisplayName" name="newDisplayName"
-                     placeholder="e.g. Google Play Reviewer" [disabled]="provisioningUser()">
+                     [placeholder]="i18n.t('admin.devices.displayNamePlaceholder')" [disabled]="provisioningUser()">
             </div>
             <div class="form-group flex-1">
-              <label for="fd-new-password">Password <span class="required" aria-hidden="true">*</span></label>
+              <label for="fd-new-password">{{ i18n.t('admin.devices.password') }} <span class="required" aria-hidden="true">*</span></label>
               <input id="fd-new-password" type="password" class="form-control" [(ngModel)]="newPassword" name="newPassword"
-                     autocomplete="new-password" placeholder="At least 8 characters" required aria-required="true" minlength="8"
+                     autocomplete="new-password" [placeholder]="i18n.t('admin.devices.passwordPlaceholder')" required aria-required="true" minlength="8"
                      [disabled]="provisioningUser()" [attr.aria-invalid]="passwordError() ? true : null"
                      [attr.aria-describedby]="passwordError() ? 'fd-pw-err' : 'fd-pw-help'">
-              @if (passwordError(); as e) { <small id="fd-pw-err" class="field-err">{{ e }}</small> }
-              @else { <small id="fd-pw-help" class="text-muted">Minimum 8 characters.</small> }
+              @if (passwordError(); as e) { <small id="fd-pw-err" class="field-err">{{ i18n.t(e) }}</small> }
+              @else { <small id="fd-pw-help" class="text-muted">{{ i18n.t('admin.devices.passwordHelp') }}</small> }
             </div>
           </div>
 
           <div class="form-actions">
             <button type="submit" class="btn btn-primary" [class.btn-spin]="provisioningUser()" [disabled]="provisioningUser()">
-              {{ provisioningUser() ? 'Provisioning…' : 'Create Mobile Account' }}
+              {{ i18n.t(provisioningUser() ? 'admin.devices.provisioning' : 'admin.devices.createAccount') }}
             </button>
           </div>
         </form>
@@ -406,34 +404,34 @@
       <!-- Active Mobile Accounts Table -->
       <section class="accounts-table-card" aria-labelledby="fd-accounts-title">
         <div class="table-card-header">
-          <h2 id="fd-accounts-title">Active Mobile Accounts ({{ mobileUsers().length }})</h2>
+          <h2 id="fd-accounts-title">{{ i18n.t('admin.devices.activeAccounts', { n: num(mobileUsers().length) }) }}</h2>
           <button type="button" class="btn btn-secondary btn-sm" [class.btn-spin]="mobileUsersLoading()" (click)="loadMobileUsers()" [disabled]="mobileUsersLoading()">
-            Refresh
+            {{ i18n.t('common.actions.refresh') }}
           </button>
         </div>
 
         @if (mobileUsersLoading()) {
-          <app-loading-state mode="table" [count]="4" [compact]="true" title="Loading accounts from database…" />
+          <app-loading-state mode="table" [count]="4" [compact]="true" [title]="i18n.t('admin.devices.loadingAccounts')" />
         } @else if (mobileUsersFailed()) {
           <div class="empty-state" role="alert">
-            <p>Could not load mobile accounts.</p>
-            <button type="button" class="btn btn-sm btn-secondary" (click)="loadMobileUsers()">Try again</button>
+            <p>{{ i18n.t('admin.devices.accountsFailed') }}</p>
+            <button type="button" class="btn btn-sm btn-secondary" (click)="loadMobileUsers()">{{ i18n.t('common.actions.retry') }}</button>
           </div>
         } @else if (mobileUsers().length === 0) {
           <div class="empty-state">
-            <p>No dedicated mobile accounts currently provisioned.</p>
-            <p class="empty-hint">Use the form above to provision an unexposed test or reviewer account.</p>
+            <p>{{ i18n.t('admin.devices.noAccounts') }}</p>
+            <p class="empty-hint">{{ i18n.t('admin.devices.noAccountsHint') }}</p>
           </div>
         } @else {
           <div class="logs-container">
             <table class="logs-table">
               <thead>
                 <tr>
-                  <th scope="col">Display Name</th>
-                  <th scope="col">Email &amp; Username</th>
-                  <th scope="col">Role &amp; Access Level</th>
-                  <th scope="col">Created Date</th>
-                  <th scope="col" class="num">Action</th>
+                  <th scope="col">{{ i18n.t('admin.channels.displayName') }}</th>
+                  <th scope="col">{{ i18n.t('admin.devices.col.emailUsername') }}</th>
+                  <th scope="col">{{ i18n.t('admin.devices.col.roleAccess') }}</th>
+                  <th scope="col">{{ i18n.t('admin.devices.col.created') }}</th>
+                  <th scope="col" class="num">{{ i18n.t('admin.devices.col.action') }}</th>
                 </tr>
               </thead>
               <tbody>
@@ -449,14 +447,14 @@
                       }
                     </td>
                     <td>
-                      <span class="role-badge mobile-only"><span aria-hidden="true">📱</span> MobileUser (Mobile Only)</span>
+                      <span class="role-badge mobile-only"><span aria-hidden="true">📱</span> {{ i18n.t('admin.devices.mobileOnlyRole') }}</span>
                     </td>
-                    <td class="nowrap">{{ u.createdAt | date:'mediumDate' }}</td>
+                    <td class="nowrap">{{ dt(u.createdAt, 'mediumDate') }}</td>
                     <td class="num">
                       <button type="button" class="btn btn-danger btn-sm" [disabled]="deletingUserId() === u.id"
                               [class.btn-spin]="deletingUserId() === u.id" (click)="deleteUser(u)"
-                              [attr.aria-label]="'Delete mobile account ' + u.email">
-                        Delete
+                              [attr.aria-label]="i18n.t('admin.devices.deleteAccountAria', { email: u.email })">
+                        {{ i18n.t('common.actions.delete') }}
                       </button>
                     </td>
                   </tr>
@@ -475,43 +473,43 @@
       <section class="accounts-table-card" aria-labelledby="fd-contacts-title">
         <div class="table-card-header">
           <div>
-            <h2 id="fd-contacts-title">Family Contacts Cloud Sync</h2>
-            <p class="subtitle">Contacts synced from connected family phones and reviewer devices.</p>
+            <h2 id="fd-contacts-title">{{ i18n.t('admin.devices.contactsTitle') }}</h2>
+            <p class="subtitle">{{ i18n.t('admin.devices.contactsSub') }}</p>
           </div>
           <div class="toolbar">
-            <label for="fd-contacts-q" class="sr-only">Search contacts</label>
+            <label for="fd-contacts-q" class="sr-only">{{ i18n.t('admin.devices.searchContacts') }}</label>
             <input
               id="fd-contacts-q"
               type="search"
               class="search-input"
-              placeholder="Search contacts..."
+              [placeholder]="i18n.t('admin.devices.searchContactsPlaceholder')"
               [ngModel]="contactsSearch()"
               (ngModelChange)="contactsSearch.set($event)"
             />
             <button type="button" class="btn btn-secondary btn-sm" [class.btn-spin]="contactsLoading()" (click)="loadContacts()" [disabled]="contactsLoading()">
-              Refresh
+              {{ i18n.t('common.actions.refresh') }}
             </button>
           </div>
         </div>
         @if (contacts().length && contactsSearch()) {
-          <p class="text-muted result-count" aria-live="polite">{{ filteredContacts().length }} of {{ contacts().length }} contacts</p>
+          <p class="text-muted result-count" aria-live="polite">{{ i18n.t('admin.devices.contactsCount', { shown: num(filteredContacts().length), total: num(contacts().length) }) }}</p>
         }
 
         @if (contactsLoading()) {
-          <app-loading-state mode="table" [count]="4" [compact]="true" title="Loading contacts from FamSphere database…" />
+          <app-loading-state mode="table" [count]="4" [compact]="true" [title]="i18n.t('admin.devices.loadingContacts')" />
         } @else if (contactsFailed()) {
           <div class="empty-state" role="alert">
-            <p>Could not load contacts.</p>
-            <button type="button" class="btn btn-sm btn-secondary" (click)="loadContacts()">Try again</button>
+            <p>{{ i18n.t('admin.devices.contactsFailed') }}</p>
+            <button type="button" class="btn btn-sm btn-secondary" (click)="loadContacts()">{{ i18n.t('common.actions.retry') }}</button>
           </div>
         } @else if (filteredContacts().length === 0) {
           <div class="empty-state">
             @if (contacts().length) {
-              <p>No contacts match “{{ contactsSearch() }}”.</p>
-              <button type="button" class="btn btn-sm btn-outline" (click)="contactsSearch.set('')">Clear search</button>
+              <p>{{ i18n.t('admin.devices.noContactMatch', { query: contactsSearch() }) }}</p>
+              <button type="button" class="btn btn-sm btn-outline" (click)="contactsSearch.set('')">{{ i18n.t('admin.devices.clearSearch') }}</button>
             } @else {
-              <p>No contacts found.</p>
-              <p class="empty-hint">Open FamSphere on mobile and tap "Sync Contacts" to push phone contacts to the family cloud.</p>
+              <p>{{ i18n.t('admin.devices.noContacts') }}</p>
+              <p class="empty-hint">{{ i18n.t('admin.devices.noContactsHint') }}</p>
             }
           </div>
         } @else {
@@ -519,12 +517,12 @@
             <table class="logs-table">
               <thead>
                 <tr>
-                  <th scope="col">Contact Name</th>
-                  <th scope="col">Phone Number</th>
-                  <th scope="col">Email</th>
-                  <th scope="col">Notes</th>
-                  <th scope="col">Favorite</th>
-                  <th scope="col">Synced Date</th>
+                  <th scope="col">{{ i18n.t('admin.devices.col.contactName') }}</th>
+                  <th scope="col">{{ i18n.t('admin.devices.col.phone') }}</th>
+                  <th scope="col">{{ i18n.t('common.label.email') }}</th>
+                  <th scope="col">{{ i18n.t('admin.nav.notes') }}</th>
+                  <th scope="col">{{ i18n.t('admin.devices.col.favorite') }}</th>
+                  <th scope="col">{{ i18n.t('admin.devices.col.synced') }}</th>
                 </tr>
               </thead>
               <tbody>
@@ -535,10 +533,10 @@
                     <td>{{ c.email || '—' }}</td>
                     <td>{{ c.notes || '—' }}</td>
                     <td>
-                      @if (c.isFavorite) { <span aria-hidden="true">⭐</span><span class="sr-only">Yes</span> }
-                      @else { <span aria-hidden="true">—</span><span class="sr-only">No</span> }
+                      @if (c.isFavorite) { <span aria-hidden="true">⭐</span><span class="sr-only">{{ i18n.t('common.label.yes') }}</span> }
+                      @else { <span aria-hidden="true">—</span><span class="sr-only">{{ i18n.t('common.label.no') }}</span> }
                     </td>
-                    <td class="nowrap">{{ c.syncedAt | date:'medium' }}</td>
+                    <td class="nowrap">{{ dt(c.syncedAt, 'medium') }}</td>
                   </tr>
                 }
               </tbody>
@@ -555,31 +553,31 @@
       <!-- Left: Call History -->
       <section class="comms-column" aria-labelledby="fd-calls-title">
         <div class="table-card-header">
-          <h2 id="fd-calls-title"><span aria-hidden="true">📞</span> Voice &amp; Video Calls</h2>
-          <button type="button" class="btn btn-secondary btn-sm" [class.btn-spin]="commsLoading()" [disabled]="commsLoading()" (click)="loadComms()">Refresh</button>
+          <h2 id="fd-calls-title"><span aria-hidden="true">📞</span> {{ i18n.t('admin.devices.callsTitle') }}</h2>
+          <button type="button" class="btn btn-secondary btn-sm" [class.btn-spin]="commsLoading()" [disabled]="commsLoading()" (click)="loadComms()">{{ i18n.t('common.actions.refresh') }}</button>
         </div>
         @if (commsLoading()) {
-          <app-loading-state mode="table" [count]="4" [compact]="true" title="Loading calls…" />
+          <app-loading-state mode="table" [count]="4" [compact]="true" [title]="i18n.t('admin.devices.loadingCalls')" />
         } @else if (callsFailed()) {
           <div class="empty-state" role="alert">
-            <p>Could not load call history.</p>
-            <button type="button" class="btn btn-sm btn-secondary" (click)="loadComms()">Try again</button>
+            <p>{{ i18n.t('admin.devices.callsFailed') }}</p>
+            <button type="button" class="btn btn-sm btn-secondary" (click)="loadComms()">{{ i18n.t('common.actions.retry') }}</button>
           </div>
         } @else if (calls().length === 0) {
           <div class="empty-state">
-            <p>No call history recorded yet.</p>
-            <p class="empty-hint">In-app audio and video calls initiated on mobile will be logged here.</p>
+            <p>{{ i18n.t('admin.devices.noCalls') }}</p>
+            <p class="empty-hint">{{ i18n.t('admin.devices.noCallsHint') }}</p>
           </div>
         } @else {
           <div class="logs-container scroll-y">
             <table class="logs-table">
               <thead>
                 <tr>
-                  <th scope="col">Participant</th>
-                  <th scope="col">Type</th>
-                  <th scope="col">Direction</th>
-                  <th scope="col" class="num">Duration</th>
-                  <th scope="col">Time</th>
+                  <th scope="col">{{ i18n.t('admin.devices.col.participant') }}</th>
+                  <th scope="col">{{ i18n.t('admin.devices.col.type') }}</th>
+                  <th scope="col">{{ i18n.t('admin.devices.col.direction') }}</th>
+                  <th scope="col" class="num">{{ i18n.t('admin.devices.col.duration') }}</th>
+                  <th scope="col">{{ i18n.t('admin.analytics.col.time') }}</th>
                 </tr>
               </thead>
               <tbody>
@@ -589,14 +587,14 @@
                       <strong>{{ call.participantName }}</strong>
                       <div><small class="text-muted">{{ call.participantNumber }}</small></div>
                     </td>
-                    <td class="nowrap"><span aria-hidden="true">{{ call.callType === 'Video' ? '📹' : '🎙️' }}</span> {{ call.callType === 'Video' ? 'Video' : 'Audio' }}</td>
+                    <td class="nowrap"><span aria-hidden="true">{{ call.callType === 'Video' ? '📹' : '🎙️' }}</span> {{ i18n.t(call.callType === 'Video' ? 'admin.devices.call.video' : 'admin.devices.call.audio') }}</td>
                     <td>
                       <span class="call-badge" [class.incoming]="call.direction === 'Incoming'" [class.outgoing]="call.direction === 'Outgoing'" [class.missed]="call.direction === 'Missed'">
-                        {{ call.direction }}
+                        {{ directionName(call.direction) }}
                       </span>
                     </td>
                     <td class="num">{{ formatDuration(call.durationSeconds) }}</td>
-                    <td class="nowrap">{{ call.startedAt | date:'short' }}</td>
+                    <td class="nowrap">{{ dt(call.startedAt, 'short') }}</td>
                   </tr>
                 }
               </tbody>
@@ -608,19 +606,19 @@
       <!-- Right: Family Chat Messages -->
       <section class="comms-column" aria-labelledby="fd-chat-title">
         <div class="table-card-header">
-          <h2 id="fd-chat-title"><span aria-hidden="true">💬</span> Family Chat Messages</h2>
+          <h2 id="fd-chat-title"><span aria-hidden="true">💬</span> {{ i18n.t('admin.devices.chatTitle') }}</h2>
         </div>
         @if (commsLoading()) {
-          <app-loading-state mode="list" [count]="4" [compact]="true" title="Loading chat messages…" />
+          <app-loading-state mode="list" [count]="4" [compact]="true" [title]="i18n.t('admin.devices.loadingChat')" />
         } @else if (messagesFailed()) {
           <div class="empty-state" role="alert">
-            <p>Could not load chat messages.</p>
-            <button type="button" class="btn btn-sm btn-secondary" (click)="loadComms()">Try again</button>
+            <p>{{ i18n.t('admin.devices.chatFailed') }}</p>
+            <button type="button" class="btn btn-sm btn-secondary" (click)="loadComms()">{{ i18n.t('common.actions.retry') }}</button>
           </div>
         } @else if (messages().length === 0) {
           <div class="empty-state">
-            <p>No chat messages yet.</p>
-            <p class="empty-hint">Messages exchanged inside the mobile app will be displayed here in real time.</p>
+            <p>{{ i18n.t('admin.devices.noChat') }}</p>
+            <p class="empty-hint">{{ i18n.t('admin.devices.noChatHint') }}</p>
           </div>
         } @else {
           <ol class="chat-stream">
@@ -628,7 +626,7 @@
               <li class="chat-bubble">
                 <div class="chat-meta">
                   <span class="chat-sender">{{ msg.senderName }}</span>
-                  <time [attr.datetime]="msg.sentAt">{{ msg.sentAt | date:'shortTime' }}</time>
+                  <time [attr.datetime]="msg.sentAt">{{ dt(msg.sentAt, 'shortTime') }}</time>
                 </div>
                 <p class="chat-text">{{ msg.content }}</p>
               </li>
@@ -643,70 +641,70 @@
   @if (activeTab() === 'version') {
     <section class="version-card" aria-labelledby="fd-version-title">
       <div class="version-header">
-        <h2 id="fd-version-title"><span aria-hidden="true">🚀</span> FamSphere Mobile Version &amp; Google Play Updates</h2>
-        <p class="subtitle">Control in-app update prompts for Android devices. When an update is published here, the mobile app automatically notifies users with a 1-tap install link to the Google Play Store.</p>
+        <h2 id="fd-version-title"><span aria-hidden="true">🚀</span> {{ i18n.t('admin.devices.versionTitle') }}</h2>
+        <p class="subtitle">{{ i18n.t('admin.devices.versionSub') }}</p>
       </div>
 
       @if (appVersionLoading()) {
-        <app-loading-state mode="inline" title="Loading current version policy…" />
+        <app-loading-state mode="inline" [title]="i18n.t('admin.devices.loadingVersion')" />
       } @else if (appVersionFailed()) {
         <div class="alert alert-danger" role="alert">
-          <span class="grow">Could not load the current version policy; the form shows defaults.</span>
-          <button type="button" class="btn btn-sm btn-secondary" (click)="loadAppVersionConfig()">Try again</button>
+          <span class="grow">{{ i18n.t('admin.devices.versionFailed') }}</span>
+          <button type="button" class="btn btn-sm btn-secondary" (click)="loadAppVersionConfig()">{{ i18n.t('common.actions.retry') }}</button>
         </div>
       }
 
       <form class="version-form" (ngSubmit)="saveAppVersionConfig()" novalidate [attr.aria-busy]="savingVersion()">
         <div class="form-row">
           <div class="form-group flex-1">
-            <label for="fd-v-latest">Latest App Version Name <span class="required" aria-hidden="true">*</span></label>
+            <label for="fd-v-latest">{{ i18n.t('admin.devices.latestVersionName') }} <span class="required" aria-hidden="true">*</span></label>
             <input id="fd-v-latest" type="text" [(ngModel)]="versionLatest" name="versionLatest" class="form-control mono" placeholder="1.0.0"
                    required aria-required="true" [attr.aria-invalid]="versionErrors().latest ? true : null"
                    [attr.aria-describedby]="versionErrors().latest ? 'fd-v-latest-err' : null" />
-            @if (versionErrors().latest; as e) { <small id="fd-v-latest-err" class="field-err">{{ e }}</small> }
+            @if (versionErrors().latest; as e) { <small id="fd-v-latest-err" class="field-err">{{ i18n.t(e) }}</small> }
           </div>
           <div class="form-group flex-1">
-            <label for="fd-v-code">Latest Version Code (Android) <span class="required" aria-hidden="true">*</span></label>
+            <label for="fd-v-code">{{ i18n.t('admin.devices.latestVersionCode') }} <span class="required" aria-hidden="true">*</span></label>
             <input id="fd-v-code" type="number" min="1" step="1" [(ngModel)]="versionCode" name="versionCode" class="form-control" placeholder="1"
                    required aria-required="true" [attr.aria-invalid]="versionErrors().code ? true : null"
                    [attr.aria-describedby]="versionErrors().code ? 'fd-v-code-err' : null" />
-            @if (versionErrors().code; as e) { <small id="fd-v-code-err" class="field-err">{{ e }}</small> }
+            @if (versionErrors().code; as e) { <small id="fd-v-code-err" class="field-err">{{ i18n.t(e) }}</small> }
           </div>
         </div>
 
         <div class="form-row">
           <div class="form-group flex-1">
-            <label for="fd-v-min">Minimum Supported Version Code <span class="required" aria-hidden="true">*</span></label>
+            <label for="fd-v-min">{{ i18n.t('admin.devices.minVersionCode') }} <span class="required" aria-hidden="true">*</span></label>
             <input id="fd-v-min" type="number" min="1" step="1" [(ngModel)]="minSupportedVersionCode" name="minSupportedVersionCode" class="form-control" placeholder="1"
                    required aria-required="true" [attr.aria-invalid]="versionErrors().min ? true : null"
                    [attr.aria-describedby]="versionErrors().min ? 'fd-v-min-err fd-v-min-help' : 'fd-v-min-help'" />
-            @if (versionErrors().min; as e) { <small id="fd-v-min-err" class="field-err">{{ e }}</small> }
-            <small id="fd-v-min-help" class="text-muted">Devices running older versions than this will be blocked until updated.</small>
+            @if (versionErrors().min; as e) { <small id="fd-v-min-err" class="field-err">{{ i18n.t(e) }}</small> }
+            <small id="fd-v-min-help" class="text-muted">{{ i18n.t('admin.devices.minVersionHelp') }}</small>
           </div>
           <div class="form-group flex-1">
-            <label for="fd-v-url">Google Play Store / Market URI <span class="required" aria-hidden="true">*</span></label>
+            <label for="fd-v-url">{{ i18n.t('admin.devices.storeUri') }} <span class="required" aria-hidden="true">*</span></label>
             <input id="fd-v-url" type="text" [(ngModel)]="playStoreUrl" name="playStoreUrl" class="form-control mono" placeholder="market://details?id=in.keshavsingh.famsphere"
                    required aria-required="true" [attr.aria-invalid]="versionErrors().url ? true : null"
                    [attr.aria-describedby]="versionErrors().url ? 'fd-v-url-err' : null" />
-            @if (versionErrors().url; as e) { <small id="fd-v-url-err" class="field-err">{{ e }}</small> }
+            @if (versionErrors().url; as e) { <small id="fd-v-url-err" class="field-err">{{ i18n.t(e) }}</small> }
           </div>
         </div>
 
         <div class="form-group">
           <label class="checkbox-row">
             <input type="checkbox" [(ngModel)]="isUpdateMandatory" name="isUpdateMandatory" />
-            <span class="checkbox-label">Enforce Mandatory Update (Cannot be skipped on mobile)</span>
+            <span class="checkbox-label">{{ i18n.t('admin.devices.mandatoryUpdate') }}</span>
           </label>
         </div>
 
         <div class="form-group">
-          <label for="fd-v-notes">Release Notes / What's New</label>
-          <textarea id="fd-v-notes" [(ngModel)]="releaseNotes" name="releaseNotes" class="form-control" rows="4" placeholder="Highlight key features and bug fixes..."></textarea>
+          <label for="fd-v-notes">{{ i18n.t('admin.devices.releaseNotes') }}</label>
+          <textarea id="fd-v-notes" [(ngModel)]="releaseNotes" name="releaseNotes" class="form-control" rows="4" [placeholder]="i18n.t('admin.devices.releaseNotesPlaceholder')"></textarea>
         </div>
 
         <div class="form-actions">
           <button type="submit" class="btn btn-primary" [class.btn-spin]="savingVersion()" [disabled]="savingVersion() || appVersionLoading()">
-            {{ savingVersion() ? 'Publishing…' : 'Publish Version Config' }}
+            {{ i18n.t(savingVersion() ? 'admin.devices.publishing' : 'admin.devices.publishVersion') }}
           </button>
         </div>
       </form>
@@ -720,27 +718,27 @@
       <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="fd-lost-title"
            (click)="$event.stopPropagation()" (keydown)="trapFocus($event)">
         <div class="modal-header">
-          <h2 id="fd-lost-title">{{ dev.isLost ? 'Deactivate Lost Mode' : 'Activate Lost Mode' }}</h2>
-          <button type="button" class="close-btn" aria-label="Close" (click)="closeLostModal()">✕</button>
+          <h2 id="fd-lost-title">{{ i18n.t(dev.isLost ? 'admin.devices.deactivateLost' : 'admin.devices.activateLost') }}</h2>
+          <button type="button" class="close-btn" [attr.aria-label]="i18n.t('common.actions.close')" (click)="closeLostModal()">✕</button>
         </div>
         <div class="modal-body">
           @if (!dev.isLost) {
             <p class="modal-warning">
-              <span aria-hidden="true">⚠️</span> Marking <strong>{{ dev.deviceName }}</strong> as lost will alert all family members, display emergency recovery details on the phone's lock screen, and elevate GPS reporting frequency.
+              <span aria-hidden="true">⚠️</span> {{ i18n.t('admin.devices.lostWarning', { name: dev.deviceName }) }}
             </p>
             <div class="form-group">
-              <label for="fd-lost-msg">Emergency message shown on phone</label>
+              <label for="fd-lost-msg">{{ i18n.t('admin.devices.emergencyMessage') }}</label>
               <textarea id="fd-lost-msg" [(ngModel)]="lostMessageInput" rows="3" class="form-control" data-autofocus></textarea>
             </div>
           } @else {
-            <p>Are you sure you want to mark <strong>{{ dev.deviceName }}</strong> as recovered? This will restore standard background polling.</p>
+            <p>{{ i18n.t('admin.devices.foundConfirm', { name: dev.deviceName }) }}</p>
           }
         </div>
         <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" (click)="closeLostModal()" [attr.data-autofocus]="dev.isLost ? '' : null">Cancel</button>
+          <button type="button" class="btn btn-secondary" (click)="closeLostModal()" [attr.data-autofocus]="dev.isLost ? '' : null">{{ i18n.t('common.actions.cancel') }}</button>
           <button type="button" class="btn" [class.btn-danger]="!dev.isLost" [class.btn-success]="dev.isLost"
                   [class.btn-spin]="lostBusy()" [disabled]="lostBusy()" (click)="confirmLostMode(!dev.isLost)">
-            {{ dev.isLost ? 'Confirm Found' : 'Confirm Lost Mode' }}
+            {{ i18n.t(dev.isLost ? 'admin.devices.confirmFound' : 'admin.devices.confirmLost') }}
           </button>
         </div>
       </div>
@@ -753,23 +751,23 @@
       <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="fd-settings-title"
            (click)="$event.stopPropagation()" (keydown)="trapFocus($event)">
         <div class="modal-header">
-          <h2 id="fd-settings-title"><span aria-hidden="true">⚙️</span> Device Settings &amp; Capabilities</h2>
-          <button type="button" class="close-btn" aria-label="Close" (click)="closeSettingsModal()">✕</button>
+          <h2 id="fd-settings-title"><span aria-hidden="true">⚙️</span> {{ i18n.t('admin.devices.capabilitiesTitle') }}</h2>
+          <button type="button" class="close-btn" [attr.aria-label]="i18n.t('common.actions.close')" (click)="closeSettingsModal()">✕</button>
         </div>
         <div class="modal-body">
-          <p>Configure remote capabilities for <strong>{{ sdev.deviceName || sdev.model }}</strong>.</p>
+          <p>{{ i18n.t('admin.devices.capabilitiesFor', { name: sdev.deviceName || sdev.model }) }}</p>
           <fieldset class="cap-list">
-            <legend class="sr-only">Capabilities</legend>
-            <label class="checkbox-row"><input type="checkbox" data-autofocus [checked]="capabilitiesForm().locationTrackingEnabled" (change)="toggleCapability('locationTrackingEnabled', $event)"> Location Tracking</label>
-            <label class="checkbox-row"><input type="checkbox" [checked]="capabilitiesForm().callShieldEnabled" (change)="toggleCapability('callShieldEnabled', $event)"> Truecaller-style Call Shield</label>
-            <label class="checkbox-row"><input type="checkbox" [checked]="capabilitiesForm().smsSyncEnabled" (change)="toggleCapability('smsSyncEnabled', $event)"> SMS History Sync</label>
-            <label class="checkbox-row"><input type="checkbox" [checked]="capabilitiesForm().contactsSyncEnabled" (change)="toggleCapability('contactsSyncEnabled', $event)"> Contacts Upload Sync</label>
+            <legend class="sr-only">{{ i18n.t('admin.devices.capabilities') }}</legend>
+            <label class="checkbox-row"><input type="checkbox" data-autofocus [checked]="capabilitiesForm().locationTrackingEnabled" (change)="toggleCapability('locationTrackingEnabled', $event)"> {{ i18n.t('admin.devices.cap.location') }}</label>
+            <label class="checkbox-row"><input type="checkbox" [checked]="capabilitiesForm().callShieldEnabled" (change)="toggleCapability('callShieldEnabled', $event)"> {{ i18n.t('admin.devices.cap.callShield') }}</label>
+            <label class="checkbox-row"><input type="checkbox" [checked]="capabilitiesForm().smsSyncEnabled" (change)="toggleCapability('smsSyncEnabled', $event)"> {{ i18n.t('admin.devices.cap.sms') }}</label>
+            <label class="checkbox-row"><input type="checkbox" [checked]="capabilitiesForm().contactsSyncEnabled" (change)="toggleCapability('contactsSyncEnabled', $event)"> {{ i18n.t('admin.devices.cap.contacts') }}</label>
           </fieldset>
         </div>
         <div class="modal-footer">
-          <button type="button" class="btn btn-outline" (click)="closeSettingsModal()">Cancel</button>
+          <button type="button" class="btn btn-outline" (click)="closeSettingsModal()">{{ i18n.t('common.actions.cancel') }}</button>
           <button type="button" class="btn btn-primary" [class.btn-spin]="savingCapabilities()" (click)="saveCapabilities()" [disabled]="savingCapabilities()">
-            {{ savingCapabilities() ? 'Saving…' : 'Save Settings' }}
+            {{ i18n.t(savingCapabilities() ? 'admin.common.saving' : 'admin.devices.saveSettings') }}
           </button>
         </div>
       </div>

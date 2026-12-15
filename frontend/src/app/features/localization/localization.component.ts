@@ -1,5 +1,4 @@
 import { ChangeDetectionStrategy, Component, HostListener, OnInit, computed, inject, signal } from '@angular/core';
-import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { forkJoin, map, firstValueFrom } from 'rxjs';
@@ -32,6 +31,23 @@ import {
   BrandPageTitleComponent,
   BrandPaginationComponent,
 } from '@keshavsingh3197/web-ui';
+import { UiMessage, formatNumber, languageName, msgKey } from './locale-format';
+
+/** Translation keys for the config registry's value types and scopes; unknown values show as sent. */
+const VALUE_TYPE_KEYS: Readonly<Record<string, string>> = {
+  string: 'admin.config.valueType.string',
+  number: 'admin.config.valueType.number',
+  bool: 'admin.config.valueType.bool',
+  json: 'admin.config.valueType.json',
+  url: 'admin.config.valueType.url',
+  icon: 'admin.config.valueType.icon',
+  color: 'admin.config.valueType.color',
+};
+const SCOPE_KEYS: Readonly<Record<string, string>> = {
+  public: 'admin.config.scopes.public',
+  authenticated: 'admin.config.scopes.authenticated',
+  internal: 'admin.config.scopes.internal',
+};
 
 type Tab = 'locales' | 'translate' | 'io' | 'compare' | 'config';
 
@@ -66,7 +82,6 @@ interface EditRow {
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    CommonModule,
     FormsModule,
     BrandButtonComponent,
     BrandCardComponent,
@@ -78,11 +93,11 @@ interface EditRow {
     <div class="page">
       <brand-page-title
         [heading]="i18n.t('admin.i18n.title')"
-        subtitle="Languages, the strings behind every screen, and the runtime configuration that keeps URLs, icons and feature flags out of the builds. Changes take effect without a redeploy.">
-        <brand-button variant="ghost" size="sm" (clicked)="reloadAll()" [disabled]="busy()">Reload</brand-button>
+        [subtitle]="i18n.t('admin.i18n.subtitle')">
+        <brand-button variant="ghost" size="sm" (clicked)="reloadAll()" [disabled]="busy()">{{ i18n.t('admin.i18n.reload') }}</brand-button>
         <brand-button variant="secondary" size="sm" (clicked)="refreshServerCaches()" [disabled]="busy()"
-                      title="Re-read languages, strings and configuration from the database">
-          Refresh server caches
+                      [title]="i18n.t('admin.i18n.refreshCachesHint')">
+          {{ i18n.t('admin.i18n.refreshCaches') }}
         </brand-button>
       </brand-page-title>
 
@@ -94,13 +109,13 @@ interface EditRow {
         }
       </div>
 
-      @if (error()) {
+      @if (error(); as err) {
         <div class="banner" role="alert">
-          <span class="grow">{{ error() }}</span>
-          <button type="button" class="icon-btn dismiss" aria-label="Dismiss error" (click)="error.set(null)">×</button>
+          <span class="grow">{{ say(err) }}</span>
+          <button type="button" class="icon-btn dismiss" [attr.aria-label]="i18n.t('admin.common.dismissError')" (click)="error.set(null)">×</button>
         </div>
       }
-      <p class="sr-only" role="status" aria-live="polite">{{ message() }}</p>
+      <p class="sr-only" role="status" aria-live="polite">{{ say(message()) }}</p>
 
       <div id="loc-panel" role="tabpanel" [attr.aria-labelledby]="'loc-tab-' + tab()" [attr.aria-busy]="busy()">
       <!-- ============================ Languages ============================ -->
@@ -108,41 +123,41 @@ interface EditRow {
         <section class="panel">
           <div class="panel-head">
             <h2>{{ i18n.t('admin.i18n.tab.locales') }}</h2>
-            <button type="button" class="btn primary sm" (click)="newLocale()">+ Add language</button>
+            <button type="button" class="btn primary sm" (click)="newLocale()">+ {{ i18n.t('admin.i18n.addLanguage') }}</button>
           </div>
 
           <div class="table-scroll">
           <table class="table">
             <thead>
               <tr>
-                <th scope="col">Code</th><th scope="col">Name</th><th scope="col">Native</th><th scope="col">Dir</th><th scope="col">Fallback</th>
-                <th scope="col" class="num">Strings</th><th scope="col">State</th><th scope="col"><span class="sr-only">Actions</span></th>
+                <th scope="col">{{ i18n.t('admin.i18n.col.code') }}</th><th scope="col">{{ i18n.t('common.label.name') }}</th><th scope="col">{{ i18n.t('admin.i18n.col.native') }}</th><th scope="col">{{ i18n.t('admin.i18n.col.direction') }}</th><th scope="col">{{ i18n.t('admin.i18n.col.fallback') }}</th>
+                <th scope="col" class="num">{{ i18n.t('admin.i18n.col.strings') }}</th><th scope="col">{{ i18n.t('admin.i18n.col.state') }}</th><th scope="col"><span class="sr-only">{{ i18n.t('admin.i18n.col.actions') }}</span></th>
               </tr>
             </thead>
             <tbody>
               @for (l of locales(); track l.code) {
                 <tr [class.on]="localeDraft?.code === l.code">
                   <td><code>{{ l.code }}</code></td>
-                  <td>{{ l.englishName }}</td>
+                  <td>{{ langName(l.code, l.englishName) }}</td>
                   <td>{{ l.icon }} {{ l.nativeName }}</td>
                   <td>{{ l.direction }}</td>
                   <td>{{ l.fallbackCode || '—' }}</td>
-                  <td class="num">{{ l.translatedCount | number }}</td>
+                  <td class="num">{{ num(l.translatedCount) }}</td>
                   <td>
-                    @if (l.isDefault) { <span class="tag live">default</span> }
-                    @else if (l.isEnabled) { <span class="tag live">enabled</span> }
-                    @else { <span class="tag">disabled</span> }
+                    @if (l.isDefault) { <span class="tag live">{{ i18n.t('admin.i18n.state.default') }}</span> }
+                    @else if (l.isEnabled) { <span class="tag live">{{ i18n.t('admin.i18n.state.enabled') }}</span> }
+                    @else { <span class="tag">{{ i18n.t('admin.i18n.state.disabled') }}</span> }
                   </td>
                   <td class="right">
-                    <button type="button" class="btn ghost xs" (click)="editLocale(l)" [attr.aria-label]="'Edit ' + l.englishName">Edit</button>
+                    <button type="button" class="btn ghost xs" (click)="editLocale(l)" [attr.aria-label]="i18n.t('admin.i18n.editAria', { name: langName(l.code, l.englishName) })">{{ i18n.t('common.actions.edit') }}</button>
                     @if (!l.isDefault) {
-                      <button type="button" class="btn danger xs" (click)="removeLocale(l)" [attr.aria-label]="'Delete ' + l.englishName">Delete</button>
+                      <button type="button" class="btn danger xs" (click)="removeLocale(l)" [attr.aria-label]="i18n.t('admin.i18n.deleteAria', { name: langName(l.code, l.englishName) })">{{ i18n.t('common.actions.delete') }}</button>
                     }
                   </td>
                 </tr>
               }
               @if (!locales().length) {
-                <tr><td colspan="8" class="muted pad center">{{ busy() ? i18n.t('common.state.loading') : 'No languages registered.' }}</td></tr>
+                <tr><td colspan="8" class="muted pad center">{{ busy() ? i18n.t('common.state.loading') : i18n.t('admin.i18n.noLanguages') }}</td></tr>
               }
             </tbody>
           </table>
@@ -153,49 +168,46 @@ interface EditRow {
               <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="loc-dlg-title"
                    (click)="$event.stopPropagation()" (keydown)="trapFocus($event)">
                 <form class="form card" (ngSubmit)="saveLocale()" novalidate>
-                  <h3 id="loc-dlg-title">{{ isNewLocale ? 'Add language' : 'Edit ' + d.code }}</h3>
+                  <h3 id="loc-dlg-title">{{ isNewLocale ? i18n.t('admin.i18n.addLanguage') : i18n.t('admin.i18n.editTitle', { code: d.code }) }}</h3>
                   <div class="grid-3">
-                    <label class="field"><span>Code <abbr class="req" title="required">*</abbr></span>
+                    <label class="field"><span>{{ i18n.t('admin.i18n.col.code') }} <abbr class="req" [title]="i18n.t('common.label.required')">*</abbr></span>
                       <input class="input" name="code" [(ngModel)]="d.code" [readonly]="!isNewLocale" placeholder="hi" data-autofocus
                              required aria-required="true" [attr.aria-invalid]="draftSubmitted && !d.code.trim()">
-                      @if (draftSubmitted && !d.code.trim()) { <small class="err">Code is required.</small> }</label>
-                    <label class="field"><span>Name (English) <abbr class="req" title="required">*</abbr></span>
+                      @if (draftSubmitted && !d.code.trim()) { <small class="err">{{ i18n.t('admin.i18n.err.codeRequired') }}</small> }</label>
+                    <label class="field"><span>{{ i18n.t('admin.i18n.nameEnglish') }} <abbr class="req" [title]="i18n.t('common.label.required')">*</abbr></span>
                       <input class="input" name="englishName" [(ngModel)]="d.englishName" placeholder="Hindi"
                              required aria-required="true" [attr.aria-invalid]="draftSubmitted && !d.englishName.trim()">
-                      @if (draftSubmitted && !d.englishName.trim()) { <small class="err">Name is required.</small> }</label>
-                    <label class="field"><span>Name (native)</span>
+                      @if (draftSubmitted && !d.englishName.trim()) { <small class="err">{{ i18n.t('admin.common.nameRequired') }}</small> }</label>
+                    <label class="field"><span>{{ i18n.t('admin.i18n.nameNative') }}</span>
                       <input class="input" name="nativeName" [(ngModel)]="d.nativeName" placeholder="हिन्दी"></label>
-                    <label class="field"><span>Icon</span>
+                    <label class="field"><span>{{ i18n.t('admin.i18n.icon') }}</span>
                       <input class="input" name="icon" [(ngModel)]="d.icon" placeholder="🇮🇳"></label>
-                    <label class="field"><span>Direction</span>
+                    <label class="field"><span>{{ i18n.t('admin.i18n.col.direction') }}</span>
                       <select class="input" name="direction" [(ngModel)]="d.direction">
-                        <option value="ltr">ltr</option><option value="rtl">rtl</option>
+                        <option value="ltr">{{ i18n.t('admin.i18n.dir.ltr') }}</option><option value="rtl">{{ i18n.t('admin.i18n.dir.rtl') }}</option>
                       </select></label>
-                    <label class="field"><span>Fallback language</span>
+                    <label class="field"><span>{{ i18n.t('admin.i18n.fallbackLanguage') }}</span>
                       <select class="input" name="fallbackCode" [(ngModel)]="d.fallbackCode">
-                        <option value="">(default language)</option>
+                        <option value="">{{ i18n.t('admin.website.defaultLanguageOption') }}</option>
                         @for (l of locales(); track l.code) {
-                          @if (l.code !== d.code) { <option [value]="l.code">{{ l.code }} — {{ l.englishName }}</option> }
+                          @if (l.code !== d.code) { <option [value]="l.code">{{ l.code }} — {{ langName(l.code, l.englishName) }}</option> }
                         }
                       </select></label>
-                    <label class="field"><span>Sort order</span>
+                    <label class="field"><span>{{ i18n.t('admin.common.sortOrder') }}</span>
                       <input class="input" type="number" name="sortOrder" [(ngModel)]="d.sortOrder"></label>
-                    <label class="field"><span>Date format</span>
+                    <label class="field"><span>{{ i18n.t('admin.i18n.dateFormat') }}</span>
                       <input class="input" name="dateFormat" [(ngModel)]="d.dateFormat" placeholder="dd MMM yyyy"></label>
-                    <label class="field"><span>Currency</span>
+                    <label class="field"><span>{{ i18n.t('admin.i18n.currency') }}</span>
                       <input class="input" name="currencyCode" [(ngModel)]="d.currencyCode" placeholder="INR"></label>
                   </div>
                   <div class="row-actions">
-                    <label class="check"><input type="checkbox" name="isEnabled" [(ngModel)]="d.isEnabled"> Enabled (visible to visitors)</label>
-                    <label class="check"><input type="checkbox" name="isDefault" [(ngModel)]="d.isDefault"> Default language</label>
+                    <label class="check"><input type="checkbox" name="isEnabled" [(ngModel)]="d.isEnabled"> {{ i18n.t('admin.i18n.enabledVisible') }}</label>
+                    <label class="check"><input type="checkbox" name="isDefault" [(ngModel)]="d.isDefault"> {{ i18n.t('admin.website.defaultLanguage') }}</label>
                     <span class="spacer"></span>
-                    <button type="button" class="btn secondary sm" (click)="closeLocale()">Cancel</button>
-                    <button type="submit" class="btn primary sm" [class.btn-spin]="busy()" [disabled]="busy()">Save</button>
+                    <button type="button" class="btn secondary sm" (click)="closeLocale()">{{ i18n.t('common.actions.cancel') }}</button>
+                    <button type="submit" class="btn primary sm" [class.btn-spin]="busy()" [disabled]="busy()">{{ i18n.t('common.actions.save') }}</button>
                   </div>
-                  <p class="muted small">
-                    An untranslated key renders the fallback language's string instead of a blank. The
-                    default language is the last-resort fallback, so it can be neither disabled nor deleted.
-                  </p>
+                  <p class="muted small">{{ i18n.t('admin.i18n.fallbackHint') }}</p>
                 </form>
               </div>
             </div>
@@ -206,28 +218,28 @@ interface EditRow {
               <brand-bar-chart [points]="coverageChartPoints()"></brand-bar-chart>
               <div class="table-scroll">
               <table class="table compact">
-                <thead><tr><th scope="col">Language</th><th scope="col" class="num">Keys</th><th scope="col" class="num">Translated</th>
-                  <th scope="col" class="num">Missing</th><th scope="col" class="num">Needs review</th><th scope="col">Complete</th></tr></thead>
+                <thead><tr><th scope="col">{{ i18n.t('common.label.language') }}</th><th scope="col" class="num">{{ i18n.t('admin.i18n.col.keys') }}</th><th scope="col" class="num">{{ i18n.t('admin.i18n.col.translated') }}</th>
+                  <th scope="col" class="num">{{ i18n.t('admin.i18n.col.missing') }}</th><th scope="col" class="num">{{ i18n.t('admin.i18n.col.needsReview') }}</th><th scope="col">{{ i18n.t('admin.i18n.col.complete') }}</th></tr></thead>
                 <tbody>
                   @for (c of coverage(); track c.locale) {
                     <tr>
                       <td><code>{{ c.locale }}</code></td>
-                      <td class="num">{{ c.totalKeys }}</td>
-                      <td class="num">{{ c.translatedKeys }}</td>
+                      <td class="num">{{ num(c.totalKeys) }}</td>
+                      <td class="num">{{ num(c.translatedKeys) }}</td>
                       <td class="num" [class.warn]="c.missingKeys > 0">
                         @if (c.missingKeys > 0) {
                           <button type="button" class="link-btn" (click)="viewMissing(c.locale)"
-                                  [attr.aria-label]="'Show ' + c.missingKeys + ' missing keys for ' + c.locale"
-                                  title="Show the missing keys for this language and configure them">
-                            {{ c.missingKeys }}
+                                  [attr.aria-label]="i18n.t('admin.i18n.showMissingAria', { n: num(c.missingKeys), locale: c.locale })"
+                                  [title]="i18n.t('admin.i18n.showMissingHint')">
+                            {{ num(c.missingKeys) }}
                           </button>
-                        } @else { {{ c.missingKeys }} }
+                        } @else { {{ num(c.missingKeys) }} }
                       </td>
-                      <td class="num">{{ c.needsReviewKeys }}</td>
+                      <td class="num">{{ num(c.needsReviewKeys) }}</td>
                       <td>
                         <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="percent(c)"
-                             [attr.aria-label]="c.locale + ' complete'"><span [style.width.%]="percent(c)"></span></div>
-                        <small class="muted">{{ percent(c) }}%</small>
+                             [attr.aria-label]="i18n.t('admin.i18n.completeAria', { locale: c.locale })"><span [style.width.%]="percent(c)"></span></div>
+                        <small class="muted">{{ pct(percent(c)) }}</small>
                       </td>
                     </tr>
                   }
@@ -248,17 +260,17 @@ interface EditRow {
               <label class="inline"><span>{{ i18n.t('common.label.language') }}</span>
                 <select class="input" [ngModel]="editLocaleCode()" (ngModelChange)="selectEditLocale($event)">
                   @for (l of locales(); track l.code) {
-                    <option [value]="l.code">{{ l.code }} — {{ l.englishName }}</option>
+                    <option [value]="l.code">{{ l.code }} — {{ langName(l.code, l.englishName) }}</option>
                   }
                 </select></label>
-              <label class="inline"><span>Namespace</span>
+              <label class="inline"><span>{{ i18n.t('admin.i18n.namespace') }}</span>
                 <select class="input" [ngModel]="namespace()" (ngModelChange)="setNamespace($event)">
-                  <option value="">All</option>
+                  <option value="">{{ i18n.t('admin.i18n.all') }}</option>
                   @for (ns of namespaces(); track ns) { <option [value]="ns">{{ ns }}</option> }
                 </select></label>
               <label class="inline"><span>{{ i18n.t('common.actions.search') }}</span>
                 <input class="input" type="search" [ngModel]="search()" (ngModelChange)="setSearch($event)"
-                       placeholder="key or text"></label>
+                       [placeholder]="i18n.t('admin.i18n.searchPlaceholder')"></label>
               <label class="check">
                 <input type="checkbox" [ngModel]="missingOnly()" (ngModelChange)="setMissingOnly($event)">
                 {{ i18n.t('admin.i18n.missingOnly') }}
@@ -266,17 +278,13 @@ interface EditRow {
             </div>
           </div>
 
-          <p class="muted small">
-            Every key known in the default language, paired with its <strong>{{ editLocaleCode() }}</strong>
-            translation. Leave a row blank to let it fall back. Text is stored as plain text — markup is
-            rejected, so a string can never inject HTML into a page.
-          </p>
+          <p class="muted small">{{ i18n.t('admin.i18n.gridHint.before') }} <strong>{{ editLocaleCode() }}</strong> {{ i18n.t('admin.i18n.gridHint.after') }}</p>
 
           <div class="table-scroll tall">
           <table class="table sticky-head">
             <thead>
               <tr>
-                <th scope="col" class="k">Key</th>
+                <th scope="col" class="k">{{ i18n.t('admin.i18n.col.key') }}</th>
                 <th scope="col">{{ i18n.t('admin.i18n.sourceText') }}</th>
                 <th scope="col">{{ i18n.t('admin.i18n.translation') }}</th>
               </tr>
@@ -285,7 +293,7 @@ interface EditRow {
               @for (row of rows(); track row.namespace + '.' + row.key; let idx = $index) {
                 <tr [class.dirty]="row.value !== row.original">
                   <td class="k"><code>{{ row.namespace }}.{{ row.key }}</code>
-                    @if (row.needsReview) { <span class="tag warn-tag">review</span> }</td>
+                    @if (row.needsReview) { <span class="tag warn-tag">{{ i18n.t('admin.i18n.review') }}</span> }</td>
                   <td class="src">{{ row.source }}</td>
                   <td>
                     <input class="input" [(ngModel)]="row.value"
@@ -303,10 +311,10 @@ interface EditRow {
 
           <div class="row-actions sticky">
             <brand-pagination [skip]="skip()" [take]="take" [total]="total()" [busy]="busy()" (pageChange)="page($event)">
-              {{ total() | number }} keys · showing {{ rows().length }} · <span [class.warn]="dirtyCount() > 0">{{ dirtyCount() }} unsaved</span>
+              {{ i18n.t('admin.i18n.pageSummary', { total: num(total()), shown: num(rows().length) }) }} · <span [class.warn]="dirtyCount() > 0">{{ i18n.t('admin.i18n.unsavedCount', { n: num(dirtyCount()) }) }}</span>
             </brand-pagination>
             <brand-button size="sm" (clicked)="saveRows()" [disabled]="busy() || dirtyCount() === 0">
-              {{ i18n.t('common.actions.save') }} ({{ dirtyCount() }})
+              {{ i18n.t('common.actions.save') }} ({{ num(dirtyCount()) }})
             </brand-button>
           </div>
         </section>
@@ -317,104 +325,84 @@ interface EditRow {
         <section class="panel">
           <div class="grid-2 wide">
             <brand-card [heading]="i18n.t('common.actions.export')">
-              <p class="muted small">
-                Download a language's strings to translate elsewhere, keep in version control, or move
-                between environments. <strong>Excel</strong> is the one to hand a translator: one sheet
-                per namespace, with the default language's text alongside as the source. Fill in the
-                <em>Translation</em> column and upload it back — nothing else needs editing.
-              </p>
+              <p class="muted small">{{ i18n.t('admin.i18n.exportHint') }}</p>
               <div class="grid-2">
                 <label class="field"><span>{{ i18n.t('common.label.language') }}</span>
                   <select class="input" [(ngModel)]="exportLocale">
                     @for (l of locales(); track l.code) {
-                      <option [value]="l.code">{{ l.code }} — {{ l.englishName }}</option>
+                      <option [value]="l.code">{{ l.code }} — {{ langName(l.code, l.englishName) }}</option>
                     }
                   </select></label>
-                <label class="field"><span>Format</span>
+                <label class="field"><span>{{ i18n.t('admin.i18n.exportFormat') }}</span>
                   <select class="input" [(ngModel)]="exportFormat">
-                    <option value="json">JSON (flat keys)</option>
-                    <option value="nested">JSON (nested objects)</option>
+                    <option value="json">{{ i18n.t('admin.i18n.format.json') }}</option>
+                    <option value="nested">{{ i18n.t('admin.i18n.format.nested') }}</option>
                     <option value="csv">CSV</option>
                     <option value="xlsx">Excel (.xlsx)</option>
                   </select></label>
-                <label class="field"><span>Namespace</span>
+                <label class="field"><span>{{ i18n.t('admin.i18n.namespace') }}</span>
                   <select class="input" [(ngModel)]="exportNamespace">
-                    <option value="">All</option>
+                    <option value="">{{ i18n.t('admin.i18n.all') }}</option>
                     @for (ns of namespaces(); track ns) { <option [value]="ns">{{ ns }}</option> }
                   </select></label>
               </div>
               <div class="row-actions">
-                <brand-button size="sm" (clicked)="doExport()" [disabled]="busy()">Download</brand-button>
+                <brand-button size="sm" (clicked)="doExport()" [disabled]="busy()">{{ i18n.t('common.actions.download') }}</brand-button>
                 <brand-button variant="secondary" size="sm" (clicked)="exportAllLocales()" [disabled]="busy() || !locales().length"
-                              title="Download one .zip containing this format for every configured language">
-                  Export all languages
+                              [title]="i18n.t('admin.i18n.exportAllHint')">
+                  {{ i18n.t('admin.i18n.exportAll') }}
                 </brand-button>
               </div>
-              <p class="muted small">
-                "Export all languages" bundles one file per language into a single <code>.zip</code> —
-                unzip it to get back the individual per-language files, each importable on its own below.
-              </p>
+              <p class="muted small">{{ i18n.t('admin.i18n.exportAllNote') }}</p>
             </brand-card>
 
             <brand-card [heading]="i18n.t('common.actions.import')">
-              <p class="muted small">
-                Upload a <code>.xlsx</code>, <code>.csv</code>, <code>.json</code> or a
-                <code>.zip</code> from "Export all languages" (each file inside is matched to its
-                language automatically), or paste a payload below. JSON may be flat
-                (<code>"blog.nav.home": "Home"</code>) or nested; CSV wants a
-                <code>namespace,key,value</code> header. Every value is validated exactly as a hand
-                edit is, so an import can't introduce anything an editor couldn't type.
-              </p>
+              <p class="muted small">{{ i18n.t('admin.i18n.importHint') }}</p>
               <div class="grid-2">
                 <label class="field"><span>{{ i18n.t('common.label.language') }}</span>
                   <select class="input" [(ngModel)]="importLocale">
                     @for (l of locales(); track l.code) {
-                      <option [value]="l.code">{{ l.code }} — {{ l.englishName }}</option>
+                      <option [value]="l.code">{{ l.code }} — {{ langName(l.code, l.englishName) }}</option>
                     }
                   </select></label>
-                <label class="field"><span>Mode</span>
+                <label class="field"><span>{{ i18n.t('admin.i18n.importMode') }}</span>
                   <select class="input" [(ngModel)]="importMode">
-                    <option value="merge">Merge (add and update)</option>
-                    <option value="replace">Replace (clear the namespaces first)</option>
+                    <option value="merge">{{ i18n.t('admin.i18n.mode.merge') }}</option>
+                    <option value="replace">{{ i18n.t('admin.i18n.mode.replace') }}</option>
                   </select></label>
-                <label class="field"><span>Target namespace</span>
+                <label class="field"><span>{{ i18n.t('admin.i18n.targetNamespace') }}</span>
                   <input class="input" [(ngModel)]="importNamespace"
-                         placeholder="(taken from each key / sheet)"></label>
+                         [placeholder]="i18n.t('admin.i18n.targetNamespacePlaceholder')"></label>
               </div>
               <label class="check">
-                <input type="checkbox" [(ngModel)]="importNeedsReview"> Mark everything imported as needing review
+                <input type="checkbox" [(ngModel)]="importNeedsReview"> {{ i18n.t('admin.i18n.markReview') }}
               </label>
 
-              <label class="field"><span>Upload a file</span>
+              <label class="field"><span>{{ i18n.t('admin.i18n.uploadFile') }}</span>
                 <input #fileInput class="input" type="file" [disabled]="busy()"
                        accept=".json,.csv,.xlsx,.zip,text/csv,application/json,application/zip,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                        (change)="uploadFile($event)"></label>
-              <p class="muted small">A single-language file is sent straight to the server — the format
-                comes from its name. A <code>.zip</code> is unpacked here first and each language inside
-                imported in turn. Spreadsheets can only be imported this way.</p>
+              <p class="muted small">{{ i18n.t('admin.i18n.uploadHint') }}</p>
 
-              <label class="field"><span>…or paste JSON / CSV</span>
+              <label class="field"><span>{{ i18n.t('admin.i18n.pasteLabel') }}</span>
                 <textarea class="input mono" rows="8" [(ngModel)]="importPayload" spellcheck="false"
                           placeholder='{ "blog.nav.home": "होम" }'></textarea></label>
               <div class="row-actions">
-                <label class="inline"><span>Pasted format</span>
+                <label class="inline"><span>{{ i18n.t('admin.i18n.pastedFormat') }}</span>
                   <select class="input" [(ngModel)]="importFormat">
                     <option value="json">JSON</option><option value="csv">CSV</option>
                   </select></label>
                 <span class="spacer"></span>
                 <button type="button" class="btn primary sm" (click)="doImport()"
-                        [disabled]="busy() || !importPayload.trim()">Import pasted payload</button>
+                        [disabled]="busy() || !importPayload.trim()">{{ i18n.t('admin.i18n.importPasted') }}</button>
               </div>
 
               @if (importResult(); as r) {
                 <div class="result" role="status">
-                  <p><strong>{{ r.created }}</strong> created ·
-                     <strong>{{ r.updated }}</strong> updated ·
-                     <strong>{{ r.deleted }}</strong> removed ·
-                     <strong>{{ r.skipped }}</strong> skipped</p>
+                  <p>{{ i18n.t('admin.i18n.importSummary', { created: num(r.created), updated: num(r.updated), deleted: num(r.deleted), skipped: num(r.skipped) }) }}</p>
                   @if (r.errors.length) {
                     <details open>
-                      <summary>{{ r.errors.length }} problem(s)</summary>
+                      <summary>{{ i18n.t('admin.i18n.problems', { n: num(r.errors.length) }) }}</summary>
                       <ul>@for (e of r.errors; track e) { <li>{{ e }}</li> }</ul>
                     </details>
                   }
@@ -428,28 +416,25 @@ interface EditRow {
       <!-- ============================ Compare languages ============================ -->
       @if (tab() === 'compare') {
         <section class="panel">
-          <brand-card heading="Compare languages">
-            <p class="muted small">
-              Pick two or more languages to see, key by key, which are configured and which are still
-              missing. Click a missing cell to jump straight to that key in the translation editor.
-            </p>
-            <div class="filters" role="group" aria-label="Languages to compare">
+          <brand-card [heading]="i18n.t('admin.i18n.tab.compare')">
+            <p class="muted small">{{ i18n.t('admin.i18n.compareHint') }}</p>
+            <div class="filters" role="group" [attr.aria-label]="i18n.t('admin.i18n.compareGroup')">
               @for (l of locales(); track l.code) {
                 <label class="check">
                   <input type="checkbox" [checked]="compareLocales().includes(l.code)"
                          (change)="toggleCompareLocale(l.code, $any($event.target).checked)">
-                  {{ l.code }} — {{ l.englishName }}
+                  {{ l.code }} — {{ langName(l.code, l.englishName) }}
                 </label>
               }
             </div>
             <div class="row-actions">
               <label class="check">
                 <input type="checkbox" [ngModel]="compareOnlyDiffs()" (ngModelChange)="compareOnlyDiffs.set($event)">
-                Only show differences
+                {{ i18n.t('admin.i18n.onlyDiffs') }}
               </label>
               <span class="spacer"></span>
               <brand-button size="sm" (clicked)="runCompare()" [disabled]="compareLocales().length < 2 || compareLoading()">
-                Compare
+                {{ i18n.t('admin.i18n.compare') }}
               </brand-button>
             </div>
           </brand-card>
@@ -462,7 +447,7 @@ interface EditRow {
               <table class="table compact sticky-head">
                 <thead>
                   <tr>
-                    <th scope="col">Key</th><th scope="col">Source</th>
+                    <th scope="col">{{ i18n.t('admin.i18n.col.key') }}</th><th scope="col">{{ i18n.t('admin.i18n.sourceText') }}</th>
                     @for (code of compareLocales(); track code) { <th scope="col">{{ code }}</th> }
                   </tr>
                 </thead>
@@ -475,11 +460,11 @@ interface EditRow {
                         <td>
                           @if (isMissing(row, code)) {
                             <button type="button" class="btn danger xs" (click)="configureMissing(row, code)"
-                                    [attr.aria-label]="'Missing ' + code + ' for ' + row.namespace + '.' + row.key + ' — configure'">
-                              Missing — configure
+                                    [attr.aria-label]="i18n.t('admin.i18n.missingAria', { locale: code, key: row.namespace + '.' + row.key })">
+                              {{ i18n.t('admin.i18n.missingConfigure') }}
                             </button>
                           } @else {
-                            <span class="tag live">configured</span>
+                            <span class="tag live">{{ i18n.t('admin.i18n.configured') }}</span>
                           }
                         </td>
                       }
@@ -487,14 +472,14 @@ interface EditRow {
                   }
                   @if (!compareVisibleRows().length) {
                     <tr><td [attr.colspan]="2 + compareLocales().length" class="muted pad">
-                      No differences among the selected languages.
+                      {{ i18n.t('admin.i18n.noDiffs') }}
                     </td></tr>
                   }
                 </tbody>
               </table>
               </div>
               <p class="muted small" aria-live="polite">
-                {{ compareVisibleRows().length }} of {{ compareRows().length }} keys shown.
+                {{ i18n.t('admin.i18n.keysShown', { shown: num(compareVisibleRows().length), total: num(compareRows().length) }) }}
               </p>
             </brand-card>
           }
@@ -507,43 +492,42 @@ interface EditRow {
           <div class="panel-head wrap">
             <h2>{{ i18n.t('admin.config.title') }}</h2>
             <div class="filters">
-              <label class="inline"><span>Group</span>
+              <label class="inline"><span>{{ i18n.t('admin.config.group') }}</span>
                 <select class="input" [ngModel]="configGroup()" (ngModelChange)="setConfigGroup($event)">
-                  <option value="">All</option>
+                  <option value="">{{ i18n.t('admin.i18n.all') }}</option>
                   @for (g of configGroups(); track g) { <option [value]="g">{{ g }}</option> }
                 </select></label>
               <label class="inline"><span>{{ i18n.t('common.actions.search') }}</span>
                 <input class="input" type="search" [ngModel]="configSearch()" (ngModelChange)="setConfigSearch($event)"
-                       placeholder="key or description"></label>
+                       [placeholder]="i18n.t('admin.config.searchPlaceholder')"></label>
             </div>
             <div class="ops">
-              <button type="button" class="btn ghost sm" (click)="exportConfig()" [disabled]="busy()">Export</button>
-              <button type="button" class="btn primary sm" (click)="newConfigEntry()">+ New key</button>
+              <button type="button" class="btn ghost sm" (click)="exportConfig()" [disabled]="busy()">{{ i18n.t('common.actions.export') }}</button>
+              <button type="button" class="btn primary sm" (click)="newConfigEntry()">+ {{ i18n.t('admin.config.newKey') }}</button>
             </div>
           </div>
 
           <p class="muted small">
             {{ i18n.t('admin.config.secretHint') }}
-            URLs and icons are checked against a host allowlist before they are stored, because these
-            values are rendered into public pages.
-            @if (configMeta(); as m) { Allowed hosts: <code>{{ m.allowedHosts.join(', ') }}</code>. }
+            {{ i18n.t('admin.config.allowlistHint') }}
+            @if (configMeta(); as m) { {{ i18n.t('admin.config.allowedHosts') }} <code>{{ m.allowedHosts.join(', ') }}</code>. }
           </p>
 
           <div class="table-scroll">
           <table class="table">
-            <thead><tr><th scope="col">Key</th><th scope="col">Type</th><th scope="col">Value</th><th scope="col">Scope</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+            <thead><tr><th scope="col">{{ i18n.t('admin.i18n.col.key') }}</th><th scope="col">{{ i18n.t('admin.config.type') }}</th><th scope="col">{{ i18n.t('admin.config.value') }}</th><th scope="col">{{ i18n.t('admin.config.scope') }}</th><th scope="col"><span class="sr-only">{{ i18n.t('admin.i18n.col.actions') }}</span></th></tr></thead>
             <tbody>
               @for (e of configEntries(); track e.key) {
                 <tr>
                   <td>
                     <code>{{ e.key }}</code>
-                    @if (e.localized) { <span class="tag">localized</span> }
+                    @if (e.localized) { <span class="tag">{{ i18n.t('admin.config.localized') }}</span> }
                     @if (e.description) { <div class="muted small">{{ e.description }}</div> }
                   </td>
-                  <td><span class="tag">{{ e.valueType }}</span></td>
+                  <td><span class="tag">{{ typeName(e.valueType) }}</span></td>
                   <td class="val">
                     @if (e.isSecret) {
-                      <em class="muted">{{ e.isSet ? 'set (hidden)' : 'not set' }}</em>
+                      <em class="muted">{{ i18n.t(e.isSet ? 'admin.config.setHidden' : 'admin.config.notSet') }}</em>
                     } @else if (e.localized) {
                       <code>{{ e.value || e.defaultValue }}</code>
                       <div class="muted small">→ {{ i18n.t(e.value || e.defaultValue) }}</div>
@@ -558,13 +542,13 @@ interface EditRow {
                     }
                   </td>
                   <td>
-                    <span class="tag" [class.live]="e.scope === 'public'">{{ e.scope }}</span>
-                    @if (e.isSecret) { <span class="tag warn-tag">secret</span> }
+                    <span class="tag" [class.live]="e.scope === 'public'">{{ scopeName(e.scope) }}</span>
+                    @if (e.isSecret) { <span class="tag warn-tag">{{ i18n.t('admin.config.secret') }}</span> }
                   </td>
                   <td class="right">
-                    <button type="button" class="btn ghost xs" (click)="editConfigEntry(e)" [attr.aria-label]="'Edit ' + e.key">Edit</button>
+                    <button type="button" class="btn ghost xs" (click)="editConfigEntry(e)" [attr.aria-label]="i18n.t('admin.config.editAria', { key: e.key })">{{ i18n.t('common.actions.edit') }}</button>
                     @if (!e.isSystem) {
-                      <button type="button" class="btn danger xs" (click)="removeConfigEntry(e)" [attr.aria-label]="'Delete ' + e.key">Delete</button>
+                      <button type="button" class="btn danger xs" (click)="removeConfigEntry(e)" [attr.aria-label]="i18n.t('admin.config.deleteAria', { key: e.key })">{{ i18n.t('common.actions.delete') }}</button>
                     }
                   </td>
                 </tr>
@@ -584,48 +568,45 @@ interface EditRow {
               <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="cfg-dlg-title"
                    (click)="$event.stopPropagation()" (keydown)="trapFocus($event)">
                 <form class="form card" (ngSubmit)="saveConfigEntry()" novalidate>
-                  <h3 id="cfg-dlg-title">{{ isNewConfig ? 'New configuration key' : 'Edit ' + d.key }}</h3>
+                  <h3 id="cfg-dlg-title">{{ isNewConfig ? i18n.t('admin.config.newTitle') : i18n.t('admin.config.editTitle', { key: d.key }) }}</h3>
                   <div class="grid-3">
-                    <label class="field"><span>Key <abbr class="req" title="required">*</abbr></span>
+                    <label class="field"><span>{{ i18n.t('admin.i18n.col.key') }} <abbr class="req" [title]="i18n.t('common.label.required')">*</abbr></span>
                       <input class="input mono" name="key" [(ngModel)]="d.key" [readonly]="!isNewConfig" data-autofocus
                              placeholder="ui.icon.home" required aria-required="true" [attr.aria-invalid]="draftSubmitted && !d.key.trim()">
-                      @if (draftSubmitted && !d.key.trim()) { <small class="err">Key is required.</small> }</label>
-                    <label class="field"><span>Group</span>
+                      @if (draftSubmitted && !d.key.trim()) { <small class="err">{{ i18n.t('admin.common.keyRequired') }}</small> }</label>
+                    <label class="field"><span>{{ i18n.t('admin.config.group') }}</span>
                       <input class="input" name="group" [(ngModel)]="d.group" placeholder="icons"></label>
-                    <label class="field"><span>Type</span>
+                    <label class="field"><span>{{ i18n.t('admin.config.type') }}</span>
                       <select class="input" name="valueType" [(ngModel)]="d.valueType" [disabled]="configIsSystem">
-                        @for (t of valueTypes(); track t) { <option [value]="t">{{ t }}</option> }
+                        @for (t of valueTypes(); track t) { <option [value]="t">{{ typeName(t) }}</option> }
                       </select></label>
-                    <label class="field"><span>Scope</span>
+                    <label class="field"><span>{{ i18n.t('admin.config.scope') }}</span>
                       <select class="input" name="scope" [(ngModel)]="d.scope" [disabled]="configIsSystem">
-                        @for (s of scopes(); track s) { <option [value]="s">{{ s }}</option> }
+                        @for (s of scopes(); track s) { <option [value]="s">{{ scopeName(s) }}</option> }
                       </select></label>
-                    <label class="field"><span>Default value</span>
+                    <label class="field"><span>{{ i18n.t('admin.config.defaultValue') }}</span>
                       <input class="input" name="defaultValue" [(ngModel)]="d.defaultValue"></label>
                   </div>
-                  <label class="field"><span>Value @if (configIsSecret) { <em>(write-only)</em> }</span>
+                  <label class="field"><span>{{ i18n.t('admin.config.value') }} @if (configIsSecret) { <em>{{ i18n.t('admin.config.writeOnly') }}</em> }</span>
                     <textarea class="input mono" rows="3" name="value" [(ngModel)]="d.value" spellcheck="false"
-                              [placeholder]="configIsSecret ? 'Leave blank to keep the stored secret' : ''"></textarea></label>
-                  <label class="field"><span>Description</span>
+                              [placeholder]="configIsSecret ? i18n.t('admin.config.keepSecret') : ''"></textarea></label>
+                  <label class="field"><span>{{ i18n.t('admin.website.description') }}</span>
                     <input class="input" name="description" [(ngModel)]="d.description"></label>
                   <div class="row-actions">
                     <label class="check">
                       <input type="checkbox" name="localized" [(ngModel)]="d.localized" [disabled]="configIsSecret">
-                      Value is a translation key
+                      {{ i18n.t('admin.config.isTranslationKey') }}
                     </label>
                     <label class="check">
                       <input type="checkbox" name="isSecret" [(ngModel)]="d.isSecret" [disabled]="configIsSystem">
-                      Secret (encrypted, never served)
+                      {{ i18n.t('admin.config.isSecret') }}
                     </label>
                     <span class="spacer"></span>
-                    <button type="button" class="btn secondary sm" (click)="closeConfig()">Cancel</button>
-                    <button type="submit" class="btn primary sm" [class.btn-spin]="busy()" [disabled]="busy()">Save</button>
+                    <button type="button" class="btn secondary sm" (click)="closeConfig()">{{ i18n.t('common.actions.cancel') }}</button>
+                    <button type="submit" class="btn primary sm" [class.btn-spin]="busy()" [disabled]="busy()">{{ i18n.t('common.actions.save') }}</button>
                   </div>
                   @if (configIsSystem) {
-                    <p class="muted small">
-                      A built-in key: other apps rely on its type and scope, so those are fixed. The value,
-                      default and description are editable, and it cannot be deleted.
-                    </p>
+                    <p class="muted small">{{ i18n.t('admin.config.systemHint') }}</p>
                   }
                 </form>
               </div>
@@ -635,7 +616,7 @@ interface EditRow {
       }
 
       </div>
-      @if (message()) { <p class="message" aria-hidden="true">{{ message() }}</p> }
+      @if (message(); as msg) { <p class="message" aria-hidden="true">{{ say(msg) }}</p> }
     </div>
   `,
   styles: [`
@@ -738,7 +719,7 @@ export class LocalizationComponent implements OnInit {
     { id: 'locales', label: this.i18n.t('admin.i18n.tab.locales') },
     { id: 'translate', label: this.i18n.t('admin.i18n.tab.translations') },
     { id: 'io', label: this.i18n.t('admin.i18n.tab.importExport') },
-    { id: 'compare', label: 'Compare languages' },
+    { id: 'compare', label: this.i18n.t('admin.i18n.tab.compare') },
     { id: 'config', label: this.i18n.t('admin.i18n.tab.config') },
   ]);
   readonly configFailed = signal(false);
@@ -748,8 +729,8 @@ export class LocalizationComponent implements OnInit {
   private returnFocus: HTMLElement | null = null;
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
   readonly busy = signal(false);
-  readonly message = signal<string | null>(null);
-  readonly error = signal<string | null>(null);
+  readonly message = signal<UiMessage | null>(null);
+  readonly error = signal<UiMessage | null>(null);
 
   // ---- Languages ----
   readonly locales = signal<LocaleView[]>([]);
@@ -840,6 +821,36 @@ export class LocalizationComponent implements OnInit {
     this.reloadAll();
   }
 
+  /** A message in the active language: a translation key, or the API's own text as sent. */
+  say(m: UiMessage | null): string {
+    if (!m) return '';
+    return m.text ?? this.i18n.t(m.key ?? '', m.params);
+  }
+
+  num(value: number | null | undefined): string {
+    return formatNumber(value, this.i18n.locale());
+  }
+
+  /** A 0–100 completion figure as a percentage in the active language. */
+  pct(value: number): string {
+    return formatNumber(value / 100, this.i18n.locale(), { style: 'percent' });
+  }
+
+  /** A language's name in the active UI language, falling back to the registry's English name. */
+  langName(code: string, fallback?: string): string {
+    return languageName(code, this.i18n.locale(), fallback);
+  }
+
+  typeName(type: string): string {
+    const key = VALUE_TYPE_KEYS[type];
+    return key ? this.i18n.t(key) : type;
+  }
+
+  scopeName(scope: string): string {
+    const key = SCOPE_KEYS[scope];
+    return key ? this.i18n.t(key) : scope;
+  }
+
   /** Closes whichever editor popup is open — matches the click-outside-the-panel behaviour. */
   @HostListener('document:keydown.escape')
   onEscape(): void {
@@ -902,7 +913,7 @@ export class LocalizationComponent implements OnInit {
   /** Unsaved grid edits are lost when the page, filter or language changes — ask before discarding them. */
   private confirmDiscard(): boolean {
     const n = this.dirtyCount();
-    return n === 0 || confirm(`Discard ${n} unsaved translation(s)?`);
+    return n === 0 || confirm(this.i18n.t('admin.i18n.confirm.discard', { n }));
   }
 
   reloadAll(): void {
@@ -925,7 +936,7 @@ export class LocalizationComponent implements OnInit {
             this.centralConfig.refresh();
             this.i18n.reload();
             this.busy.set(false);
-            this.note('Server caches refreshed.');
+            this.note(msgKey('admin.i18n.msg.cachesRefreshed'));
             this.reloadAll();
           },
           error: (e) => this.fail(e),
@@ -998,7 +1009,7 @@ export class LocalizationComponent implements OnInit {
       next: () => {
         this.busy.set(false);
         this.closeLocale();
-        this.note(`Language ${draft.code} saved.`);
+        this.note(msgKey('admin.i18n.msg.languageSaved', { code: draft.code }));
         this.loadLocales();
         this.loadCoverage();
       },
@@ -1007,12 +1018,12 @@ export class LocalizationComponent implements OnInit {
   }
 
   removeLocale(l: LocaleView): void {
-    if (!confirm(`Delete ${l.englishName} (${l.code}) and all of its translations? This cannot be undone.`)) return;
+    if (!confirm(this.i18n.t('admin.i18n.confirm.deleteLanguage', { name: this.langName(l.code, l.englishName), code: l.code }))) return;
     this.busy.set(true);
     this.api.deleteLocale(l.code).subscribe({
       next: () => {
         this.busy.set(false);
-        this.note(`Language ${l.code} deleted.`);
+        this.note(msgKey('admin.i18n.msg.languageDeleted', { code: l.code }));
         if (this.editLocaleCode() === l.code) this.editLocaleCode.set('');
         this.loadLocales();
         this.loadCoverage();
@@ -1139,8 +1150,8 @@ export class LocalizationComponent implements OnInit {
       .subscribe({
         next: (result) => {
           this.busy.set(false);
-          if (result.errors.length) this.error.set(result.errors.slice(0, 3).join(' · '));
-          this.note(`${result.created + result.updated} string(s) saved.`);
+          if (result.errors.length) this.error.set({ text: result.errors.slice(0, 3).join(' · ') });
+          this.note(msgKey('admin.i18n.msg.stringsSaved', { n: result.created + result.updated }));
           // Reflect the edit in this session immediately.
           this.i18n.reload();
           this.loadRows();
@@ -1198,7 +1209,7 @@ export class LocalizationComponent implements OnInit {
             const zipped = zipSync(archive, { level: 6 });
             this.busy.set(false);
             this.download(new Blob([zipped], { type: 'application/zip' }), `translations-all-languages${suffix}.zip`);
-            this.note(`Exported ${codes.length} language(s) into one .zip.`);
+            this.note(msgKey('admin.i18n.msg.exportedAll', { n: codes.length }));
           })
           .catch((e) => this.fail(e));
       },
@@ -1236,7 +1247,7 @@ export class LocalizationComponent implements OnInit {
         next: (result) => {
           this.busy.set(false);
           this.importResult.set(result);
-          this.note(`Imported ${file.name} into ${result.locale}.`);
+          this.note(msgKey('admin.i18n.msg.importedFile', { file: file.name, locale: result.locale }));
           // Clear the picker so choosing the same file again re-fires the change event.
           input.value = '';
           this.afterImport(result.locale);
@@ -1260,7 +1271,7 @@ export class LocalizationComponent implements OnInit {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const entries = Object.entries(unzipSync(bytes)).filter(([name]) => !name.endsWith('/'));
       if (!entries.length) {
-        this.error.set(`${file.name} did not contain any files.`);
+        this.error.set(msgKey('admin.i18n.err.emptyZip', { file: file.name }));
         this.busy.set(false);
         input.value = '';
         return;
@@ -1271,7 +1282,7 @@ export class LocalizationComponent implements OnInit {
       for (const [name, data] of entries) {
         const locale = this.parseLocaleFromFilename(name);
         if (!locale) {
-          totals.errors.push(`${name}: could not tell which language this file is for.`);
+          totals.errors.push(`${name}: ${this.i18n.t('admin.i18n.err.unknownLanguage')}`);
           continue;
         }
         const entryFile = new File([data], name);
@@ -1290,12 +1301,12 @@ export class LocalizationComponent implements OnInit {
           totals.errors.push(...result.errors);
           localesTouched.add(locale);
         } catch (e) {
-          totals.errors.push(`${name}: ${e instanceof HttpErrorResponse ? (e.error?.error ?? e.message) : 'import failed'}`);
+          totals.errors.push(`${name}: ${e instanceof HttpErrorResponse ? (e.error?.error ?? e.message) : this.i18n.t('admin.i18n.err.importFailed')}`);
         }
       }
 
       this.importResult.set(totals);
-      this.note(`Imported ${localesTouched.size} language(s) from ${file.name}.`);
+      this.note(msgKey('admin.i18n.msg.importedZip', { n: localesTouched.size, file: file.name }));
       input.value = '';
       this.loadNamespaces();
       this.loadCoverage();
@@ -1337,7 +1348,7 @@ export class LocalizationComponent implements OnInit {
         next: (result) => {
           this.busy.set(false);
           this.importResult.set(result);
-          this.note(`Imported into ${result.locale}.`);
+          this.note(msgKey('admin.i18n.msg.imported', { locale: result.locale }));
           this.afterImport(result.locale);
         },
         error: (e) => this.fail(e),
@@ -1371,7 +1382,7 @@ export class LocalizationComponent implements OnInit {
   runCompare(): void {
     const codes = this.compareLocales();
     if (codes.length < 2) {
-      this.error.set('Pick at least two languages to compare.');
+      this.error.set(msgKey('admin.i18n.err.pickTwo'));
       return;
     }
     this.compareLoading.set(true);
@@ -1475,7 +1486,7 @@ export class LocalizationComponent implements OnInit {
       next: () => {
         this.busy.set(false);
         this.closeConfig();
-        this.note(`${draft.key} saved.`);
+        this.note(msgKey('admin.config.msg.saved', { key: draft.key }));
         this.loadConfig();
         this.configApi.groups().subscribe({ next: (g) => this.configGroups.set(g), error: () => {} });
         // The value may be one this very app renders.
@@ -1486,12 +1497,12 @@ export class LocalizationComponent implements OnInit {
   }
 
   removeConfigEntry(e: ConfigEntryView): void {
-    if (!confirm(`Delete configuration key ${e.key}?`)) return;
+    if (!confirm(this.i18n.t('admin.config.confirm.delete', { key: e.key }))) return;
     this.busy.set(true);
     this.configApi.remove(e.key).subscribe({
       next: () => {
         this.busy.set(false);
-        this.note(`${e.key} deleted.`);
+        this.note(msgKey('admin.config.msg.deleted', { key: e.key }));
         this.loadConfig();
       },
       error: (err) => this.fail(err),
@@ -1520,7 +1531,7 @@ export class LocalizationComponent implements OnInit {
     URL.revokeObjectURL(url);
   }
 
-  private note(text: string): void {
+  private note(text: UiMessage): void {
     this.message.set(text);
     setTimeout(() => this.message.set(null), this.centralConfig.num('ui.toast.durationms', 4000));
   }
@@ -1528,10 +1539,10 @@ export class LocalizationComponent implements OnInit {
   /** Surfaces the API's own validation message; anything else stays generic. */
   private fail(error: unknown): void {
     this.busy.set(false);
-    const message =
+    this.error.set(
       error instanceof HttpErrorResponse && typeof error.error?.error === 'string'
-        ? error.error.error
-        : this.i18n.t('common.state.error');
-    this.error.set(message);
+        ? { text: error.error.error }
+        : msgKey('common.state.error'),
+    );
   }
 }
