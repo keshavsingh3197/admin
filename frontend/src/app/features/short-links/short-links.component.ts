@@ -1,12 +1,14 @@
 import {
-  ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, signal, viewChild,
+  ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, inject, signal, viewChild,
 } from '@angular/core';
-import { CommonModule, DatePipe } from '@angular/common';
+import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ShortLinksService } from '../../core/services/short-links.service';
 import { ShortLink } from '../../core/models/short-link.models';
 import { LoadingStateComponent } from '../../shared/loading-state.component';
+import { I18nService } from '../../core/services/i18n.service';
+import { LocaleFormat } from '../inbox/locale-format';
 
 /** Same rule the browser applies to type="url", made explicit so the message can say what is wrong. */
 const HTTP_URL = /^https?:\/\/[^\s/$.?#][^\s]*$/i;
@@ -16,56 +18,56 @@ const CODE_PATTERN = /^[A-Za-z0-9_-]{3,32}$/;
 @Component({
   selector: 'app-short-links',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, FormsModule, DatePipe, LoadingStateComponent],
+  imports: [CommonModule, FormsModule, LoadingStateComponent],
   template: `
     <div class="shortlinks">
       <header class="head">
         <div>
-          <h1 class="page-title"><span aria-hidden="true">🔗</span> Short Links</h1>
-          <p class="subtitle">Short, shareable redirects to long URLs. Click a code to copy its link.</p>
+          <h1 class="page-title"><span aria-hidden="true">🔗</span> {{ t('admin.nav.shortLinks') }}</h1>
+          <p class="subtitle">{{ t('admin.shortLinks.subtitle') }}</p>
         </div>
-        <button class="btn-primary" type="button" (click)="openForm($event)">+ New link</button>
+        <button class="btn-primary" type="button" (click)="openForm($event)">+ {{ t('admin.shortLinks.new') }}</button>
       </header>
 
       @if (!loading() && links().length > 0) {
         <dl class="stats">
-          <div><dt>Links</dt><dd>{{ links().length }}</dd></div>
-          <div><dt>Active</dt><dd>{{ activeCount() }}</dd></div>
-          <div><dt>Total clicks</dt><dd>{{ totalClicks() | number }}</dd></div>
+          <div><dt>{{ t('admin.shortLinks.stat.links') }}</dt><dd>{{ fmt.number(links().length) }}</dd></div>
+          <div><dt>{{ t('admin.shortLinks.active') }}</dt><dd>{{ fmt.number(activeCount()) }}</dd></div>
+          <div><dt>{{ t('admin.shortLinks.stat.totalClicks') }}</dt><dd>{{ fmt.number(totalClicks()) }}</dd></div>
         </dl>
       }
 
       @if (errorMessage()) {
         <div class="banner" role="alert">
           <span class="grow">⚠️ {{ errorMessage() }}</span>
-          <button class="btn-sm btn-secondary" type="button" (click)="load()">Retry</button>
+          <button class="btn-sm btn-secondary" type="button" (click)="load()">{{ t('common.actions.retry') }}</button>
         </div>
       }
 
       <p class="sr-only" aria-live="polite">{{ liveStatus() }}</p>
 
       @if (loading()) {
-        <app-loading-state mode="table" [count]="4" title="Loading short links…" />
+        <app-loading-state mode="table" [count]="4" [title]="t('admin.shortLinks.loading')" />
       } @else if (links().length === 0 && !errorMessage()) {
         <div class="empty card">
           <span class="empty-icon" aria-hidden="true">🔗</span>
-          <strong>No short links yet</strong>
-          <p>Shorten your first URL to get a link that is easy to share and track.</p>
-          <button class="btn-primary" type="button" (click)="openForm($event)">+ New link</button>
+          <strong>{{ t('admin.shortLinks.empty') }}</strong>
+          <p>{{ t('admin.shortLinks.emptyHint') }}</p>
+          <button class="btn-primary" type="button" (click)="openForm($event)">+ {{ t('admin.shortLinks.new') }}</button>
         </div>
       } @else if (links().length > 0) {
         <div class="table-wrap card-flush">
           <table class="tbl">
-            <caption class="sr-only">Short links</caption>
+            <caption class="sr-only">{{ t('admin.nav.shortLinks') }}</caption>
             <thead>
               <tr>
-                <th scope="col">Link</th>
-                <th scope="col">Target</th>
-                <th scope="col">Status</th>
-                <th scope="col" class="num">Clicks</th>
-                <th scope="col">Created</th>
-                <th scope="col">Expires</th>
-                <th scope="col"><span class="sr-only">Actions</span></th>
+                <th scope="col">{{ t('admin.shortLinks.col.link') }}</th>
+                <th scope="col">{{ t('admin.shortLinks.col.target') }}</th>
+                <th scope="col">{{ t('admin.common.status') }}</th>
+                <th scope="col" class="num">{{ t('admin.shortLinks.col.clicks') }}</th>
+                <th scope="col">{{ t('admin.common.created') }}</th>
+                <th scope="col">{{ t('admin.shortLinks.col.expires') }}</th>
+                <th scope="col"><span class="sr-only">{{ t('admin.common.actions') }}</span></th>
               </tr>
             </thead>
             <tbody>
@@ -73,28 +75,28 @@ const CODE_PATTERN = /^[A-Za-z0-9_-]{3,32}$/;
                 <tr [class.expired]="isExpired(link)">
                   <td>
                     <button class="linkish code" type="button" (click)="copy(link)" [title]="shareUrl(link)"
-                            [attr.aria-label]="'Copy short link ' + link.code">
+                            [attr.aria-label]="t('admin.shortLinks.copyAria', { code: link.code })">
                       {{ link.code }}
-                      <span class="copy-hint" aria-hidden="true">{{ copiedId() === link.id ? '✓ copied' : '📋' }}</span>
+                      <span class="copy-hint" aria-hidden="true">{{ copiedId() === link.id ? '✓ ' + t('admin.common.copied') : '📋' }}</span>
                     </button>
                   </td>
                   <td class="target">
                     <a [href]="link.targetUrl" target="_blank" rel="noopener noreferrer" [title]="link.targetUrl">{{ link.targetUrl }}</a>
                   </td>
                   <td>
-                    @if (isExpired(link)) { <span class="badge neutral">Expired</span> }
-                    @else { <span class="badge ok">Active</span> }
+                    @if (isExpired(link)) { <span class="badge neutral">{{ t('admin.shortLinks.expired') }}</span> }
+                    @else { <span class="badge ok">{{ t('admin.shortLinks.active') }}</span> }
                   </td>
-                  <td class="num">{{ link.clicks | number }}</td>
-                  <td class="nowrap">{{ link.createdAt | date:'mediumDate' }}</td>
-                  <td class="nowrap">{{ link.expiresAt ? (link.expiresAt | date:'short') : 'Never' }}</td>
+                  <td class="num">{{ fmt.number(link.clicks) }}</td>
+                  <td class="nowrap">{{ fmt.date(link.createdAt, 'date') }}</td>
+                  <td class="nowrap">{{ link.expiresAt ? fmt.date(link.expiresAt, 'dateTime') : t('admin.shortLinks.never') }}</td>
                   <td>
                     <div class="actions">
                       <button class="icon-btn" type="button" (click)="edit(link, $event)"
-                              [attr.aria-label]="'Edit ' + link.code" title="Edit">✏️</button>
+                              [attr.aria-label]="t('admin.common.editItem', { name: link.code })" [title]="t('common.actions.edit')">✏️</button>
                       <button class="icon-btn danger" type="button" (click)="remove(link)"
                               [disabled]="deletingId() === link.id"
-                              [attr.aria-label]="'Delete ' + link.code" title="Delete">🗑️</button>
+                              [attr.aria-label]="t('admin.common.deleteItem', { name: link.code })" [title]="t('common.actions.delete')">🗑️</button>
                     </div>
                   </td>
                 </tr>
@@ -108,10 +110,10 @@ const CODE_PATTERN = /^[A-Za-z0-9_-]{3,32}$/;
         <div class="scrim" (click)="cancelForm()">
           <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="sl-dialog-title"
                (click)="$event.stopPropagation()" (keydown.escape)="cancelForm()">
-            <h2 id="sl-dialog-title">{{ editingLink ? 'Edit short link' : 'New short link' }}</h2>
+            <h2 id="sl-dialog-title">{{ t(editingLink ? 'admin.shortLinks.editTitle' : 'admin.shortLinks.newTitle') }}</h2>
             <form (ngSubmit)="save()" novalidate>
               <div class="field">
-                <label for="sl-url" class="field-label">Destination URL <span class="req" aria-hidden="true">*</span></label>
+                <label for="sl-url" class="field-label">{{ t('admin.shortLinks.destination') }} <span class="req" aria-hidden="true">*</span></label>
                 <input #firstField id="sl-url" name="targetUrl" class="input" type="url" required autocomplete="url"
                        placeholder="https://example.com/very/long/path" [(ngModel)]="form.targetUrl"
                        [attr.aria-invalid]="!!urlError()" [attr.aria-describedby]="urlError() ? 'sl-url-err' : null" />
@@ -119,25 +121,25 @@ const CODE_PATTERN = /^[A-Za-z0-9_-]{3,32}$/;
               </div>
               @if (!editingLink) {
                 <div class="field">
-                  <label for="sl-code" class="field-label">Custom code <span class="faint">(optional)</span></label>
-                  <input id="sl-code" name="code" class="input" placeholder="e.g. my-link" [(ngModel)]="form.code"
+                  <label for="sl-code" class="field-label">{{ t('admin.shortLinks.customCode') }} <span class="faint">({{ t('admin.common.optionalLower') }})</span></label>
+                  <input id="sl-code" name="code" class="input" [placeholder]="t('admin.shortLinks.codePlaceholder')" [(ngModel)]="form.code"
                          [attr.aria-invalid]="!!codeError()" aria-describedby="sl-code-hint" />
                   <p id="sl-code-hint" class="hint" [class.field-err]="!!codeError()">
-                    {{ codeError() || '3–32 letters, digits, - or _. Leave blank for a random code.' }}
+                    {{ codeError() || t('admin.shortLinks.codeHint') }}
                   </p>
                 </div>
               } @else {
-                <p class="hint">Code <strong>{{ editingLink.code }}</strong> can't be changed once shared.</p>
+                <p class="hint">{{ t('admin.shortLinks.codeFixedBefore') }} <strong>{{ editingLink.code }}</strong> {{ t('admin.shortLinks.codeFixedAfter') }}</p>
               }
               <div class="field">
-                <label for="sl-exp" class="field-label">Expires <span class="faint">(optional)</span></label>
+                <label for="sl-exp" class="field-label">{{ t('admin.shortLinks.col.expires') }} <span class="faint">({{ t('admin.common.optionalLower') }})</span></label>
                 <input id="sl-exp" name="expiresAtLocal" class="input" type="datetime-local" [(ngModel)]="form.expiresAtLocal" />
               </div>
               @if (formError()) { <p class="banner" role="alert">{{ formError() }}</p> }
               <div class="form-actions">
-                <button class="btn-secondary" type="button" (click)="cancelForm()">Cancel</button>
+                <button class="btn-secondary" type="button" (click)="cancelForm()">{{ t('common.actions.cancel') }}</button>
                 <button class="btn-primary" type="submit" [class.btn-spin]="saving()" [disabled]="saving()">
-                  {{ saving() ? 'Saving…' : (editingLink ? 'Save changes' : 'Create link') }}
+                  {{ t(saving() ? 'admin.common.saving' : (editingLink ? 'admin.common.saveChanges' : 'admin.shortLinks.create')) }}
                 </button>
               </div>
             </form>
@@ -195,6 +197,11 @@ const CODE_PATTERN = /^[A-Za-z0-9_-]{3,32}$/;
   `]
 })
 export class ShortLinksComponent implements OnInit {
+  private readonly i18n = inject(I18nService);
+  /** Template shorthand; a method call (not a pure pipe) so a language switch re-renders in place. */
+  protected readonly t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
+  protected readonly fmt = new LocaleFormat(this.i18n);
+
   links = signal<ShortLink[]>([]);
   loading = signal(false);
   saving = signal(false);
@@ -229,7 +236,7 @@ export class ShortLinksComponent implements OnInit {
     this.shortLinksApi.getAll().subscribe({
       next: (data) => { this.links.set(data); this.loading.set(false); },
       error: () => {
-        this.errorMessage.set('Failed to load short links.');
+        this.errorMessage.set(this.t('admin.shortLinks.err.load'));
         this.loading.set(false);
       }
     });
@@ -238,15 +245,15 @@ export class ShortLinksComponent implements OnInit {
   urlError(): string | null {
     if (!this.submitted()) return null;
     const url = this.form.targetUrl.trim();
-    if (!url) return 'Enter the URL this link should open.';
-    if (!HTTP_URL.test(url)) return 'Enter a full URL starting with http:// or https://.';
+    if (!url) return this.t('admin.shortLinks.err.urlRequired');
+    if (!HTTP_URL.test(url)) return this.t('admin.shortLinks.err.urlInvalid');
     return null;
   }
 
   codeError(): string | null {
     if (!this.submitted() || this.editingLink) return null;
     const code = this.form.code.trim();
-    return code && !CODE_PATTERN.test(code) ? 'Use 3–32 letters, digits, - or _.' : null;
+    return code && !CODE_PATTERN.test(code) ? this.t('admin.shortLinks.err.code') : null;
   }
 
   isExpired(link: ShortLink): boolean {
@@ -260,16 +267,16 @@ export class ShortLinksComponent implements OnInit {
   copy(link: ShortLink) {
     const url = this.shareUrl(link);
     if (!navigator.clipboard) {
-      this.liveStatus.set(`Copy isn't available here. The link is ${url}`);
+      this.liveStatus.set(this.t('admin.shortLinks.copyUnavailable', { url }));
       return;
     }
     navigator.clipboard.writeText(url).then(
       () => {
         this.copiedId.set(link.id ?? null);
-        this.liveStatus.set(`Copied ${url}`);
+        this.liveStatus.set(this.t('admin.shortLinks.copiedUrl', { url }));
         setTimeout(() => this.copiedId.set(null), 1500);
       },
-      () => this.liveStatus.set(`Couldn't copy. The link is ${url}`),
+      () => this.liveStatus.set(this.t('admin.shortLinks.copyFailed', { url })),
     );
   }
 
@@ -323,13 +330,13 @@ export class ShortLinksComponent implements OnInit {
     const wasEditing = !!this.editingLink;
 
     const onError = (err: HttpErrorResponse) => {
-      this.formError.set(typeof err.error === 'string' ? err.error : 'Failed to save the short link.');
+      this.formError.set(typeof err.error === 'string' ? err.error : this.t('admin.shortLinks.err.save'));
       this.saving.set(false);
     };
     const onSuccess = () => {
       this.saving.set(false);
       this.closeDialog();
-      this.liveStatus.set(wasEditing ? 'Short link updated.' : 'Short link created.');
+      this.liveStatus.set(this.t(wasEditing ? 'admin.shortLinks.updated' : 'admin.shortLinks.created'));
       this.load();
     };
 
@@ -341,17 +348,17 @@ export class ShortLinksComponent implements OnInit {
   }
 
   remove(link: ShortLink) {
-    if (!link.id || !confirm(`Delete the short link "${link.code}"? Anyone using it will get a not-found page.`)) return;
+    if (!link.id || !confirm(this.t('admin.shortLinks.confirmDelete', { code: link.code }))) return;
     this.deletingId.set(link.id);
     this.shortLinksApi.delete(link.id).subscribe({
       next: () => {
         this.deletingId.set(null);
-        this.liveStatus.set(`Deleted ${link.code}.`);
+        this.liveStatus.set(this.t('admin.shortLinks.deleted', { code: link.code }));
         this.load();
       },
       error: () => {
         this.deletingId.set(null);
-        this.errorMessage.set('Failed to delete the short link. Please try again.');
+        this.errorMessage.set(this.t('admin.shortLinks.err.delete'));
       }
     });
   }

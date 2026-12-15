@@ -9,17 +9,20 @@ import { AuthService } from '../../core/services/auth.service';
 import { ChatService } from '../../core/services/chat.service';
 import { ContactInboxService } from '../../core/services/contact.service';
 import { VisitorChatService } from '../../core/services/visitor-chat.service';
+import { I18nService } from '../../core/services/i18n.service';
 
 /** How often the tab counts refresh while the page is open, in milliseconds. */
 const COUNT_POLL_MS = 20_000;
 
 interface InboxTab {
   path: string;
+  /** Translation key of the tab label. */
   label: string;
   icon: string;
   /** Undefined means everyone signed in; otherwise the role required to see the tab. */
   adminOnly?: boolean;
   count: () => number;
+  /** Translation key of the tab tooltip. */
   hint: string;
 }
 
@@ -42,15 +45,15 @@ interface InboxTab {
   imports: [CommonModule, RouterLink, RouterLinkActive, RouterOutlet],
   template: `
     <div class="inbox">
-      <nav class="sources" aria-label="Message sources">
+      <nav class="sources" [attr.aria-label]="t('admin.inbox.sources')">
         @for (tab of visibleTabs(); track tab.path) {
           <a class="source" [routerLink]="tab.path" routerLinkActive="on" ariaCurrentWhenActive="page"
-             [title]="tab.hint">
+             [title]="t(tab.hint)">
             <span class="ico" aria-hidden="true">{{ tab.icon }}</span>
-            <span class="label">{{ tab.label }}</span>
+            <span class="label">{{ t(tab.label) }}</span>
             @if (tab.count() > 0) {
               <span class="badge" aria-hidden="true">{{ tab.count() > 99 ? '99+' : tab.count() }}</span>
-              <span class="sr-only">, {{ tab.count() }} waiting</span>
+              <span class="sr-only">{{ t('admin.inbox.waitingSr', { count: tab.count() }) }}</span>
             }
           </a>
         }
@@ -86,6 +89,9 @@ export class InboxComponent implements OnInit {
   private contact = inject(ContactInboxService);
   private visitors = inject(VisitorChatService);
   private destroyRef = inject(DestroyRef);
+  private readonly i18n = inject(I18nService);
+  /** Template shorthand; a method call (not a pure pipe) so a language switch re-renders in place. */
+  protected readonly t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
 
   private readonly teamUnread = signal(0);
   private readonly visitorWaiting = signal(0);
@@ -93,24 +99,24 @@ export class InboxComponent implements OnInit {
 
   private readonly tabs: InboxTab[] = [
     {
-      path: 'team', label: 'Team', icon: '💬',
+      path: 'team', label: 'admin.inbox.tab.team', icon: '💬',
       count: () => this.teamUnread(),
-      hint: 'Chat with people who have an account here',
+      hint: 'admin.inbox.tab.team.hint',
     },
     {
-      path: 'visitors', label: 'Visitors', icon: '🙋',
+      path: 'visitors', label: 'admin.inbox.tab.visitors', icon: '🙋',
       count: () => this.visitorWaiting(),
-      hint: 'Live chat from the public sites',
+      hint: 'admin.inbox.tab.visitors.hint',
     },
     {
-      path: 'contact', label: 'Contact form', icon: '✉️', adminOnly: true,
+      path: 'contact', label: 'admin.inbox.tab.contact', icon: '✉️', adminOnly: true,
       count: () => this.contactUnread(),
-      hint: 'Messages sent through the portfolio contact form',
+      hint: 'admin.inbox.tab.contact.hint',
     },
     {
-      path: 'moderation', label: 'Moderation', icon: '🛡️', adminOnly: true,
+      path: 'moderation', label: 'admin.inbox.tab.moderation', icon: '🛡️', adminOnly: true,
       count: () => 0,
-      hint: 'Review flagged messages and manage blocked users',
+      hint: 'admin.inbox.tab.moderation.hint',
     },
   ];
 

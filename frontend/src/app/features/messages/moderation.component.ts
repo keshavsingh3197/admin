@@ -5,6 +5,8 @@ import { ChatService } from '../../core/services/chat.service';
 import { CallService, formatDuration } from '../../core/services/call.service';
 import { AdminBlock, AdminConversation, Message } from '../../core/models/chat.models';
 import { AdminCall } from '../../core/models/call.models';
+import { I18nService } from '../../core/services/i18n.service';
+import { LocaleFormat } from '../inbox/locale-format';
 
 type ModTab = 'conversations' | 'blocks' | 'calls';
 
@@ -17,14 +19,14 @@ type ModTab = 'conversations' | 'blocks' | 'calls';
     <div class="mod">
       <header class="head">
         <div>
-          <h1 class="page-title">Chat moderation</h1>
-          <p class="subtitle">Review team conversations, spam reports and the call log.</p>
+          <h1 class="page-title">{{ t('admin.nav.moderation') }}</h1>
+          <p class="subtitle">{{ t('admin.moderation.subtitle') }}</p>
         </div>
-        <div class="tabs" role="tablist" aria-label="Moderation sections" (keydown)="onTabKey($event)">
-          @for (t of tabs; track t.key) {
-            <button type="button" role="tab" class="tab" [id]="'mod-tab-' + t.key" [class.on]="tab() === t.key"
-                    [attr.aria-selected]="tab() === t.key" [attr.aria-controls]="'mod-panel'"
-                    [tabindex]="tab() === t.key ? 0 : -1" (click)="select(t.key)">{{ t.label }}</button>
+        <div class="tabs" role="tablist" [attr.aria-label]="t('admin.moderation.sections')" (keydown)="onTabKey($event)">
+          @for (tb of tabs; track tb.key) {
+            <button type="button" role="tab" class="tab" [id]="'mod-tab-' + tb.key" [class.on]="tab() === tb.key"
+                    [attr.aria-selected]="tab() === tb.key" [attr.aria-controls]="'mod-panel'"
+                    [tabindex]="tab() === tb.key ? 0 : -1" (click)="select(tb.key)">{{ t(tb.label) }}</button>
           }
         </div>
       </header>
@@ -32,63 +34,63 @@ type ModTab = 'conversations' | 'blocks' | 'calls';
       @if (error(); as msg) {
         <div class="banner" role="alert">
           <span class="grow">⚠️ {{ msg }}</span>
-          <button type="button" class="btn-sm btn-secondary" (click)="retry()">Retry</button>
-          <button type="button" class="icon-btn" aria-label="Dismiss message" (click)="error.set(null)">✕</button>
+          <button type="button" class="btn-sm btn-secondary" (click)="retry()">{{ t('common.actions.retry') }}</button>
+          <button type="button" class="icon-btn" [attr.aria-label]="t('admin.common.dismissMessage')" (click)="error.set(null)">✕</button>
         </div>
       }
       <p class="sr-only" aria-live="polite">{{ liveStatus() }}</p>
 
       <section id="mod-panel" role="tabpanel" [attr.aria-labelledby]="'mod-tab-' + tab()" [attr.aria-busy]="loading()">
       @if (tab() === 'conversations') {
-        <label class="chk"><input type="checkbox" [(ngModel)]="flaggedOnly" (ngModelChange)="loadConversations()" /> Show only spam-flagged</label>
+        <label class="chk"><input type="checkbox" [(ngModel)]="flaggedOnly" (ngModelChange)="loadConversations()" /> {{ t('admin.moderation.flaggedOnly') }}</label>
         <div class="grid">
-          <div class="col" role="list" aria-label="Conversations">
+          <div class="col" role="list" [attr.aria-label]="t('admin.visitorChat.conversations')">
             @for (c of conversations(); track c.id) {
               <button type="button" role="listitem" class="row" [class.on]="c.id === activeId()"
                       [attr.aria-current]="c.id === activeId() ? 'true' : null" (click)="openThread(c.id)">
                 <span class="names">{{ c.participantNames.join(' ↔ ') }}</span>
                 <span class="tags">
-                  @if (c.flaggedSpam) { <span class="badge danger">Spam</span> }
-                  <span class="badge neutral">{{ c.status }}</span>
-                  <span class="count">{{ c.messageCount }} msg</span>
+                  @if (c.flaggedSpam) { <span class="badge danger">{{ t('admin.contact.status.spam') }}</span> }
+                  <span class="badge neutral">{{ enumLabel('admin.moderation.chatStatus.', c.status) }}</span>
+                  <span class="count">{{ t('admin.moderation.msgCount', { count: fmt.number(c.messageCount) }) }}</span>
                 </span>
               </button>
             }
-            @if (loading() && !conversations().length) { <p class="muted pad" role="status">Loading conversations…</p> }
-            @else if (!conversations().length) { <p class="muted pad">{{ flaggedOnly ? 'No spam-flagged conversations.' : 'No conversations.' }}</p> }
+            @if (loading() && !conversations().length) { <p class="muted pad" role="status">{{ t('admin.moderation.loadingConversations') }}</p> }
+            @else if (!conversations().length) { <p class="muted pad">{{ t(flaggedOnly ? 'admin.moderation.noFlagged' : 'admin.moderation.noConversations') }}</p> }
           </div>
           <div class="col thread" aria-live="polite">
             @if (activeId()) {
-              @if (threadLoading()) { <p class="muted pad" role="status">Loading messages…</p> }
+              @if (threadLoading()) { <p class="muted pad" role="status">{{ t('admin.moderation.loadingMessages') }}</p> }
               @for (m of messages(); track m.id) {
                 <div class="msg">
-                  <div class="msg-top"><span class="sender">{{ m.senderUserId }}</span><span class="time">{{ m.sentAt | date:'short' }}</span></div>
-                  @if (m.deleted) { <em class="deleted">removed</em> }
+                  <div class="msg-top"><span class="sender">{{ m.senderUserId }}</span><span class="time">{{ fmt.date(m.sentAt, 'dateTime') }}</span></div>
+                  @if (m.deleted) { <em class="deleted">{{ t('admin.moderation.removed') }}</em> }
                   @else {
                     @if (m.body) { <span class="body">{{ m.body }}</span> }
                     @if (m.attachment) { <span class="attach">📎 {{ m.attachment.fileName }}</span> }
                     <button type="button" class="del" [disabled]="deletingId() === m.id" (click)="deleteMessage(m)"
-                            [attr.aria-label]="'Delete message sent ' + (m.sentAt | date:'short')">Delete</button>
+                            [attr.aria-label]="t('admin.moderation.deleteMessageSent', { date: fmt.date(m.sentAt, 'dateTime') })">{{ t('common.actions.delete') }}</button>
                   }
                 </div>
               }
-              @if (!messages().length && !threadLoading()) { <p class="muted pad">No messages.</p> }
-            } @else { <p class="muted pad">Select a conversation to review its messages.</p> }
+              @if (!messages().length && !threadLoading()) { <p class="muted pad">{{ t('admin.moderation.noMessages') }}</p> }
+            } @else { <p class="muted pad">{{ t('admin.moderation.selectHint') }}</p> }
           </div>
         </div>
       } @else if (tab() === 'blocks') {
         <div class="table-wrap card-flush">
           <table class="tbl">
-            <caption class="sr-only">Blocks and spam reports</caption>
-            <thead><tr><th scope="col">Blocker</th><th scope="col">Blocked</th><th scope="col">Reason</th><th scope="col">When</th></tr></thead>
+            <caption class="sr-only">{{ t('admin.moderation.blocksCaption') }}</caption>
+            <thead><tr><th scope="col">{{ t('admin.moderation.blocker') }}</th><th scope="col">{{ t('admin.visitorChat.status.blocked') }}</th><th scope="col">{{ t('admin.moderation.reason') }}</th><th scope="col">{{ t('admin.meetings.when') }}</th></tr></thead>
             <tbody>
               @for (b of blocks(); track $index) {
                 <tr><td>{{ b.blockerName }}</td><td>{{ b.blockedName }}</td>
-                  <td><span class="badge" [class.danger]="b.reason === 'spam'" [class.neutral]="b.reason !== 'spam'">{{ b.reason }}</span></td>
-                  <td class="nowrap">{{ b.createdAt | date:'short' }}</td></tr>
+                  <td><span class="badge" [class.danger]="b.reason === 'spam'" [class.neutral]="b.reason !== 'spam'">{{ enumLabel('admin.moderation.reason.', b.reason) }}</span></td>
+                  <td class="nowrap">{{ fmt.date(b.createdAt, 'dateTime') }}</td></tr>
               }
               @if (!blocks().length) {
-                <tr><td colspan="4" class="muted center">{{ loading() ? 'Loading…' : 'No blocks or spam reports.' }}</td></tr>
+                <tr><td colspan="4" class="muted center">{{ t(loading() ? 'common.state.loading' : 'admin.moderation.noBlocks') }}</td></tr>
               }
             </tbody>
           </table>
@@ -96,25 +98,25 @@ type ModTab = 'conversations' | 'blocks' | 'calls';
       } @else {
         <!-- Call log: who called whom and for how long. Calls are peer-to-peer and end-to-end
              encrypted, so there is no audio to review — only these records. -->
-        <p class="banner info note">🔒 Audio and video are peer-to-peer and end-to-end encrypted — never recorded. This is the call log only.</p>
+        <p class="banner info note">🔒 {{ t('admin.moderation.e2eeNote') }}</p>
         <div class="table-wrap card-flush">
           <table class="tbl">
-            <caption class="sr-only">Call log</caption>
-            <thead><tr><th scope="col">Call</th><th scope="col">Participants</th><th scope="col">Kind</th><th scope="col">State</th><th scope="col">Started</th><th scope="col" class="num">Duration</th></tr></thead>
+            <caption class="sr-only">{{ t('admin.moderation.callLog') }}</caption>
+            <thead><tr><th scope="col">{{ t('admin.moderation.call') }}</th><th scope="col">{{ t('admin.meetings.participants') }}</th><th scope="col">{{ t('admin.meetings.kind') }}</th><th scope="col">{{ t('admin.moderation.state') }}</th><th scope="col">{{ t('admin.moderation.started') }}</th><th scope="col" class="num">{{ t('admin.moderation.duration') }}</th></tr></thead>
             <tbody>
               @for (c of calls(); track c.callId) {
                 <tr>
                   <td>{{ c.title }}</td>
                   <td>{{ c.participantNames.join(', ') }}
                     @if (c.participantCount > 2) { <span class="count">({{ c.participantCount }})</span> }</td>
-                  <td class="nowrap">{{ c.media === 'video' ? '📹 Video' : '📞 Audio' }}</td>
-                  <td><span class="badge" [ngClass]="callTone(c.endReason ?? c.state)">{{ c.endReason ?? c.state }}</span></td>
-                  <td class="nowrap">{{ c.startedAt | date:'short' }}</td>
+                  <td class="nowrap">{{ c.media === 'video' ? '📹 ' + t('admin.meetings.video') : '📞 ' + t('admin.meetings.audio') }}</td>
+                  <td><span class="badge" [ngClass]="callTone(c.endReason ?? c.state)">{{ enumLabel('admin.moderation.callState.', c.endReason ?? c.state) }}</span></td>
+                  <td class="nowrap">{{ fmt.date(c.startedAt, 'dateTime') }}</td>
                   <td class="num">{{ c.durationSeconds ? duration(c.durationSeconds) : '—' }}</td>
                 </tr>
               }
               @if (!calls().length) {
-                <tr><td colspan="6" class="muted center">{{ loading() ? 'Loading…' : 'No calls yet.' }}</td></tr>
+                <tr><td colspan="6" class="muted center">{{ t(loading() ? 'common.state.loading' : 'admin.moderation.noCalls') }}</td></tr>
               }
             </tbody>
           </table>
@@ -171,11 +173,24 @@ type ModTab = 'conversations' | 'blocks' | 'calls';
 export class MessagesModerationComponent implements OnInit {
   private chat = inject(ChatService);
   private callsApi = inject(CallService);
+  private readonly i18n = inject(I18nService);
+  /** Template shorthand; a method call (not a pure pipe) so a language switch re-renders in place. */
+  protected readonly t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
+  protected readonly fmt = new LocaleFormat(this.i18n);
+
+  /** Translates a server enum value via `prefix + value`; an unknown value is shown as-is. */
+  enumLabel(prefix: string, value: string | null | undefined): string {
+    if (!value) return '';
+    const key = prefix + value;
+    const text = this.t(key);
+    return text === key ? value : text;
+  }
+
 
   readonly tabs: { key: ModTab; label: string }[] = [
-    { key: 'conversations', label: 'Conversations' },
-    { key: 'blocks', label: 'Blocks & reports' },
-    { key: 'calls', label: 'Calls' },
+    { key: 'conversations', label: 'admin.visitorChat.conversations' },
+    { key: 'blocks', label: 'admin.moderation.tab.blocks' },
+    { key: 'calls', label: 'admin.moderation.tab.calls' },
   ];
 
   tab = signal<ModTab>('conversations');
@@ -203,7 +218,7 @@ export class MessagesModerationComponent implements OnInit {
 
   /** Arrow keys move between tabs, as the ARIA tabs pattern expects. */
   onTabKey(event: KeyboardEvent): void {
-    const keys = this.tabs.map(t => t.key);
+    const keys = this.tabs.map(tb => tb.key);
     const i = keys.indexOf(this.tab());
     let next = -1;
     if (event.key === 'ArrowRight') next = (i + 1) % keys.length;
@@ -236,7 +251,7 @@ export class MessagesModerationComponent implements OnInit {
     this.loading.set(true);
     this.chat.adminConversations(this.flaggedOnly).subscribe({
       next: c => { this.conversations.set(c); this.loading.set(false); },
-      error: () => { this.loading.set(false); this.error.set('Could not load conversations.'); },
+      error: () => { this.loading.set(false); this.error.set(this.t('admin.moderation.err.conversations')); },
     });
   }
 
@@ -245,20 +260,20 @@ export class MessagesModerationComponent implements OnInit {
     this.threadLoading.set(true);
     this.chat.adminMessages(id).subscribe({
       next: m => { this.messages.set(m); this.threadLoading.set(false); },
-      error: () => { this.threadLoading.set(false); this.error.set('Could not load messages.'); },
+      error: () => { this.threadLoading.set(false); this.error.set(this.t('admin.moderation.err.messages')); },
     });
   }
 
   deleteMessage(m: Message): void {
-    if (!confirm('Delete this message? The content and any attachment will be removed.')) return;
+    if (!confirm(this.t('admin.moderation.confirmDelete'))) return;
     this.deletingId.set(m.id);
     this.chat.adminDeleteMessage(m.id).subscribe({
       next: () => {
         this.deletingId.set(null);
-        this.liveStatus.set('Message deleted.');
+        this.liveStatus.set(this.t('admin.contact.deleted'));
         if (this.activeId()) this.openThread(this.activeId()!);
       },
-      error: () => { this.deletingId.set(null); this.error.set('Could not delete the message.'); },
+      error: () => { this.deletingId.set(null); this.error.set(this.t('admin.contact.err.delete')); },
     });
   }
 
@@ -267,7 +282,7 @@ export class MessagesModerationComponent implements OnInit {
     this.loading.set(true);
     this.chat.adminBlocks().subscribe({
       next: b => { this.blocks.set(b); this.loading.set(false); },
-      error: () => { this.loading.set(false); this.error.set('Could not load blocks.'); },
+      error: () => { this.loading.set(false); this.error.set(this.t('admin.moderation.err.blocks')); },
     });
   }
 
@@ -276,7 +291,7 @@ export class MessagesModerationComponent implements OnInit {
     this.loading.set(true);
     this.callsApi.adminCalls().subscribe({
       next: c => { this.calls.set(c); this.loading.set(false); },
-      error: () => { this.loading.set(false); this.error.set('Could not load the call log.'); },
+      error: () => { this.loading.set(false); this.error.set(this.t('admin.moderation.err.calls')); },
     });
   }
 }
