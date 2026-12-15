@@ -1,8 +1,8 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { HealthService } from '../../core/services/health.service';
+import { I18nService } from '../../core/services/i18n.service';
 import { HealthCheck, HealthReport, HealthStatus } from '../../core/models/health.models';
 import { EcosystemStatusReport } from '../../core/models/analytics.models';
 import { LoadingStateComponent } from '../../shared/loading-state.component';
@@ -16,26 +16,26 @@ type StatusFilter = 'all' | HealthStatus;
  */
 @Component({
   selector: 'app-health',
-  imports: [DatePipe, RouterLink, LoadingStateComponent],
+  imports: [RouterLink, LoadingStateComponent],
   template: `
     <div class="page">
       <header class="page-head">
         <div>
-          <h1 class="page-title">System health</h1>
-          <p class="subtitle">Diagnostic checks across the database, RBAC data, websites and settings, plus the live ecosystem endpoints.</p>
+          <h1 class="page-title">{{ t('admin.health.title') }}</h1>
+          <p class="subtitle">{{ t('admin.health.subtitle') }}</p>
         </div>
-        <button class="btn-secondary" [class.btn-spin]="loading()" type="button" [disabled]="loading()" (click)="reload()">{{ loading() ? 'Checking…' : 'Run checks again' }}</button>
+        <button class="btn-secondary" [class.btn-spin]="loading()" type="button" [disabled]="loading()" (click)="reload()">{{ loading() ? t('admin.health.checking') : t('admin.health.runAgain') }}</button>
       </header>
 
       @if (error()) {
         <div class="banner" role="alert">
           <span class="grow">{{ error() }}</span>
-          <button class="btn-secondary btn-sm" type="button" [disabled]="loading()" (click)="reload()">Try again</button>
+          <button class="btn-secondary btn-sm" type="button" [disabled]="loading()" (click)="reload()">{{ t('common.actions.retry') }}</button>
         </div>
       }
 
       @if (loading() && !report()) {
-        <app-loading-state mode="cards" [count]="4" title="Running system health checks…" />
+        <app-loading-state mode="cards" [count]="4" [title]="t('admin.health.loading')" />
       } @else if (report(); as r) {
         <section class="overall" role="status" [class.healthy]="r.errorCount === 0 && r.warningCount === 0" [class.degraded]="r.errorCount === 0 && r.warningCount > 0">
           <span class="overall-dot" aria-hidden="true"></span>
@@ -43,19 +43,19 @@ type StatusFilter = 'all' | HealthStatus;
             <strong>{{ overallLabel() }}</strong>
             <span>{{ overallMessage() }}</span>
           </div>
-          <small class="generated">Generated {{ r.generatedAtUtc | date:'medium' }}</small>
+          <small class="generated">{{ t('admin.health.generated', { date: fmtDate(r.generatedAtUtc) }) }}</small>
         </section>
 
-        <div class="filters" role="group" aria-label="Filter checks by status">
-          <button type="button" class="seg" [class.on]="statusFilter() === 'all'" [attr.aria-pressed]="statusFilter() === 'all'" (click)="statusFilter.set('all')">All <span class="n">{{ r.checks.length }}</span></button>
-          <button type="button" class="seg error" [class.on]="statusFilter() === 'error'" [attr.aria-pressed]="statusFilter() === 'error'" (click)="statusFilter.set('error')">Errors <span class="n">{{ r.errorCount }}</span></button>
-          <button type="button" class="seg warning" [class.on]="statusFilter() === 'warning'" [attr.aria-pressed]="statusFilter() === 'warning'" (click)="statusFilter.set('warning')">Warnings <span class="n">{{ r.warningCount }}</span></button>
-          <button type="button" class="seg ok" [class.on]="statusFilter() === 'ok'" [attr.aria-pressed]="statusFilter() === 'ok'" (click)="statusFilter.set('ok')">OK <span class="n">{{ r.okCount }}</span></button>
+        <div class="filters" role="group" [attr.aria-label]="t('admin.health.filterAria')">
+          <button type="button" class="seg" [class.on]="statusFilter() === 'all'" [attr.aria-pressed]="statusFilter() === 'all'" (click)="statusFilter.set('all')">{{ t('common.label.all') }} <span class="n">{{ r.checks.length }}</span></button>
+          <button type="button" class="seg error" [class.on]="statusFilter() === 'error'" [attr.aria-pressed]="statusFilter() === 'error'" (click)="statusFilter.set('error')">{{ t('admin.health.errors') }} <span class="n">{{ r.errorCount }}</span></button>
+          <button type="button" class="seg warning" [class.on]="statusFilter() === 'warning'" [attr.aria-pressed]="statusFilter() === 'warning'" (click)="statusFilter.set('warning')">{{ t('admin.health.warnings') }} <span class="n">{{ r.warningCount }}</span></button>
+          <button type="button" class="seg ok" [class.on]="statusFilter() === 'ok'" [attr.aria-pressed]="statusFilter() === 'ok'" (click)="statusFilter.set('ok')">{{ t('admin.health.status.ok') }} <span class="n">{{ r.okCount }}</span></button>
         </div>
 
         <div class="body" [attr.aria-busy]="loading()">
           @if (loading()) {
-            <div class="loading-overlay" role="status"><span class="spinner" aria-hidden="true"></span> Refreshing…</div>
+            <div class="loading-overlay" role="status"><span class="spinner" aria-hidden="true"></span> {{ t('common.state.refreshing') }}</div>
           }
 
           @for (group of filteredGroups(); track group.category) {
@@ -72,8 +72,8 @@ type StatusFilter = 'all' | HealthStatus;
                     <p>{{ c.message }}</p>
                     @if ((c.durationMs !== null && c.durationMs !== undefined) || (c.actionRoute && c.status !== 'ok')) {
                       <div class="check-foot">
-                        <span>@if (c.durationMs !== null && c.durationMs !== undefined) { {{ c.durationMs }} ms }</span>
-                        @if (c.actionRoute && c.status !== 'ok') { <a [routerLink]="c.actionRoute" [attr.aria-label]="'Review ' + c.label">Review →</a> }
+                        <span>@if (c.durationMs !== null && c.durationMs !== undefined) { {{ t('common.unit.ms', { n: c.durationMs }) }} }</span>
+                        @if (c.actionRoute && c.status !== 'ok') { <a [routerLink]="c.actionRoute" [attr.aria-label]="t('admin.health.reviewAria', { name: c.label })">{{ t('admin.health.review') }} →</a> }
                       </div>
                     }
                   </li>
@@ -84,36 +84,36 @@ type StatusFilter = 'all' | HealthStatus;
 
           @if (filteredGroups().length === 0) {
             <div class="card empty">
-              <strong>No {{ statusFilter() === 'all' ? '' : statusText(statusFilter()).toLowerCase() + ' ' }}checks.</strong>
-              @if (statusFilter() !== 'all') { <button class="btn-secondary btn-sm" type="button" (click)="statusFilter.set('all')">Show all checks</button> }
+              <strong>{{ statusFilter() === 'all' ? t('admin.health.noChecks') : t('admin.health.noChecksOf', { status: statusText(statusFilter()) }) }}</strong>
+              @if (statusFilter() !== 'all') { <button class="btn-secondary btn-sm" type="button" (click)="statusFilter.set('all')">{{ t('admin.health.showAll') }}</button> }
             </div>
           }
 
           <section class="category" aria-labelledby="hc-live">
             @if (liveStatus(); as ls) {
-              <h2 id="hc-live">Live ecosystem endpoints <span class="n">{{ ls.healthyCount }}/{{ ls.totalCount }} operational</span></h2>
+              <h2 id="hc-live">{{ t('admin.health.live') }} <span class="n">{{ t('admin.health.operationalCount', { n: ls.healthyCount, total: ls.totalCount }) }}</span></h2>
               <ul class="checks">
                 @for (svc of ls.services; track svc.key) {
                   <li class="check" [class.ok]="svc.status === 'operational'" [class.warning]="svc.status === 'degraded'" [class.error]="svc.status === 'down'">
                     <div class="check-head">
                       <span class="dot" aria-hidden="true"></span>
                       <strong class="grow">{{ svc.name }}</strong>
-                      <span class="status" [class.ok]="svc.status === 'operational'" [class.warn]="svc.status === 'degraded'" [class.danger]="svc.status === 'down'">{{ svc.status }}</span>
+                      <span class="status" [class.ok]="svc.status === 'operational'" [class.warn]="svc.status === 'degraded'" [class.danger]="svc.status === 'down'">{{ serviceStatus(svc.status) }}</span>
                     </div>
                     <p class="url">{{ svc.category.toUpperCase() }} · {{ svc.url }}</p>
                     <div class="check-foot">
-                      <span>{{ svc.httpStatus ? 'HTTP ' + svc.httpStatus : 'Unreachable' }}@if (svc.latencyMs !== null) { · {{ svc.latencyMs }} ms }</span>
+                      <span>{{ svc.httpStatus ? 'HTTP ' + svc.httpStatus : t('admin.health.unreachable') }}@if (svc.latencyMs !== null) { · {{ t('common.unit.ms', { n: svc.latencyMs }) }} }</span>
                       @if (svc.note) { <span>{{ svc.note }}</span> }
                     </div>
                   </li>
                 }
               </ul>
             } @else {
-              <h2 id="hc-live">Live ecosystem endpoints</h2>
+              <h2 id="hc-live">{{ t('admin.health.live') }}</h2>
               @if (liveError()) {
-                <p class="muted">The live endpoint sweep could not be loaded. <button class="btn-link" type="button" (click)="loadLive()">Try again</button></p>
+                <p class="muted">{{ t('admin.health.liveFailed') }} <button class="btn-link" type="button" (click)="loadLive()">{{ t('common.actions.retry') }}</button></p>
               } @else {
-                <app-loading-state mode="inline" [compact]="true" title="Pinging ecosystem endpoints…" />
+                <app-loading-state mode="inline" [compact]="true" [title]="t('admin.health.pinging')" />
               }
             }
           </section>
@@ -166,6 +166,7 @@ type StatusFilter = 'all' | HealthStatus;
 })
 export class HealthComponent implements OnInit {
   private api = inject(HealthService);
+  readonly i18n = inject(I18nService);
 
   readonly report = signal<HealthReport | null>(null);
   readonly liveStatus = signal<EcosystemStatusReport | null>(null);
@@ -189,11 +190,24 @@ export class HealthComponent implements OnInit {
     return Array.from(byCategory.entries()).map(([category, items]) => ({ category, checks: items }));
   });
 
-  overallLabel(): string { const report = this.report(); return report?.errorCount ? 'Action required' : report?.warningCount ? 'Degraded' : 'All systems operational'; }
-  overallMessage(): string { const report = this.report(); return report?.errorCount ? `${report.errorCount} check(s) require attention.` : report?.warningCount ? `${report.warningCount} warning(s) should be reviewed.` : 'All diagnostic checks completed successfully.'; }
+  overallLabel(): string { const report = this.report(); return this.t(report?.errorCount ? 'admin.health.actionRequired' : report?.warningCount ? 'admin.health.degraded' : 'admin.health.allOperational'); }
+  overallMessage(): string { const report = this.report(); return report?.errorCount ? this.t('admin.health.errorsNeedAttention', { n: report.errorCount }) : report?.warningCount ? this.t('admin.health.warningsToReview', { n: report.warningCount }) : this.t('admin.health.allPassed'); }
 
   statusText(status: StatusFilter): string {
-    return status === 'error' ? 'Error' : status === 'warning' ? 'Warning' : status === 'ok' ? 'OK' : 'All';
+    return this.t(status === 'error' ? 'admin.health.status.error' : status === 'warning' ? 'admin.health.status.warning' : status === 'ok' ? 'admin.health.status.ok' : 'common.label.all');
+  }
+
+  /** The live sweep's status words (operational / degraded / down), in the active language. */
+  serviceStatus(status: string): string {
+    const key = status === 'operational' ? 'admin.health.status.operational' : status === 'degraded' ? 'admin.health.degraded' : status === 'down' ? 'admin.health.status.down' : '';
+    return key ? this.t(key) : status;
+  }
+
+  t(key: string, params?: Record<string, string | number>): string { return this.i18n.t(key, params); }
+
+  fmtDate(value: string): string {
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? '' : new Intl.DateTimeFormat(this.i18n.locale() === 'hi' ? 'hi-IN' : 'en-IN', { dateStyle: 'medium', timeStyle: 'medium' }).format(d);
   }
 
   ngOnInit(): void {
@@ -207,7 +221,7 @@ export class HealthComponent implements OnInit {
       next: (r) => { this.report.set(r); this.loading.set(false); },
       error: (err: HttpErrorResponse) => {
         this.loading.set(false);
-        this.error.set(typeof err.error?.error === 'string' ? err.error.error : 'Could not run health checks.');
+        this.error.set(typeof err.error?.error === 'string' ? err.error.error : this.t('admin.health.loadFailed'));
       },
     });
     this.loadLive();

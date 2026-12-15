@@ -1,9 +1,9 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from '../../core/services/auth.service';
+import { I18nService } from '../../core/services/i18n.service';
 import {
   ConfirmTwoFactorDeviceEnrollmentResponse,
   PasskeyListItem,
@@ -19,49 +19,49 @@ import { createPasskey, createPasskeyErrorMessage, isPasskeySupported, ServerCre
  */
 @Component({
   selector: 'app-security',
-  imports: [FormsModule, DatePipe],
+  imports: [FormsModule],
   template: `
     <div class="page">
       <header class="page-head">
-        <h1 class="page-title">Security &amp; 2FA</h1>
-        <p class="subtitle">Your password, authenticator devices and passkeys for this account.</p>
-        <ul class="overview" aria-label="Security overview">
-          <li><span class="status" [class.ok]="twoFactorEnabledView()" [class.warn]="!twoFactorEnabledView()">{{ twoFactorEnabledView() ? 'Two-factor on' : 'Two-factor off' }}</span></li>
-          <li><span class="status neutral">{{ twoFactorDevices().length }} authenticator{{ twoFactorDevices().length === 1 ? '' : 's' }}</span></li>
-          <li><span class="status neutral">{{ passkeys().length }} passkey{{ passkeys().length === 1 ? '' : 's' }}</span></li>
+        <h1 class="page-title">{{ t('admin.security.title') }}</h1>
+        <p class="subtitle">{{ t('admin.security.subtitle') }}</p>
+        <ul class="overview" [attr.aria-label]="t('admin.security.overview')">
+          <li><span class="status" [class.ok]="twoFactorEnabledView()" [class.warn]="!twoFactorEnabledView()">{{ twoFactorEnabledView() ? t('admin.security.twoFactorOn') : t('admin.security.twoFactorOff') }}</span></li>
+          <li><span class="status neutral">{{ t(twoFactorDevices().length === 1 ? 'admin.security.authenticatorCount.one' : 'admin.security.authenticatorCount.other', { n: twoFactorDevices().length }) }}</span></li>
+          <li><span class="status neutral">{{ t(passkeys().length === 1 ? 'admin.security.passkeyCount.one' : 'admin.security.passkeyCount.other', { n: passkeys().length }) }}</span></li>
         </ul>
       </header>
 
       <!-- Change password -->
       <section class="card" aria-labelledby="sec-pw-title">
-        <h2 id="sec-pw-title">Change password</h2>
+        <h2 id="sec-pw-title">{{ t('admin.security.changePassword') }}</h2>
         <div aria-live="polite">
           @if (pwMessage()) { <div class="banner" [class.ok]="pwOk()">{{ pwMessage() }}</div> }
         </div>
         <form class="form" (ngSubmit)="changePassword()" novalidate>
           <div class="field">
-            <label class="field-label" for="sec-cur">Current password <span class="req" aria-hidden="true">*</span></label>
+            <label class="field-label" for="sec-cur">{{ t('admin.security.currentPassword') }} <span class="req" aria-hidden="true">*</span></label>
             <input id="sec-cur" class="input" type="password" name="cur" autocomplete="current-password"
                    [(ngModel)]="currentPassword" [disabled]="pwLoading()" required />
           </div>
           <div class="field">
-            <label class="field-label" for="sec-new">New password <span class="req" aria-hidden="true">*</span></label>
+            <label class="field-label" for="sec-new">{{ t('admin.security.newPassword') }} <span class="req" aria-hidden="true">*</span></label>
             <input id="sec-new" class="input" type="password" name="new" autocomplete="new-password"
                    [(ngModel)]="newPassword" #newCtl="ngModel" [disabled]="pwLoading()" required
                    [attr.aria-invalid]="newCtl.touched && newPassword.length < 12" aria-describedby="sec-new-hint" />
-            <span id="sec-new-hint" class="hint" [class.field-error]="newCtl.touched && newPassword.length < 12">At least 12 characters ({{ newPassword.length }}/12).</span>
+            <span id="sec-new-hint" class="hint" [class.field-error]="newCtl.touched && newPassword.length < 12">{{ t('admin.security.passwordLengthHint', { min: 12, len: newPassword.length }) }}</span>
           </div>
           <div class="field">
-            <label class="field-label" for="sec-conf">Confirm new password <span class="req" aria-hidden="true">*</span></label>
+            <label class="field-label" for="sec-conf">{{ t('admin.security.confirmNewPassword') }} <span class="req" aria-hidden="true">*</span></label>
             <input id="sec-conf" class="input" type="password" name="conf" autocomplete="new-password"
                    [(ngModel)]="confirmPassword" #confCtl="ngModel" [disabled]="pwLoading()" required
                    [attr.aria-invalid]="confCtl.touched && confirmPassword !== newPassword" aria-describedby="sec-conf-err" />
-            @if (confCtl.touched && confirmPassword && confirmPassword !== newPassword) { <span id="sec-conf-err" class="field-error">The passwords don’t match.</span> }
+            @if (confCtl.touched && confirmPassword && confirmPassword !== newPassword) { <span id="sec-conf-err" class="field-error">{{ t('admin.security.passwordMismatch') }}</span> }
           </div>
           <div>
             <button class="btn-primary" [class.btn-spin]="pwLoading()" type="submit"
                     [disabled]="pwLoading() || !currentPassword || newPassword.length < 12 || newPassword !== confirmPassword">
-              {{ pwLoading() ? 'Saving…' : 'Update password' }}
+              {{ pwLoading() ? t('common.state.saving') : t('admin.security.updatePassword') }}
             </button>
           </div>
         </form>
@@ -70,70 +70,70 @@ import { createPasskey, createPasskeyErrorMessage, isPasskeySupported, ServerCre
       <!-- Two-factor -->
       <section class="card" aria-labelledby="sec-2fa-title">
         <div class="section-head">
-          <h2 id="sec-2fa-title">Two-factor authentication</h2>
-          <span class="count">{{ twoFactorDevices().length }} / {{ twoFactorMaxDevices() }} devices</span>
+          <h2 id="sec-2fa-title">{{ t('admin.security.twoFactorTitle') }}</h2>
+          <span class="count">{{ t('admin.security.deviceCount', { n: twoFactorDevices().length, max: twoFactorMaxDevices() }) }}</span>
         </div>
-        <p class="muted intro">A 6-digit code from an authenticator app is asked for after your password.</p>
+        <p class="muted intro">{{ t('admin.security.twoFactorIntro') }}</p>
         <div aria-live="polite">
           @if (twoFaMessage()) { <div class="banner" [class.ok]="twoFaOk()">{{ twoFaMessage() }}</div> }
         </div>
 
         @if (backupCodes(); as codes) {
           <div class="codes-box" role="region" aria-labelledby="sec-codes-title">
-            <p id="sec-codes-title" class="codes-title">Two-factor is enabled. Save these one-time backup codes now — they are shown once:</p>
+            <p id="sec-codes-title" class="codes-title">{{ t('admin.security.backupCodesTitle') }}</p>
             <ul class="codes">@for (c of codes; track c) { <li>{{ c }}</li> }</ul>
             <div class="code-actions">
               <button class="btn-secondary" type="button" (click)="copyCodes(codes)">
-                {{ copied() ? '✓ Copied' : 'Copy codes' }}
+                {{ copied() ? '✓ ' + t('admin.security.copied') : t('admin.security.copyCodes') }}
               </button>
-              <button class="btn-secondary" type="button" (click)="downloadCodes(codes)">Download .txt</button>
-              <span class="sr-only" aria-live="polite">{{ copied() ? 'Backup codes copied to the clipboard.' : '' }}</span>
+              <button class="btn-secondary" type="button" (click)="downloadCodes(codes)">{{ t('admin.security.downloadTxt') }}</button>
+              <span class="sr-only" aria-live="polite">{{ copied() ? t('admin.security.codesCopiedAria') : '' }}</span>
             </div>
-            <p class="hint">Store them in a password manager or print them. Each code works once if you lose your authenticator.</p>
+            <p class="hint">{{ t('admin.security.backupCodesHint') }}</p>
           </div>
         }
 
         @if (!twoFactorLoaded()) {
-          <p class="muted" role="status">Loading authenticator devices…</p>
+          <p class="muted" role="status">{{ t('admin.security.loadingDevices') }}</p>
         } @else if (twoFactorDevices().length > 0) {
-          <ul class="pk-list" aria-label="Authenticator devices">
+          <ul class="pk-list" [attr.aria-label]="t('admin.security.devicesAria')">
             @for (d of twoFactorDevices(); track d.id) {
               <li class="pk-row">
                 <span class="pk-icon" aria-hidden="true">📱</span>
                 <span class="pk-meta">
                   <strong>{{ d.name }}</strong>
-                  <small>{{ d.deviceType }} · added {{ d.createdAt | date:'mediumDate' }}@if (d.lastUsedAt) { · last used {{ d.lastUsedAt | date:'mediumDate' }} }</small>
+                  <small>{{ d.deviceType }} · {{ t('admin.security.addedOn', { date: fmtDay(d.createdAt) }) }}@if (d.lastUsedAt) { · {{ t('admin.security.lastUsedOn', { date: fmtDay(d.lastUsedAt) }) }} }</small>
                 </span>
 
                 @if (twoFactorRemovingId() !== d.id) {
                   <span class="pk-actions">
-                    <button class="btn-link" type="button" [attr.aria-expanded]="twoFactorDetailsId() === d.id" [attr.aria-label]="(twoFactorDetailsId() === d.id ? 'Hide details for ' : 'Show details for ') + d.name" (click)="toggleTwoFactorDetails(d.id)">
-                      {{ twoFactorDetailsId() === d.id ? 'Hide' : 'Details' }}
+                    <button class="btn-link" type="button" [attr.aria-expanded]="twoFactorDetailsId() === d.id" [attr.aria-label]="t(twoFactorDetailsId() === d.id ? 'admin.security.hideDetailsFor' : 'admin.security.showDetailsFor', { name: d.name })" (click)="toggleTwoFactorDetails(d.id)">
+                      {{ twoFactorDetailsId() === d.id ? t('common.actions.hide') : t('common.actions.details') }}
                     </button>
-                    <button class="btn-link danger" type="button" [disabled]="twoFaLoading()" [attr.aria-label]="'Remove ' + d.name" (click)="startRemoveTwoFactorDevice(d.id)">Remove</button>
+                    <button class="btn-link danger" type="button" [disabled]="twoFaLoading()" [attr.aria-label]="t('admin.security.removeNamed', { name: d.name })" (click)="startRemoveTwoFactorDevice(d.id)">{{ t('common.actions.remove') }}</button>
                   </span>
                 }
 
                 @if (twoFactorDetailsId() === d.id && twoFactorRemovingId() !== d.id) {
                   <dl class="pk-details">
-                    <dt>Type</dt><dd>{{ d.deviceType }}</dd>
-                    <dt>Registered from</dt><dd>{{ d.createdFromOrigin || 'Unknown origin' }}</dd>
-                    <dt>Device/browser</dt><dd>{{ d.createdFromDevice || 'Unknown device' }}</dd>
-                    <dt>Added</dt><dd>{{ d.createdAt | date:'medium' }}</dd>
-                    <dt>Last used</dt><dd>{{ d.lastUsedAt ? (d.lastUsedAt | date:'medium') : 'Never' }}</dd>
+                    <dt>{{ t('admin.security.detail.type') }}</dt><dd>{{ d.deviceType }}</dd>
+                    <dt>{{ t('admin.security.detail.registeredFrom') }}</dt><dd>{{ d.createdFromOrigin || t('admin.security.unknownOrigin') }}</dd>
+                    <dt>{{ t('admin.security.detail.deviceBrowser') }}</dt><dd>{{ d.createdFromDevice || t('admin.sessions.unknownDevice') }}</dd>
+                    <dt>{{ t('admin.security.detail.added') }}</dt><dd>{{ fmtDateTime(d.createdAt) }}</dd>
+                    <dt>{{ t('admin.security.detail.lastUsed') }}</dt><dd>{{ d.lastUsedAt ? fmtDateTime(d.lastUsedAt) : t('common.label.never') }}</dd>
                   </dl>
                 }
 
                 @if (twoFactorRemovingId() === d.id) {
                   <div class="pk-confirm">
-                    <label class="sr-only" for="sec-rm2fa">Confirm your password to remove {{ d.name }}</label>
+                    <label class="sr-only" for="sec-rm2fa">{{ t('admin.security.confirmToRemove', { name: d.name }) }}</label>
                     <input id="sec-rm2fa" class="input" type="password" name="rm2fa" autocomplete="current-password"
-                           placeholder="Confirm your password" [ngModelOptions]="{ standalone: true }"
+                           [placeholder]="t('admin.security.confirmPassword')" [ngModelOptions]="{ standalone: true }"
                            [(ngModel)]="twoFactorRemovePassword" [disabled]="twoFaLoading()" (keydown.escape)="cancelRemoveTwoFactorDevice()" />
                     <button class="btn-danger btn-sm" type="button" [disabled]="twoFaLoading() || !twoFactorRemovePassword" (click)="removeTwoFactorDevice(d.id)">
-                      {{ twoFaLoading() ? 'Removing…' : 'Remove' }}
+                      {{ twoFaLoading() ? t('admin.sessions.removing') : t('common.actions.remove') }}
                     </button>
-                    <button class="btn-link" type="button" [disabled]="twoFaLoading()" (click)="cancelRemoveTwoFactorDevice()">Cancel</button>
+                    <button class="btn-link" type="button" [disabled]="twoFaLoading()" (click)="cancelRemoveTwoFactorDevice()">{{ t('common.actions.cancel') }}</button>
                   </div>
                 }
               </li>
@@ -143,51 +143,51 @@ import { createPasskey, createPasskeyErrorMessage, isPasskeySupported, ServerCre
 
         @if (enroll(); as data) {
           <div class="enroll">
-            <p>Scan this QR code in your authenticator app, then enter the 6-digit code to register this device.</p>
-            <img class="qr" [src]="data.qrCodePngDataUrl" alt="Authenticator QR code" width="200" height="200" loading="lazy" decoding="async" />
-            <p class="secret">Or enter the key manually: <code>{{ data.secret }}</code></p>
+            <p>{{ t('admin.security.scanQr') }}</p>
+            <img class="qr" [src]="data.qrCodePngDataUrl" [alt]="t('admin.security.qrAlt')" width="200" height="200" loading="lazy" decoding="async" />
+            <p class="secret">{{ t('admin.security.manualKey') }} <code>{{ data.secret }}</code></p>
             <div class="enroll-grid">
               <div class="field">
-                <label class="field-label" for="sec-dname">Device name</label>
-                <input id="sec-dname" class="input" type="text" name="dname" maxlength="80" placeholder="e.g. iPhone Authenticator"
+                <label class="field-label" for="sec-dname">{{ t('admin.security.deviceName') }}</label>
+                <input id="sec-dname" class="input" type="text" name="dname" maxlength="80" [placeholder]="t('admin.security.deviceNamePlaceholder')"
                        [(ngModel)]="enrollDeviceName" [disabled]="twoFaLoading()" />
               </div>
               <div class="field">
-                <label class="field-label" for="sec-dtype">Device type</label>
-                <input id="sec-dtype" class="input" type="text" name="dtype" maxlength="60" placeholder="Authenticator App"
+                <label class="field-label" for="sec-dtype">{{ t('admin.security.deviceType') }}</label>
+                <input id="sec-dtype" class="input" type="text" name="dtype" maxlength="60" [placeholder]="t('admin.security.authenticatorApp')"
                        [(ngModel)]="enrollDeviceType" [disabled]="twoFaLoading()" />
               </div>
               <div class="field">
-                <label class="field-label" for="sec-code">6-digit code <span class="req" aria-hidden="true">*</span></label>
+                <label class="field-label" for="sec-code">{{ t('admin.security.sixDigitCode') }} <span class="req" aria-hidden="true">*</span></label>
                 <input id="sec-code" class="input code-input" type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8"
                        [(ngModel)]="enrollCode" [disabled]="twoFaLoading()" (keydown.enter)="confirmEnroll()" />
               </div>
             </div>
             <div class="code-actions">
               <button class="btn-primary" [class.btn-spin]="twoFaLoading()" type="button" [disabled]="twoFaLoading() || !enrollCode" (click)="confirmEnroll()">
-                {{ twoFaLoading() ? 'Confirming…' : (data.alreadyEnabled ? 'Register device' : 'Confirm &amp; enable') }}
+                {{ twoFaLoading() ? t('admin.security.confirming') : (data.alreadyEnabled ? t('admin.security.registerDevice') : t('admin.security.confirmEnable')) }}
               </button>
-              <button class="btn-secondary" type="button" [disabled]="twoFaLoading()" (click)="cancelEnroll()">Cancel</button>
+              <button class="btn-secondary" type="button" [disabled]="twoFaLoading()" (click)="cancelEnroll()">{{ t('common.actions.cancel') }}</button>
             </div>
           </div>
         } @else {
           @if (twoFactorDevices().length >= twoFactorMaxDevices()) {
-            <p class="muted">You’ve reached the limit of {{ twoFactorMaxDevices() }} authenticator devices. Remove one to add another.</p>
+            <p class="muted">{{ t('admin.security.deviceLimit', { max: twoFactorMaxDevices() }) }}</p>
           } @else if (twoFactorEnabledView()) {
             <!-- Adding a device to an account that already has 2FA reveals the account's existing
                  authenticator key, so it costs the password — the same bar as removing one. -->
             <div class="pk-confirm add">
-              <label class="sr-only" for="sec-add2fa">Confirm your password to add an authenticator device</label>
+              <label class="sr-only" for="sec-add2fa">{{ t('admin.security.confirmToAdd') }}</label>
               <input id="sec-add2fa" class="input" type="password" name="add2fa" autocomplete="current-password"
-                     placeholder="Confirm your password" [ngModelOptions]="{ standalone: true }"
+                     [placeholder]="t('admin.security.confirmPassword')" [ngModelOptions]="{ standalone: true }"
                      [(ngModel)]="enrollPassword" [disabled]="twoFaLoading()" (keydown.enter)="startEnroll()" />
               <button class="btn-primary" [class.btn-spin]="twoFaLoading()" type="button" [disabled]="twoFaLoading() || !enrollPassword" (click)="startEnroll()">
-                {{ twoFaLoading() ? 'Starting…' : 'Add authenticator device' }}
+                {{ twoFaLoading() ? t('admin.security.starting') : t('admin.security.addDevice') }}
               </button>
             </div>
           } @else {
             <button class="btn-primary" [class.btn-spin]="twoFaLoading()" type="button" [disabled]="twoFaLoading()" (click)="startEnroll()">
-              {{ twoFaLoading() ? 'Starting…' : 'Set up authenticator' }}
+              {{ twoFaLoading() ? t('admin.security.starting') : t('admin.security.setUp') }}
             </button>
           }
         }
@@ -195,14 +195,14 @@ import { createPasskey, createPasskeyErrorMessage, isPasskeySupported, ServerCre
         @if (twoFactorEnabledView()) {
           <div class="danger-zone">
             <div class="field">
-              <label class="field-label" for="sec-dpw">Disable all 2FA devices</label>
-              <input id="sec-dpw" class="input" type="password" name="dpw" autocomplete="current-password" placeholder="Confirm your password"
+              <label class="field-label" for="sec-dpw">{{ t('admin.security.disableAll') }}</label>
+              <input id="sec-dpw" class="input" type="password" name="dpw" autocomplete="current-password" [placeholder]="t('admin.security.confirmPassword')"
                      [(ngModel)]="disablePassword" [disabled]="twoFaLoading()" aria-describedby="sec-dpw-hint" />
-              <span id="sec-dpw-hint" class="hint">Removes every authenticator and backup code. Your account falls back to password-only sign-in.</span>
+              <span id="sec-dpw-hint" class="hint">{{ t('admin.security.disableHint') }}</span>
             </div>
             <div>
               <button class="btn-danger" type="button" [disabled]="twoFaLoading() || !disablePassword" (click)="disable()">
-                {{ twoFaLoading() ? 'Disabling…' : 'Disable 2FA' }}
+                {{ twoFaLoading() ? t('admin.security.disabling') : t('admin.security.disable') }}
               </button>
             </div>
           </div>
@@ -212,84 +212,83 @@ import { createPasskey, createPasskeyErrorMessage, isPasskeySupported, ServerCre
       <!-- Passkeys -->
       <section class="card" aria-labelledby="sec-pk-title">
         <div class="section-head">
-          <h2 id="sec-pk-title">Passkeys</h2>
-          <span class="count">{{ passkeys().length }} / {{ maxPasskeys() }} devices</span>
+          <h2 id="sec-pk-title">{{ t('admin.security.passkeys') }}</h2>
+          <span class="count">{{ t('admin.security.deviceCount', { n: passkeys().length, max: maxPasskeys() }) }}</span>
         </div>
-        <p class="muted intro">Sign in with your fingerprint, face, or device PIN — no password or code to type.
-          A passkey is tied to this device (or synced by your password manager) and can't be phished.</p>
+        <p class="muted intro">{{ t('admin.security.passkeyIntro') }}</p>
 
         <div aria-live="polite">
           @if (passkeyMessage()) { <div class="banner" [class.ok]="passkeyOk()">{{ passkeyMessage() }}</div> }
         </div>
 
         @if (!passkeysLoaded()) {
-          <p class="muted" role="status">Loading passkeys…</p>
+          <p class="muted" role="status">{{ t('admin.security.loadingPasskeys') }}</p>
         } @else if (passkeys().length) {
-          <ul class="pk-list" aria-label="Passkeys">
+          <ul class="pk-list" [attr.aria-label]="t('admin.security.passkeys')">
             @for (pk of passkeys(); track pk.id) {
               <li class="pk-row">
                 <span class="pk-icon" aria-hidden="true">🔑</span>
                 <span class="pk-meta">
-                  <strong>{{ pk.name || 'Passkey' }}</strong>
-                  <small>Added {{ pk.createdAt | date:'mediumDate' }}@if (pk.lastUsedAt) { · last used {{ pk.lastUsedAt | date:'mediumDate' }} }@if (pk.isBackedUp) { · synced }</small>
+                  <strong>{{ pk.name || t('admin.security.passkey') }}</strong>
+                  <small>{{ t('admin.security.addedOn', { date: fmtDay(pk.createdAt) }) }}@if (pk.lastUsedAt) { · {{ t('admin.security.lastUsedOn', { date: fmtDay(pk.lastUsedAt) }) }} }@if (pk.isBackedUp) { · {{ t('admin.security.synced') }} }</small>
                 </span>
                 @if (removingId() !== pk.id) {
                   <span class="pk-actions">
-                    <button class="btn-link" type="button" [attr.aria-expanded]="expandedId() === pk.id" [attr.aria-label]="(expandedId() === pk.id ? 'Hide details for ' : 'Show details for ') + (pk.name || 'passkey')" (click)="toggleDetails(pk)">
-                      {{ expandedId() === pk.id ? 'Hide' : 'Details' }}
+                    <button class="btn-link" type="button" [attr.aria-expanded]="expandedId() === pk.id" [attr.aria-label]="t(expandedId() === pk.id ? 'admin.security.hideDetailsFor' : 'admin.security.showDetailsFor', { name: pk.name || t('admin.security.passkey') })" (click)="toggleDetails(pk)">
+                      {{ expandedId() === pk.id ? t('common.actions.hide') : t('common.actions.details') }}
                     </button>
-                    <button class="btn-link danger" type="button" [disabled]="passkeyBusy()" [attr.aria-label]="'Remove ' + (pk.name || 'passkey')" (click)="startRemove(pk)">Remove</button>
+                    <button class="btn-link danger" type="button" [disabled]="passkeyBusy()" [attr.aria-label]="t('admin.security.removeNamed', { name: pk.name || t('admin.security.passkey') })" (click)="startRemove(pk)">{{ t('common.actions.remove') }}</button>
                   </span>
                 }
                 @if (expandedId() === pk.id && removingId() !== pk.id) {
                   <dl class="pk-details">
-                    <dt>Type</dt><dd>{{ deviceType(pk) }}</dd>
-                    <dt>Device label</dt><dd>{{ pk.name || 'Unnamed device' }}</dd>
-                    <dt>Sign-in sync</dt><dd>{{ pk.isBackedUp ? 'Synced across your devices' : 'This device only' }}</dd>
-                    <dt>Registered from</dt><dd>{{ pk.createdFromOrigin || 'Unknown origin' }}</dd>
-                    <dt>Device/browser</dt><dd>{{ pk.createdFromDevice || 'Unknown device' }}</dd>
-                    <dt>Transports</dt><dd>{{ pk.transports.length ? pk.transports.join(', ') : '—' }}</dd>
-                    <dt>Added</dt><dd>{{ pk.createdAt | date:'medium' }}</dd>
-                    <dt>Last used</dt><dd>{{ pk.lastUsedAt ? (pk.lastUsedAt | date:'medium') : 'Never' }}</dd>
-                    <dt>Credential</dt><dd class="mono">{{ pk.id.slice(0, 10) }}…</dd>
+                    <dt>{{ t('admin.security.detail.type') }}</dt><dd>{{ deviceType(pk) }}</dd>
+                    <dt>{{ t('admin.security.detail.deviceLabel') }}</dt><dd>{{ pk.name || t('admin.security.unnamedDevice') }}</dd>
+                    <dt>{{ t('admin.security.detail.sync') }}</dt><dd>{{ pk.isBackedUp ? t('admin.security.syncedAcross') : t('admin.security.thisDeviceOnly') }}</dd>
+                    <dt>{{ t('admin.security.detail.registeredFrom') }}</dt><dd>{{ pk.createdFromOrigin || t('admin.security.unknownOrigin') }}</dd>
+                    <dt>{{ t('admin.security.detail.deviceBrowser') }}</dt><dd>{{ pk.createdFromDevice || t('admin.sessions.unknownDevice') }}</dd>
+                    <dt>{{ t('admin.security.detail.transports') }}</dt><dd>{{ pk.transports.length ? pk.transports.join(', ') : '—' }}</dd>
+                    <dt>{{ t('admin.security.detail.added') }}</dt><dd>{{ fmtDateTime(pk.createdAt) }}</dd>
+                    <dt>{{ t('admin.security.detail.lastUsed') }}</dt><dd>{{ pk.lastUsedAt ? fmtDateTime(pk.lastUsedAt) : t('common.label.never') }}</dd>
+                    <dt>{{ t('admin.security.detail.credential') }}</dt><dd class="mono">{{ pk.id.slice(0, 10) }}…</dd>
                   </dl>
                 }
                 @if (removingId() === pk.id) {
                   <div class="pk-confirm">
-                    <label class="sr-only" for="sec-rmpw">Confirm your password to remove {{ pk.name || 'this passkey' }}</label>
+                    <label class="sr-only" for="sec-rmpw">{{ t('admin.security.confirmToRemove', { name: pk.name || t('admin.security.thisPasskey') }) }}</label>
                     <input id="sec-rmpw" class="input" type="password" name="rmpw" autocomplete="current-password"
-                           placeholder="Confirm your password" [ngModelOptions]="{ standalone: true }"
+                           [placeholder]="t('admin.security.confirmPassword')" [ngModelOptions]="{ standalone: true }"
                            [(ngModel)]="removePassword" [disabled]="passkeyBusy()" (keydown.escape)="cancelRemove()" />
                     <button class="btn-danger btn-sm" type="button" [disabled]="passkeyBusy() || !removePassword" (click)="confirmRemove(pk)">
-                      {{ passkeyBusy() ? 'Removing…' : 'Remove' }}
+                      {{ passkeyBusy() ? t('admin.sessions.removing') : t('common.actions.remove') }}
                     </button>
-                    <button class="btn-link" type="button" [disabled]="passkeyBusy()" (click)="cancelRemove()">Cancel</button>
+                    <button class="btn-link" type="button" [disabled]="passkeyBusy()" (click)="cancelRemove()">{{ t('common.actions.cancel') }}</button>
                   </div>
                 }
               </li>
             }
           </ul>
         } @else {
-          <p class="empty-line">No passkeys yet.</p>
+          <p class="empty-line">{{ t('admin.security.noPasskeys') }}</p>
         }
 
         @if (passkeySupported) {
           @if (passkeys().length >= maxPasskeys()) {
-            <p class="muted">You’ve reached the limit of {{ maxPasskeys() }} passkeys. Remove one to add another.</p>
+            <p class="muted">{{ t('admin.security.passkeyLimit', { max: maxPasskeys() }) }}</p>
           } @else {
             <div class="pk-add">
               <div class="field grow">
-                <label class="field-label" for="sec-pkname">Name for this device <span class="opt">(optional)</span></label>
-                <input id="sec-pkname" class="input" type="text" name="pkname" maxlength="60" placeholder="e.g. MacBook Touch ID"
+                <label class="field-label" for="sec-pkname">{{ t('admin.security.passkeyName') }} <span class="opt">({{ t('common.label.optional') }})</span></label>
+                <input id="sec-pkname" class="input" type="text" name="pkname" maxlength="60" [placeholder]="t('admin.security.passkeyNamePlaceholder')"
                        [(ngModel)]="newPasskeyName" [disabled]="passkeyBusy()" />
               </div>
               <button class="btn-primary" [class.btn-spin]="passkeyBusy()" type="button" [disabled]="passkeyBusy()" (click)="addPasskey()">
-                {{ passkeyBusy() ? 'Waiting for device…' : 'Add a passkey' }}
+                {{ passkeyBusy() ? t('admin.security.waitingForDevice') : t('admin.security.addPasskey') }}
               </button>
             </div>
           }
         } @else {
-          <p class="muted">This browser doesn’t support passkeys.</p>
+          <p class="muted">{{ t('admin.security.passkeyUnsupported') }}</p>
         }
       </section>
     </div>
@@ -345,6 +344,23 @@ import { createPasskey, createPasskeyErrorMessage, isPasskeySupported, ServerCre
 })
 export class SecurityComponent implements OnInit {
   private auth = inject(AuthService);
+  readonly i18n = inject(I18nService);
+
+  t(key: string, params?: Record<string, string | number>): string { return this.i18n.t(key, params); }
+
+  private intlLocale(): string { return this.i18n.locale() === 'hi' ? 'hi-IN' : 'en-IN'; }
+
+  /** A calendar day in the active language. */
+  fmtDay(value: string | null | undefined): string { return this.format(value, { dateStyle: 'medium' }); }
+
+  /** Date and time in the active language. */
+  fmtDateTime(value: string | null | undefined): string { return this.format(value, { dateStyle: 'medium', timeStyle: 'medium' }); }
+
+  private format(value: string | null | undefined, options: Intl.DateTimeFormatOptions): string {
+    if (!value) return '';
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? '' : new Intl.DateTimeFormat(this.intlLocale(), options).format(d);
+  }
 
   readonly enabled = computed(() => !!this.auth.user()?.twoFactorEnabled);
 
@@ -367,7 +383,7 @@ export class SecurityComponent implements OnInit {
   readonly enroll = signal<StartTwoFactorDeviceEnrollmentResponse | null>(null);
   enrollCode = '';
   enrollDeviceName = '';
-  enrollDeviceType = 'Authenticator App';
+  enrollDeviceType = this.t('admin.security.authenticatorApp');
   disablePassword = '';
   readonly backupCodes = signal<string[] | null>(null);
   readonly copied = signal(false);
@@ -392,13 +408,13 @@ export class SecurityComponent implements OnInit {
       next: () => {
         this.pwLoading.set(false);
         this.pwOk.set(true);
-        this.pwMessage.set('Password updated.');
+        this.pwMessage.set(this.t('admin.security.passwordUpdated'));
         this.currentPassword = this.newPassword = this.confirmPassword = '';
       },
       error: (err: HttpErrorResponse) => {
         this.pwLoading.set(false);
         this.pwOk.set(false);
-        this.pwMessage.set(this.messageFrom(err, 'Could not change password.'));
+        this.pwMessage.set(this.messageFrom(err, this.t('admin.security.passwordFailed')));
       },
     });
   }
@@ -415,9 +431,9 @@ export class SecurityComponent implements OnInit {
         this.enrollPassword = '';
         this.enrollCode = '';
         this.enrollDeviceName = '';
-        this.enrollDeviceType = 'Authenticator App';
+        this.enrollDeviceType = this.t('admin.security.authenticatorApp');
       },
-      error: (err: HttpErrorResponse) => { this.twoFaLoading.set(false); this.setTwoFaError(err, 'Could not start enrollment.'); },
+      error: (err: HttpErrorResponse) => { this.twoFaLoading.set(false); this.setTwoFaError(err, this.t('admin.security.enrollStartFailed')); },
     });
   }
 
@@ -435,15 +451,15 @@ export class SecurityComponent implements OnInit {
         this.enroll.set(null);
         this.enrollCode = '';
         this.enrollDeviceName = '';
-        this.enrollDeviceType = 'Authenticator App';
+        this.enrollDeviceType = this.t('admin.security.authenticatorApp');
         this.backupCodes.set(res.backupCodes ?? null);
         this.twoFactorEnabledView.set(res.twoFactorEnabled);
         this.loadTwoFactorDevices();
         this.loadTwoFactorCapabilities();
         this.twoFaOk.set(true);
-        this.twoFaMessage.set('Authenticator device registered.');
+        this.twoFaMessage.set(this.t('admin.security.deviceRegistered'));
       },
-      error: (err: HttpErrorResponse) => { this.twoFaLoading.set(false); this.setTwoFaError(err, 'The code did not match.'); },
+      error: (err: HttpErrorResponse) => { this.twoFaLoading.set(false); this.setTwoFaError(err, this.t('admin.security.codeMismatch')); },
     });
   }
 
@@ -452,7 +468,7 @@ export class SecurityComponent implements OnInit {
     this.enrollPassword = '';
     this.enrollCode = '';
     this.enrollDeviceName = '';
-    this.enrollDeviceType = 'Authenticator App';
+    this.enrollDeviceType = this.t('admin.security.authenticatorApp');
   }
 
   disable(): void {
@@ -468,9 +484,9 @@ export class SecurityComponent implements OnInit {
         this.twoFactorDevices.set([]);
         this.loadTwoFactorCapabilities();
         this.twoFaOk.set(true);
-        this.twoFaMessage.set('Two-factor disabled.');
+        this.twoFaMessage.set(this.t('admin.security.twoFactorDisabled'));
       },
-      error: (err: HttpErrorResponse) => { this.twoFaLoading.set(false); this.setTwoFaError(err, 'Could not disable 2FA.'); },
+      error: (err: HttpErrorResponse) => { this.twoFaLoading.set(false); this.setTwoFaError(err, this.t('admin.security.disableFailed')); },
     });
   }
 
@@ -517,11 +533,11 @@ export class SecurityComponent implements OnInit {
         this.loadTwoFactorDevices();
         this.loadTwoFactorCapabilities();
         this.twoFaOk.set(true);
-        this.twoFaMessage.set('Authenticator device removed.');
+        this.twoFaMessage.set(this.t('admin.security.deviceRemoved'));
       },
       error: (err: HttpErrorResponse) => {
         this.twoFaLoading.set(false);
-        this.setTwoFaError(err, 'Could not remove authenticator device.');
+        this.setTwoFaError(err, this.t('admin.security.deviceRemoveFailed'));
       },
     });
   }
@@ -536,9 +552,9 @@ export class SecurityComponent implements OnInit {
 
   /** Download the backup codes as a plain-text file the user keeps offline. */
   downloadCodes(codes: string[]): void {
-    const account = this.auth.user()?.email ?? this.auth.user()?.username ?? 'your account';
-    const body = `Two-factor backup codes for ${account}\n`
-      + `Each code can be used once if you lose access to your authenticator app.\n\n`
+    const account = this.auth.user()?.email ?? this.auth.user()?.username ?? this.t('admin.security.yourAccount');
+    const body = this.t('admin.security.codesFileHeading', { account }) + '\n'
+      + this.t('admin.security.codesFileNote') + '\n\n'
       + codes.join('\n') + '\n';
     const url = URL.createObjectURL(new Blob([body], { type: 'text/plain' }));
     const link = document.createElement('a');
@@ -576,10 +592,10 @@ export class SecurityComponent implements OnInit {
   /** A friendly device label derived from the credential's transports. */
   deviceType(pk: PasskeyListItem): string {
     const t = pk.transports ?? [];
-    if (t.includes('internal')) return 'This device (fingerprint / face / PIN)';
-    if (t.includes('hybrid')) return 'Phone or tablet';
-    if (t.includes('usb') || t.includes('nfc') || t.includes('ble')) return 'Security key';
-    return 'Passkey';
+    if (t.includes('internal')) return this.t('admin.security.type.internal');
+    if (t.includes('hybrid')) return this.t('admin.security.type.hybrid');
+    if (t.includes('usb') || t.includes('nfc') || t.includes('ble')) return this.t('admin.security.type.securityKey');
+    return this.t('admin.security.passkey');
   }
 
   loadPasskeys(): void {
@@ -609,12 +625,12 @@ export class SecurityComponent implements OnInit {
       this.loadPasskeyCapabilities();
       this.newPasskeyName = '';
       this.passkeyOk.set(true);
-      this.passkeyMessage.set('Passkey added.');
+      this.passkeyMessage.set(this.t('admin.security.passkeyAdded'));
     } catch (err) {
       this.passkeyOk.set(false);
       this.passkeyMessage.set(err instanceof HttpErrorResponse
-        ? this.messageFrom(err, 'Could not add the passkey.')
-        : createPasskeyErrorMessage(err, 'Could not add the passkey.'));
+        ? this.messageFrom(err, this.t('admin.security.passkeyAddFailed'))
+        : this.passkeyError(err));
     } finally {
       this.passkeyBusy.set(false);
     }
@@ -644,14 +660,24 @@ export class SecurityComponent implements OnInit {
         this.loadPasskeyCapabilities();
         this.cancelRemove();
         this.passkeyOk.set(true);
-        this.passkeyMessage.set('Passkey removed.');
+        this.passkeyMessage.set(this.t('admin.security.passkeyRemoved'));
       },
       error: (err: HttpErrorResponse) => {
         this.passkeyBusy.set(false);
         this.passkeyOk.set(false);
-        this.passkeyMessage.set(this.messageFrom(err, 'Could not remove the passkey.'));
+        this.passkeyMessage.set(this.messageFrom(err, this.t('admin.security.passkeyRemoveFailed')));
       },
     });
+  }
+
+  /** The browser's WebAuthn failures, in the active language; anything else keeps the shared wording. */
+  private passkeyError(err: unknown): string {
+    if (err instanceof DOMException) {
+      if (err.name === 'NotAllowedError' || err.name === 'AbortError') return this.t('admin.security.passkeyDismissed');
+      if (err.name === 'InvalidStateError') return this.t('admin.security.passkeyExists');
+      if (err.name === 'SecurityError') return this.t('admin.security.passkeyOriginBlocked');
+    }
+    return createPasskeyErrorMessage(err, this.t('admin.security.passkeyAddFailed'));
   }
 
   private messageFrom(err: HttpErrorResponse, fallback: string): string {

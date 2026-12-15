@@ -1,10 +1,10 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink, ActivatedRoute } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { BrandDataTableComponent, BrandModalComponent, BrandTableColumn } from '@keshavsingh3197/web-ui';
 import { RbacService } from '../../core/services/rbac.service';
+import { I18nService } from '../../core/services/i18n.service';
 import { scopedRoleKeys } from '../../core/services/rbac-scope.util';
 import {
   CustomRoleView,
@@ -27,21 +27,21 @@ const ADMIN_WEBSITE_KEY = 'admin';
  */
 @Component({
   selector: 'app-roles',
-  imports: [FormsModule, DatePipe, RouterLink, BrandDataTableComponent, BrandModalComponent, LoadingStateComponent],
+  imports: [FormsModule, RouterLink, BrandDataTableComponent, BrandModalComponent, LoadingStateComponent],
   template: `
     <div class="page">
       <header class="page-head">
         <div>
-          <h1 class="page-title">Roles &amp; permissions</h1>
-          <p class="subtitle">Custom roles bundle the pages, actions and websites a person can use. Assign them to users directly or through groups.</p>
+          <h1 class="page-title">{{ t('admin.roles.title') }}</h1>
+          <p class="subtitle">{{ t('admin.roles.subtitle') }}</p>
         </div>
-        <button class="btn-primary" type="button" (click)="startCreate()">+ New role</button>
+        <button class="btn-primary" type="button" (click)="startCreate()">+ {{ t('admin.roles.new') }}</button>
       </header>
 
       @if (appFilter(); as app) {
         <div class="scope-chip">
-          <span>Scoped to website: <strong>{{ app }}</strong></span>
-          <a routerLink="/roles" aria-label="Clear website scope">Clear</a>
+          <span>{{ t('admin.rbac.scopedTo') }} <strong>{{ app }}</strong></span>
+          <a routerLink="/roles" [attr.aria-label]="t('admin.rbac.clearScope')">{{ t('common.actions.clear') }}</a>
         </div>
       }
 
@@ -49,40 +49,40 @@ const ADMIN_WEBSITE_KEY = 'admin';
         @if (message()) {
           <div class="banner" [class.ok]="ok()">
             <span class="grow">{{ message() }}</span>
-            <button class="btn-link dismiss" type="button" aria-label="Dismiss message" (click)="message.set(null)">✕</button>
+            <button class="btn-link dismiss" type="button" [attr.aria-label]="t('common.actions.dismissMessage')" (click)="message.set(null)">✕</button>
           </div>
         }
-        @if (catalogError()) { <div class="banner warn">{{ catalogError() }}</div> }
+        @if (catalogError()) { <div class="banner warn">{{ t('admin.roles.catalogFailed') }}</div> }
       </div>
 
-      <brand-modal [open]="showForm()" [heading]="editId() ? 'Edit role' : 'New role'" (closed)="cancel()">
+      <brand-modal [open]="showForm()" [heading]="editId() ? t('admin.roles.edit') : t('admin.roles.new')" (closed)="cancel()">
         <form (ngSubmit)="save()" novalidate>
           <div class="grid">
             <div class="field">
-              <label class="field-label" for="r-key">Key (slug) <span class="req" aria-hidden="true">*</span></label>
+              <label class="field-label" for="r-key">{{ t('admin.roles.keySlug') }} <span class="req" aria-hidden="true">*</span></label>
               <input id="r-key" class="input mono" type="text" name="fKey" autocomplete="off" spellcheck="false" [(ngModel)]="fKey" [disabled]="!!editId()" required aria-describedby="r-key-hint" />
-              <span id="r-key-hint" class="hint">{{ editId() ? 'The key cannot be changed once a role exists.' : 'A short, stable identifier, e.g. blog-editor.' }}</span>
+              <span id="r-key-hint" class="hint">{{ editId() ? t('admin.roles.keyLocked') : t('admin.roles.keyHint') }}</span>
             </div>
             <div class="field">
-              <label class="field-label" for="r-name">Name <span class="req" aria-hidden="true">*</span></label>
+              <label class="field-label" for="r-name">{{ t('common.label.name') }} <span class="req" aria-hidden="true">*</span></label>
               <input id="r-name" class="input" type="text" name="fName" [(ngModel)]="fName" #fNameCtl="ngModel" required
                      [attr.aria-invalid]="fNameCtl.touched && !fName.trim()" aria-describedby="r-name-err" />
-              @if (fNameCtl.touched && !fName.trim()) { <span id="r-name-err" class="field-error">Name is required.</span> }
+              @if (fNameCtl.touched && !fName.trim()) { <span id="r-name-err" class="field-error">{{ t('common.validation.nameRequired') }}</span> }
             </div>
             <div class="field wide">
-              <label class="field-label" for="r-desc">Description <span class="opt">(optional)</span></label>
+              <label class="field-label" for="r-desc">{{ t('common.label.description') }} <span class="opt">({{ t('common.label.optional') }})</span></label>
               <input id="r-desc" class="input" type="text" name="fDesc" [(ngModel)]="fDesc" />
             </div>
           </div>
 
           <div class="configurator">
-            <h3 class="section-label">Configure a website</h3>
+            <h3 class="section-label">{{ t('admin.roles.configureWebsite') }}</h3>
             <div class="field picker">
-              <label class="field-label" for="r-site">Website</label>
+              <label class="field-label" for="r-site">{{ t('admin.roles.website') }}</label>
               <select id="r-site" class="input" name="siteKey" [(ngModel)]="pickedSite" (ngModelChange)="onPickSite($event)">
-                <option value="">Select a website…</option>
+                <option value="">{{ t('admin.roles.selectWebsite') }}</option>
                 @for (w of websiteOptions(); track w.key) {
-                  <option [value]="w.key">{{ w.name }}{{ fGrants.has(w.key) ? ' (configured)' : '' }}</option>
+                  <option [value]="w.key">{{ w.name }}{{ fGrants.has(w.key) ? ' (' + t('admin.roles.configured') + ')' : '' }}</option>
                 }
               </select>
             </div>
@@ -91,7 +91,7 @@ const ADMIN_WEBSITE_KEY = 'admin';
               <div class="site-perms">
                 @if (pickedSite === adminKey) {
                   <fieldset class="chips">
-                    <legend>Pages</legend>
+                    <legend>{{ t('admin.roles.pages') }}</legend>
                     @for (p of adminPages(); track p.key) {
                       <label class="chk" [title]="p.description">
                         <input type="checkbox" [checked]="pickedPermissions.has(p.key)" (change)="togglePermission(p.key)" /> {{ p.label }}
@@ -99,7 +99,7 @@ const ADMIN_WEBSITE_KEY = 'admin';
                     }
                   </fieldset>
                   <fieldset class="chips">
-                    <legend>Actions</legend>
+                    <legend>{{ t('common.label.actions') }}</legend>
                     @for (p of adminActions(); track p.key) {
                       <label class="chk" [title]="p.description">
                         <input type="checkbox" [checked]="pickedPermissions.has(p.key)" (change)="togglePermission(p.key)" /> {{ p.label }}
@@ -108,7 +108,7 @@ const ADMIN_WEBSITE_KEY = 'admin';
                   </fieldset>
                 } @else {
                   <fieldset class="chips">
-                    <legend>Permissions on {{ siteName(pickedSite) }}</legend>
+                    <legend>{{ t('admin.roles.permissionsOn', { site: siteName(pickedSite) }) }}</legend>
                     @for (p of siteActions(); track p.key) {
                       <label class="chk" [title]="p.description">
                         <input type="checkbox" [checked]="pickedPermissions.has(p.key)" (change)="togglePermission(p.key)" /> {{ p.label }}
@@ -118,7 +118,7 @@ const ADMIN_WEBSITE_KEY = 'admin';
                 }
                 <div>
                   <button class="btn-secondary" type="button" [disabled]="!pickedPermissions.size" (click)="addGrant()">
-                    {{ fGrants.has(pickedSite) ? 'Update this site' : 'Add this site' }}
+                    {{ fGrants.has(pickedSite) ? t('admin.roles.updateSite') : t('admin.roles.addSite') }}
                   </button>
                 </div>
               </div>
@@ -126,21 +126,21 @@ const ADMIN_WEBSITE_KEY = 'admin';
           </div>
 
           <section class="section" aria-labelledby="r-configured">
-            <h3 class="section-label" id="r-configured">Configured websites ({{ fGrantList().length }})</h3>
+            <h3 class="section-label" id="r-configured">{{ t('admin.roles.configuredWebsites', { n: fGrantList().length }) }}</h3>
             <div class="grant-list">
               @for (g of fGrantList(); track g.websiteKey) {
                 <div class="grant-card">
                   <div class="grant-head">
                     <strong class="grow">{{ siteName(g.websiteKey) }}</strong>
-                    <button class="btn-link" type="button" [attr.aria-label]="'Edit permissions for ' + siteName(g.websiteKey)" (click)="editGrant(g)">Edit</button>
-                    <button class="btn-link danger" type="button" [attr.aria-label]="'Remove ' + siteName(g.websiteKey) + ' from this role'" (click)="removeGrant(g.websiteKey)">Remove</button>
+                    <button class="btn-link" type="button" [attr.aria-label]="t('admin.roles.editPermsAria', { site: siteName(g.websiteKey) })" (click)="editGrant(g)">{{ t('common.actions.edit') }}</button>
+                    <button class="btn-link danger" type="button" [attr.aria-label]="t('admin.roles.removeSiteAria', { site: siteName(g.websiteKey) })" (click)="removeGrant(g.websiteKey)">{{ t('common.actions.remove') }}</button>
                   </div>
                   <div class="grant-perms">
                     @for (p of g.permissions; track p) { <span class="badge">{{ permissionLabel(p) }}</span> }
                   </div>
                 </div>
               }
-              @if (!fGrantList().length) { <p class="muted-inline">No websites configured yet — pick one above.</p> }
+              @if (!fGrantList().length) { <p class="muted-inline">{{ t('admin.roles.noneConfigured') }}</p> }
             </div>
           </section>
 
@@ -148,39 +148,39 @@ const ADMIN_WEBSITE_KEY = 'admin';
 
           <div class="form-actions">
             <button class="btn-primary" [class.btn-spin]="busy()" type="submit" [disabled]="busy() || !fKey.trim() || !fName.trim()">
-              {{ busy() ? 'Saving…' : (editId() ? 'Save role' : 'Create role') }}
+              {{ busy() ? t('common.state.saving') : (editId() ? t('admin.roles.save') : t('admin.roles.create')) }}
             </button>
-            <button class="btn-secondary" type="button" (click)="cancel()">Cancel</button>
+            <button class="btn-secondary" type="button" (click)="cancel()">{{ t('common.actions.cancel') }}</button>
           </div>
         </form>
       </brand-modal>
 
       @if (loading()) {
-        <app-loading-state mode="table" [count]="4" title="Loading roles…" />
+        <app-loading-state mode="table" [count]="4" [title]="t('admin.roles.loading')" />
       } @else if (loadError()) {
         <div class="card state" role="alert">
-          <strong>Roles could not be loaded.</strong>
+          <strong>{{ t('admin.roles.loadFailed') }}</strong>
           <span class="muted">{{ loadError() }}</span>
-          <button class="btn-secondary" type="button" (click)="reload()">Try again</button>
+          <button class="btn-secondary" type="button" (click)="reload()">{{ t('common.actions.retry') }}</button>
         </div>
       } @else {
-        <brand-data-table [columns]="columns" [rows]="visibleRoles()" [trackBy]="trackById"
-                           searchPlaceholder="Search roles…">
+        <brand-data-table [columns]="columns()" [rows]="visibleRoles()" [trackBy]="trackById"
+                           [searchPlaceholder]="t('admin.roles.search')">
           <ng-template let-r>
             <tr [class.open]="viewId() === r.id">
               <td>
-                <span class="name-cell"><strong>{{ r.name }}</strong> @if (r.isSystem) { <span class="badge neutral">System</span> }</span>
+                <span class="name-cell"><strong>{{ r.name }}</strong> @if (r.isSystem) { <span class="badge neutral">{{ t('admin.roles.system') }}</span> }</span>
                 @if (r.description) { <span class="desc">{{ r.description }}</span> }
               </td>
               <td><code>{{ r.key }}</code></td>
               <td class="num">{{ r.websiteGrants.length }}</td>
-              <td class="when">{{ r.updatedAt | date:'short' }}</td>
+              <td class="when">{{ fmtDate(r.updatedAt) }}</td>
               <td class="row-actions">
                 <button class="btn-link" type="button" [attr.aria-expanded]="viewId() === r.id" [attr.aria-controls]="'role-view-' + r.id"
-                        [attr.aria-label]="(viewId() === r.id ? 'Hide access for ' : 'View access for ') + r.name" (click)="toggleView(r)">{{ viewId() === r.id ? 'Hide' : 'View' }}</button>
+                        [attr.aria-label]="t(viewId() === r.id ? 'admin.rbac.hideAccessAria' : 'admin.rbac.viewAccessAria', { name: r.name })" (click)="toggleView(r)">{{ viewId() === r.id ? t('common.actions.hide') : t('common.actions.view') }}</button>
                 @if (!r.isSystem) {
-                  <button class="btn-link" type="button" [attr.aria-label]="'Edit role ' + r.name" (click)="startEdit(r)">Edit</button>
-                  <button class="btn-link danger" type="button" [disabled]="busy()" [attr.aria-label]="'Delete role ' + r.name" (click)="remove(r)">Delete</button>
+                  <button class="btn-link" type="button" [attr.aria-label]="t('admin.roles.editAria', { name: r.name })" (click)="startEdit(r)">{{ t('common.actions.edit') }}</button>
+                  <button class="btn-link danger" type="button" [disabled]="busy()" [attr.aria-label]="t('admin.roles.deleteAria', { name: r.name })" (click)="remove(r)">{{ t('common.actions.delete') }}</button>
                 }
               </td>
             </tr>
@@ -195,13 +195,13 @@ const ADMIN_WEBSITE_KEY = 'admin';
                       </div>
                     </div>
                   }
-                  @if (!r.websiteGrants.length) { <span class="muted-inline">No website access configured.</span> }
+                  @if (!r.websiteGrants.length) { <span class="muted-inline">{{ t('admin.roles.noAccess') }}</span> }
                 </div>
               </td></tr>
             }
           </ng-template>
           <span table-empty>
-            @if (roles().length) { No roles match these filters. } @else { No roles yet — create one with “New role”. }
+            @if (roles().length) { {{ t('admin.roles.emptyFiltered') }} } @else { {{ t('admin.roles.empty') }} }
           </span>
         </brand-data-table>
       }
@@ -252,6 +252,7 @@ const ADMIN_WEBSITE_KEY = 'admin';
 })
 export class RolesComponent implements OnInit {
   private api = inject(RbacService);
+  readonly i18n = inject(I18nService);
   private route = inject(ActivatedRoute);
   private readonly focus = new FocusReturn();
   readonly adminKey = ADMIN_WEBSITE_KEY;
@@ -270,7 +271,7 @@ export class RolesComponent implements OnInit {
   readonly websites = signal<WebsiteAccessOption[]>([]);
   readonly loading = signal(true);
   readonly loadError = signal<string | null>(null);
-  readonly catalogError = signal<string | null>(null);
+  readonly catalogError = signal(false);
   readonly busy = signal(false);
   readonly message = signal<string | null>(null);
   readonly ok = signal(false);
@@ -285,13 +286,22 @@ export class RolesComponent implements OnInit {
   pickedSite = '';
   readonly pickedPermissions = new Set<string>();
 
-  readonly columns: BrandTableColumn<CustomRoleView>[] = [
-    { key: 'name', label: 'Name', value: r => r.name, sortable: true },
-    { key: 'key', label: 'Key', value: r => r.key, sortable: true },
-    { key: 'websites', label: 'Websites', value: r => r.websiteGrants.length, sortable: true, align: 'right' },
-    { key: 'updated', label: 'Updated', value: r => r.updatedAt, sortable: true },
-    { key: 'actions', label: 'Actions', align: 'right' },
-  ];
+  /** A computed so the headers follow a language switch without a reload. */
+  readonly columns = computed<BrandTableColumn<CustomRoleView>[]>(() => [
+    { key: 'name', label: this.t('common.label.name'), value: r => r.name, sortable: true },
+    { key: 'key', label: this.t('admin.roles.col.key'), value: r => r.key, sortable: true },
+    { key: 'websites', label: this.t('admin.users.col.websites'), value: r => r.websiteGrants.length, sortable: true, align: 'right' },
+    { key: 'updated', label: this.t('admin.roles.col.updated'), value: r => r.updatedAt, sortable: true },
+    { key: 'actions', label: this.t('common.label.actions'), align: 'right' },
+  ]);
+
+  t(key: string, params?: Record<string, string | number>): string { return this.i18n.t(key, params); }
+
+  fmtDate(value: string): string {
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return '';
+    return new Intl.DateTimeFormat(this.i18n.locale() === 'hi' ? 'hi-IN' : 'en-IN', { dateStyle: 'short', timeStyle: 'short' }).format(d);
+  }
 
   trackById = (r: CustomRoleView) => r.id;
 
@@ -300,7 +310,7 @@ export class RolesComponent implements OnInit {
   siteActions(): PermissionCatalogItem[] { return this.siteActionItems(); }
 
   websiteOptions(): WebsiteAccessOption[] {
-    return [{ key: ALL_WEBSITES_KEY, name: 'All other websites' }, ...this.websites()];
+    return [{ key: ALL_WEBSITES_KEY, name: this.t('admin.rbac.allOtherWebsites') }, ...this.websites()];
   }
 
   private normalizeWebsiteKey(key: string): string {
@@ -325,7 +335,7 @@ export class RolesComponent implements OnInit {
         this.websites.set(c.websites.filter(w => w.key !== ADMIN_WEBSITE_KEY));
       },
       // Without the catalogue the table still works; names just fall back to raw keys.
-      error: () => this.catalogError.set('The permission catalogue could not be loaded, so websites and permissions show their raw keys.'),
+      error: () => this.catalogError.set(true),
     });
   }
 
@@ -337,15 +347,15 @@ export class RolesComponent implements OnInit {
       next: r => { this.roles.set(r); this.loading.set(false); },
       error: (err: HttpErrorResponse) => {
         this.loading.set(false);
-        if (!this.roles().length) this.loadError.set(this.reason(err, 'Check your connection and try again.'));
-        else this.fail(err, 'Could not load roles.');
+        if (!this.roles().length) this.loadError.set(this.reason(err, this.t('common.error.checkConnection')));
+        else this.fail(err, this.t('admin.roles.loadFailedShort'));
       },
     });
   }
 
   siteName(key: string): string {
-    if (key === ADMIN_WEBSITE_KEY) return 'Admin (this app)';
-    if (key === ALL_WEBSITES_KEY) return 'All other websites';
+    if (key === ADMIN_WEBSITE_KEY) return this.t('admin.rbac.adminThisApp');
+    if (key === ALL_WEBSITES_KEY) return this.t('admin.rbac.allOtherWebsites');
     return this.websites().find(w => w.key === key)?.name ?? key;
   }
 
@@ -440,18 +450,18 @@ export class RolesComponent implements OnInit {
     const editing = !!this.editId();
     const obs = editing ? this.api.updateRole(this.editId()!, req) : this.api.createRole(req);
     obs.subscribe({
-      next: () => { this.busy.set(false); this.cancel(); this.succeed(editing ? `Role “${req.name}” updated.` : `Role “${req.name}” created.`); this.reload(); },
-      error: (err: HttpErrorResponse) => { this.busy.set(false); this.fail(err, 'Could not save role.'); },
+      next: () => { this.busy.set(false); this.cancel(); this.succeed(this.t(editing ? 'admin.roles.updated' : 'admin.roles.created', { name: req.name })); this.reload(); },
+      error: (err: HttpErrorResponse) => { this.busy.set(false); this.fail(err, this.t('admin.roles.saveFailed')); },
     });
   }
 
   remove(r: CustomRoleView): void {
     if (r.isSystem) return;
-    if (!confirm(`Delete the role “${r.name}”? Users and groups that hold it lose its access.`)) return;
+    if (!confirm(this.t('admin.roles.confirmDelete', { name: r.name }))) return;
     this.busy.set(true);
     this.api.deleteRole(r.id).subscribe({
-      next: () => { this.busy.set(false); if (this.viewId() === r.id) this.viewId.set(null); this.succeed(`Role “${r.name}” deleted.`); this.reload(); },
-      error: (err: HttpErrorResponse) => { this.busy.set(false); this.fail(err, 'Could not delete role.'); },
+      next: () => { this.busy.set(false); if (this.viewId() === r.id) this.viewId.set(null); this.succeed(this.t('admin.roles.deleted', { name: r.name })); this.reload(); },
+      error: (err: HttpErrorResponse) => { this.busy.set(false); this.fail(err, this.t('admin.roles.deleteFailed')); },
     });
   }
 

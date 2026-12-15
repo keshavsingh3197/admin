@@ -1,10 +1,10 @@
-import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { PackageStatus } from '../../core/models/package-inventory.models';
 import { PackageInventoryService } from '../../core/services/package-inventory.service';
+import { I18nService } from '../../core/services/i18n.service';
 import { LoadingStateComponent } from '../../shared/loading-state.component';
 
 type StatusFilter = 'all' | PackageStatus;
@@ -12,90 +12,90 @@ type EcosystemFilter = 'all' | 'nuget' | 'npm';
 
 @Component({
   selector: 'app-packages',
-  imports: [DatePipe, FormsModule, RouterLink, LoadingStateComponent],
+  imports: [FormsModule, RouterLink, LoadingStateComponent],
   template: `
     <div class="page">
       <header class="page-head">
         <div>
-          <h1 class="page-title">Package inventory</h1>
-          <p class="subtitle">Private package releases and every repo that consumes them, read live from GitHub.</p>
+          <h1 class="page-title">{{ t('admin.packages.title') }}</h1>
+          <p class="subtitle">{{ t('admin.packages.subtitle') }}</p>
         </div>
-        <button type="button" class="btn-secondary" [class.btn-spin]="loading()" [disabled]="loading()" (click)="load(true)">{{ loading() ? 'Scanning…' : 'Refresh' }}</button>
+        <button type="button" class="btn-secondary" [class.btn-spin]="loading()" [disabled]="loading()" (click)="load(true)">{{ loading() ? t('admin.packages.scanning') : t('common.actions.refresh') }}</button>
       </header>
 
       @if (error()) {
         <div class="banner" role="alert">
           <span class="grow">{{ error() }}</span>
-          <button type="button" class="btn-secondary btn-sm" [disabled]="loading()" (click)="load(true)">Try again</button>
+          <button type="button" class="btn-secondary btn-sm" [disabled]="loading()" (click)="load(true)">{{ t('common.actions.retry') }}</button>
         </div>
       }
 
       @if (loading() && !inventory()) {
-        <app-loading-state mode="table" [count]="4" title="Scanning package manifests…" subtitle="Reading versions from GitHub repositories…" />
+        <app-loading-state mode="table" [count]="4" [title]="t('admin.packages.loading')" [subtitle]="t('admin.packages.loadingSub')" />
       } @else if (inventory(); as result) {
         @switch (result.state) {
           @case ('token-missing') {
-            <div class="banner info">No GitHub token is configured for the Packages inventory — add one on&nbsp;<a routerLink="/settings">Settings</a>&nbsp;→ Package inventory (GitHub).</div>
+            <div class="banner info">{{ t('admin.packages.tokenMissing') }}&nbsp;<a routerLink="/settings">{{ t('admin.nav.settings') }}</a>&nbsp;→ {{ t('admin.packages.settingsSection') }}</div>
           }
           @case ('repo-selection-missing') {
-            <div class="banner info">No repositories are selected yet. Choose the repo(s) to scan on&nbsp;<a routerLink="/settings">Settings</a>&nbsp;→ Package inventory (GitHub).</div>
+            <div class="banner info">{{ t('admin.packages.repoMissing') }}&nbsp;<a routerLink="/settings">{{ t('admin.nav.settings') }}</a>&nbsp;→ {{ t('admin.packages.settingsSection') }}</div>
           }
           @case ('private-repo-access-denied') {
-            <div class="banner" role="alert">Private repo access is blocked or the token does not have permission to read all selected repositories.</div>
+            <div class="banner" role="alert">{{ t('admin.packages.accessDenied') }}</div>
           }
           @case ('manifest-not-found') {
-            <div class="banner warn" role="alert">No KeshavSingh or &#64;keshavsingh3197 manifests were found in the selected repositories.</div>
+            <div class="banner warn" role="alert">{{ t('admin.packages.manifestMissing') }}</div>
           }
         }
 
         @if (result.diagnostics.length) {
-          <ul class="diagnostics" aria-label="Package inventory warnings">
+          <ul class="diagnostics" [attr.aria-label]="t('admin.packages.warningsAria')">
             @for (d of result.diagnostics; track d) { <li>{{ d }}</li> }
           </ul>
         }
 
         @if (result.state === 'ready') {
-          <section class="summary" aria-label="Package summary">
-            <div class="stat"><span>Packages</span><strong>{{ result.packages.length }}</strong></div>
-            <div class="stat ok"><span>Current</span><strong>{{ currentCount() }}</strong></div>
-            <div class="stat" [class.attention]="actionCount() > 0"><span>Need action</span><strong>{{ actionCount() }}</strong></div>
-            <div class="stat"><span>References</span><strong>{{ consumerCount() }}</strong></div>
+          <section class="summary" [attr.aria-label]="t('admin.packages.summaryAria')">
+            <div class="stat"><span>{{ t('admin.nav.packages') }}</span><strong>{{ fmtNum(result.packages.length) }}</strong></div>
+            <div class="stat ok"><span>{{ t('admin.packages.status.current') }}</span><strong>{{ fmtNum(currentCount()) }}</strong></div>
+            <div class="stat" [class.attention]="actionCount() > 0"><span>{{ t('admin.packages.needAction') }}</span><strong>{{ fmtNum(actionCount()) }}</strong></div>
+            <div class="stat"><span>{{ t('admin.packages.references') }}</span><strong>{{ fmtNum(consumerCount()) }}</strong></div>
           </section>
-          <p class="scanned hint">Scanned {{ result.generatedAtUtc | date:'medium' }}</p>
+          <p class="scanned hint">{{ t('admin.packages.scanned', { date: fmtDate(result.generatedAtUtc) }) }}</p>
 
-          <form class="card filters" role="search" aria-label="Filter packages" (submit)="$event.preventDefault()">
+          <form class="card filters" role="search" [attr.aria-label]="t('admin.packages.filterAria')" (submit)="$event.preventDefault()">
             <div class="field search">
-              <label class="field-label" for="pkg-q">Search</label>
-              <input id="pkg-q" class="input" type="search" name="q" [ngModel]="query()" (ngModelChange)="query.set($event)" placeholder="Package or consuming project">
+              <label class="field-label" for="pkg-q">{{ t('common.actions.search') }}</label>
+              <input id="pkg-q" class="input" type="search" name="q" [ngModel]="query()" (ngModelChange)="query.set($event)" [placeholder]="t('admin.packages.searchPlaceholder')">
             </div>
             <div class="field">
-              <label class="field-label" for="pkg-eco">Ecosystem</label>
+              <label class="field-label" for="pkg-eco">{{ t('admin.packages.ecosystem') }}</label>
               <select id="pkg-eco" class="input" name="eco" [ngModel]="ecosystem()" (ngModelChange)="ecosystem.set($event)">
-                <option value="all">All</option><option value="nuget">NuGet</option><option value="npm">npm</option>
+                <option value="all">{{ t('common.label.all') }}</option><option value="nuget">NuGet</option><option value="npm">npm</option>
               </select>
             </div>
             <div class="field">
-              <label class="field-label" for="pkg-status">Status</label>
+              <label class="field-label" for="pkg-status">{{ t('common.label.status') }}</label>
               <select id="pkg-status" class="input" name="status" [ngModel]="status()" (ngModelChange)="status.set($event)">
-                <option value="all">All</option><option value="upgrade-required">Upgrade required</option><option value="publish-required">Publish required</option><option value="current">Current</option>
+                <option value="all">{{ t('common.label.all') }}</option><option value="upgrade-required">{{ t('admin.packages.status.upgrade') }}</option><option value="publish-required">{{ t('admin.packages.status.publish') }}</option><option value="current">{{ t('admin.packages.status.current') }}</option>
               </select>
             </div>
             <div class="field">
-              <label class="field-label" for="pkg-repo">Repository</label>
+              <label class="field-label" for="pkg-repo">{{ t('admin.packages.repository') }}</label>
               <select id="pkg-repo" class="input" name="repo" [ngModel]="repository()" (ngModelChange)="repository.set($event)">
-                <option value="all">All</option>
+                <option value="all">{{ t('common.label.all') }}</option>
                 @for (name of repositories(); track name) { <option [value]="name">{{ name }}</option> }
               </select>
             </div>
-            @if (hasFilters()) { <button class="btn-ghost clear" type="button" (click)="clearFilters()">Clear filters</button> }
+            @if (hasFilters()) { <button class="btn-ghost clear" type="button" (click)="clearFilters()">{{ t('common.actions.clearFilters') }}</button> }
           </form>
 
-          <p class="sr-only" aria-live="polite">{{ filtered().length }} of {{ result.packages.length }} packages shown.</p>
+          <p class="sr-only" aria-live="polite">{{ t('admin.packages.shown', { n: filtered().length, total: result.packages.length }) }}</p>
 
           <div class="card card-flush">
-            <div class="table-scroll" tabindex="0" aria-label="Packages" [class.refreshing]="loading()">
+            <div class="table-scroll" tabindex="0" [attr.aria-label]="t('admin.nav.packages')" [class.refreshing]="loading()">
               <table class="tbl" [attr.aria-busy]="loading()">
-                <thead><tr><th scope="col">Package</th><th scope="col">Source</th><th scope="col">Published</th><th scope="col">Status</th><th scope="col">Consumers</th></tr></thead>
+                <thead><tr><th scope="col">{{ t('admin.packages.col.package') }}</th><th scope="col">{{ t('admin.packages.col.source') }}</th><th scope="col">{{ t('admin.packages.col.published') }}</th><th scope="col">{{ t('common.label.status') }}</th><th scope="col">{{ t('admin.packages.col.consumers') }}</th></tr></thead>
                 <tbody>
                   @for (item of filtered(); track item.ecosystem + ':' + item.name) {
                     <tr>
@@ -103,22 +103,22 @@ type EcosystemFilter = 'all' | 'nuget' | 'npm';
                       <td><code>{{ item.sourceVersion }}</code></td>
                       <td>
                         <div class="version-stack">
-                          <code>{{ item.publishedVersion ?? 'Not detected' }}</code>
+                          <code>{{ item.publishedVersion ?? t('admin.packages.notDetected') }}</code>
                           @if (item.publishedVersions?.length) {
-                            <small>Versions: {{ item.publishedVersions!.slice(0, 5).join(', ') }}{{ item.publishedVersions!.length > 5 ? '…' : '' }}</small>
+                            <small>{{ t('admin.packages.versions') }} {{ item.publishedVersions!.slice(0, 5).join(', ') }}{{ item.publishedVersions!.length > 5 ? '…' : '' }}</small>
                           }
                           @if (item.tags?.length) {
-                            <small>Tags: {{ item.tags!.slice(0, 5).join(', ') }}{{ item.tags!.length > 5 ? '…' : '' }}</small>
+                            <small>{{ t('admin.packages.tags') }} {{ item.tags!.slice(0, 5).join(', ') }}{{ item.tags!.length > 5 ? '…' : '' }}</small>
                           }
                         </div>
                       </td>
                       <td><span class="status" [class]="statusTone(item.status)">{{ statusLabel(item.status) }}</span></td>
                       <td class="consumers">
-                        @if (item.consumers.length === 0) { <span class="muted">No consumers</span> }
+                        @if (item.consumers.length === 0) { <span class="muted">{{ t('admin.packages.noConsumers') }}</span> }
                         @for (consumer of item.consumers; track consumer.project) {
                           <div class="consumer" [class.drift]="!consumer.isCurrent">
                             <span>{{ consumer.project }}</span>
-                            <code>{{ consumer.requestedVersion }}@if (!consumer.isCurrent) { <span class="sr-only"> (out of date)</span> }</code>
+                            <code>{{ consumer.requestedVersion }}@if (!consumer.isCurrent) { <span class="sr-only"> ({{ t('admin.packages.outOfDate') }})</span> }</code>
                           </div>
                         }
                       </td>
@@ -126,8 +126,8 @@ type EcosystemFilter = 'all' | 'nuget' | 'npm';
                   } @empty {
                     <tr><td colspan="5">
                       <div class="empty">
-                        <strong>{{ result.packages.length ? 'No packages match these filters.' : 'No packages were found.' }}</strong>
-                        @if (hasFilters()) { <button class="btn-secondary btn-sm" type="button" (click)="clearFilters()">Clear filters</button> }
+                        <strong>{{ result.packages.length ? t('admin.packages.noMatch') : t('admin.packages.noneFound') }}</strong>
+                        @if (hasFilters()) { <button class="btn-secondary btn-sm" type="button" (click)="clearFilters()">{{ t('common.actions.clearFilters') }}</button> }
                       </div>
                     </td></tr>
                   }
@@ -179,6 +179,7 @@ type EcosystemFilter = 'all' | 'nuget' | 'npm';
 })
 export class PackagesComponent implements OnInit {
   private readonly api = inject(PackageInventoryService);
+  readonly i18n = inject(I18nService);
   readonly inventory = signal<import('../../core/models/package-inventory.models').PackageInventory | null>(null);
   readonly loading = signal(true);
   readonly error = signal<string | null>(null);
@@ -199,12 +200,17 @@ export class PackagesComponent implements OnInit {
   readonly actionCount = computed(() => this.inventory()?.packages.filter(x => x.status !== 'current').length ?? 0);
   readonly consumerCount = computed(() => this.inventory()?.packages.reduce((sum, item) => sum + item.consumers.length, 0) ?? 0);
 
+  t(key: string, params?: Record<string, string | number>): string { return this.i18n.t(key, params); }
+  private intlLocale(): string { return this.i18n.locale() === 'hi' ? 'hi-IN' : 'en-IN'; }
+  fmtNum(n: number): string { return new Intl.NumberFormat(this.intlLocale()).format(n); }
+  fmtDate(value: string): string { const d = new Date(value); return Number.isNaN(d.getTime()) ? '' : new Intl.DateTimeFormat(this.intlLocale(), { dateStyle: 'medium', timeStyle: 'medium' }).format(d); }
+
   ngOnInit(): void { this.load(); }
   load(refresh = false): void {
     this.loading.set(true); this.error.set(null);
     this.api.get(refresh).subscribe({
       next: result => { this.inventory.set(result); this.loading.set(false); },
-      error: (error: HttpErrorResponse) => { this.loading.set(false); this.error.set(typeof error.error?.error === 'string' ? error.error.error : 'Could not load package inventory.'); }
+      error: (error: HttpErrorResponse) => { this.loading.set(false); this.error.set(typeof error.error?.error === 'string' ? error.error.error : this.t('admin.packages.loadFailed')); }
     });
   }
   readonly hasFilters = computed(() => !!this.query().trim() || this.ecosystem() !== 'all' || this.status() !== 'all' || this.repository() !== 'all');
@@ -214,6 +220,6 @@ export class PackagesComponent implements OnInit {
     return status === 'current' ? 'ok' : status === 'publish-required' ? 'warn' : 'danger';
   }
   statusLabel(status: PackageStatus): string {
-    return status === 'current' ? 'Current' : status === 'publish-required' ? 'Publish required' : 'Upgrade required';
+    return this.t(status === 'current' ? 'admin.packages.status.current' : status === 'publish-required' ? 'admin.packages.status.publish' : 'admin.packages.status.upgrade');
   }
 }
