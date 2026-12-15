@@ -327,6 +327,10 @@ hr { border: 0; border-top: 1px solid var(--border); margin: var(--space-4) 0; }
 
 button:disabled, .btn[aria-disabled='true'] { opacity: 0.55; cursor: not-allowed; }
 
+/* Primary/danger buttons sit on a solid fill, where the global 2px brand outline can vanish into the
+   button itself — add the soft ring as well so keyboard focus is always visible. */
+.btn-primary:focus-visible, .btn-danger:focus-visible { box-shadow: var(--focus-ring); }
+
 /* A button that reads as a link. `.danger` is the destructive variant. */
 .btn-link, .linkish {
   border: 0;
@@ -424,8 +428,9 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .tbl tbody tr:last-child td { border-bottom: 0; }
 .tbl tbody tr:hover td { background: var(--surface-2); }
 
-/* Any table wider than its column scrolls itself rather than the page. */
-.table-scroll { overflow-x: auto; }
+/* Any table wider than its column scrolls itself rather than the page. `.table-wrap` is the card
+   variant of the same wrapper, so it gets the same guarantee instead of each page re-declaring it. */
+.table-scroll, .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 
 /* ---- Badges, chips, status ---- */
 .badge, .chip {
@@ -502,6 +507,16 @@ kbd {
   100% { background-position: 0 50%; }
 }
 
+/* ---- Touch ----
+   On a coarse pointer (phones, tablets) the compact desktop controls fall well under the ~44px
+   minimum tap target. Only the hit area grows; the desktop layout is unchanged. */
+@media (pointer: coarse) {
+  .btn, .btn-primary, .btn-secondary, .btn-danger, .btn-ghost { min-height: 2.5rem; }
+  .btn-sm { min-height: 2.25rem; }
+  .icon-btn, .icon-action { width: 2.5rem; height: 2.5rem; }
+  input[type='checkbox'], input[type='radio'] { width: 1.15rem; height: 1.15rem; }
+}
+
 /* ---- Utilities ---- */
 .stack { display: grid; gap: var(--space-3); }
 .row { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
@@ -535,3 +550,253 @@ kbd {
 }
 
 @keyframes admSpin { to { transform: rotate(360deg); } }
+
+/* =============================================================================================
+   Page building blocks. Opt-in classes any page can use so headers, empty/error states, stat tiles
+   and toolbars look the same everywhere instead of each page re-deriving them. All colour comes
+   from tokens, so every block works in all three themes without overrides.
+   ============================================================================================= */
+
+/* ---- Page header: title + one-line description on the left, primary actions on the right ---- */
+.page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-5);
+}
+.page-header > :first-child { min-width: 0; flex: 1 1 18rem; }
+.page-header h1 { font-size: var(--text-2xl); }
+.page-desc { margin: var(--space-1) 0 0; color: var(--muted); font-size: var(--text-base); max-width: 62ch; }
+.page-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+
+@media (max-width: 640px) {
+  .page-header h1 { font-size: var(--text-xl); }
+  .page-actions { width: 100%; }
+}
+
+/* ---- Toolbar: filters / search / segmented control above a list or table ---- */
+.toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-4);
+}
+.toolbar .grow { min-width: 12rem; }
+
+/* Segmented control — a row of mutually exclusive filter buttons. Mark the current one with
+   aria-pressed="true" (or .active) so the state is announced, not just painted. */
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+.segmented > button, .segmented > a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0.35rem 0.8rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 550;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+.segmented > :is(button, a):hover { color: var(--text); text-decoration: none; }
+.segmented > :is(button, a):is([aria-pressed='true'], [aria-current='page'], .active, .on) {
+  background: var(--surface);
+  color: var(--text-strong);
+  box-shadow: var(--shadow-sm);
+}
+@media (pointer: coarse) { .segmented > :is(button, a) { min-height: 2.25rem; } }
+
+/* Small count bubble inside a button or tab. */
+.count-pill {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.25rem;
+  padding: 0 0.35rem;
+  border-radius: var(--radius-pill);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Empty / error state: icon, one-line title, optional explanation and action ---- */
+.empty-state, .error-state {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-6) var(--space-4);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--muted);
+  text-align: center;
+}
+.error-state { border-style: solid; border-color: var(--danger-border); background: var(--danger-soft); }
+.empty-state .state-icon, .error-state .state-icon { font-size: 1.8rem; line-height: 1; }
+.empty-state .state-title, .error-state .state-title { margin: 0; color: var(--text-strong); font-size: var(--text-md); font-weight: 650; }
+.error-state .state-title { color: var(--danger); }
+.empty-state p, .error-state p { margin: 0; max-width: 46ch; font-size: var(--text-sm); }
+.empty-state .btn, .empty-state [class^='btn-'], .error-state .btn, .error-state [class^='btn-'] { margin-top: var(--space-2); }
+
+/* ---- Stat tiles ---- */
+.stat-grid { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+.stat-card {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+.stat-card .stat-label { color: var(--muted); font-size: var(--text-xs); font-weight: 650; text-transform: uppercase; letter-spacing: 0.04em; }
+.stat-card .stat-value { color: var(--text-strong); font-size: var(--text-xl); font-weight: 700; font-variant-numeric: tabular-nums; }
+.stat-card .stat-meta { color: var(--faint); font-size: var(--text-xs); }
+
+/* ---- Tables: opt-in extras on top of .tbl ---- */
+/* Header stays visible while a long table scrolls inside a bounded wrapper. */
+.tbl.sticky thead th { position: sticky; top: 0; z-index: 1; }
+/* Numbers line up on the decimal and read right-to-left like a ledger. */
+.tbl .num, .num { text-align: right; font-variant-numeric: tabular-nums; }
+.tbl td.actions, .tbl th.actions { text-align: right; white-space: nowrap; }
+.tbl caption { padding: var(--space-2) var(--space-3); color: var(--muted); font-size: var(--text-sm); text-align: left; caption-side: bottom; }
+
+/* Row of pagination controls under a table. */
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* ---- Badge extras ---- */
+.badge.brand, .chip.brand, .status.brand { background: var(--brand-soft); color: var(--brand); }
+/* A leading dot so the state is not carried by colour alone in a dense list. */
+.badge.dot::before, .status.dot::before {
+  content: '';
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* ---- Buttons: confirm-style success variant ---- */
+.btn-success {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: 0.5rem 0.9rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--success);
+  color: var(--on-accent);
+  font: inherit;
+  font-weight: 550;
+  line-height: 1.3;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn-success:hover:not(:disabled) { filter: brightness(0.94); }
+.btn-success:focus-visible { box-shadow: var(--focus-ring); }
+/* Outline danger: destructive but not the primary action in its row. */
+.btn-danger-outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--danger);
+  font: inherit;
+  font-weight: 550;
+  line-height: 1.3;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn-danger-outline:hover:not(:disabled) { background: var(--danger-soft); }
+@media (pointer: coarse) { .btn-success, .btn-danger-outline { min-height: 2.5rem; } }
+.btn-block { width: 100%; }
+
+/* ---- Forms: grouping, required markers, inline validation ---- */
+.form-grid { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
+.form-grid .span-all { grid-column: 1 / -1; }
+.form-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
+@media (max-width: 480px) { .form-actions > :is(button, a) { flex: 1 1 auto; } }
+
+/* Append to a label: <span class="req" aria-hidden="true">*</span> — `required` on the input is
+   what screen readers announce, so the asterisk itself is decorative. */
+.req { margin-left: 2px; color: var(--danger); font-weight: 700; }
+.optional { color: var(--faint); font-weight: 500; font-style: normal; }
+
+.field-hint { display: block; margin-top: var(--space-1); color: var(--muted); font-size: var(--text-xs); }
+.field-error {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+  color: var(--danger);
+  font-size: var(--text-xs);
+  font-weight: 550;
+}
+
+/* Inline invalid styling, keyed to Angular's touched state or an explicit aria-invalid, so a field
+   only turns red once the user has actually left it. */
+:is(.input, input, select, textarea):is(.ng-invalid.ng-touched, [aria-invalid='true']):not(:focus):not(:disabled) {
+  border-color: var(--danger);
+}
+
+/* Password (or any) input with a trailing button inside it. */
+.input-affix { position: relative; display: block; }
+.input-affix > input { padding-right: 4.75rem; }
+.input-affix > .affix-btn {
+  position: absolute;
+  top: 50%;
+  right: 0.35rem;
+  transform: translateY(-50%);
+  padding: 0.2rem 0.5rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--brand);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.input-affix > .affix-btn:hover { background: var(--surface-2); }
+
+/* Standalone spinner for inline "working" states that are not a button. */
+.spinner {
+  display: inline-block;
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--brand) 24%, transparent);
+  border-top-color: var(--brand);
+  animation: admSpin 0.75s linear infinite;
+}

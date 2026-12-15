@@ -10,10 +10,12 @@ import { I18nService } from '../core/services/i18n.service';
 import { RbacService } from '../core/services/rbac.service';
 import { SearchResult } from '../core/models/rbac.models';
 import { NavLink } from '../core/models/navigation';
+import { searchTypeLabel } from '../core/i18n/search-types';
 
 /** One row in the palette: a page from the nav, or a record from global search. */
 interface PaletteItem {
-  kind: 'page' | 'record';
+  /** `search` is the always-last "search everything for …" row that hands off to the Search page. */
+  kind: 'page' | 'record' | 'search';
   icon: string;
   label: string;
   /** Second line — the record type, or the page's route. */
@@ -39,41 +41,52 @@ interface PaletteItem {
   template: `
     @if (open()) {
       <div class="palette-backdrop" (click)="close()">
-        <div class="palette" role="dialog" aria-modal="true" aria-label="Command palette"
-             (click)="$event.stopPropagation()">
+        <div class="palette" role="dialog" aria-modal="true" [attr.aria-label]="i18n.t('admin.palette.title')"
+             (click)="$event.stopPropagation()" (keydown)="trapTab($event)">
           <div class="palette-input">
             <span aria-hidden="true">🔍</span>
-            <input #queryInput type="text" role="combobox" aria-expanded="true"
-                   aria-controls="palette-results" [attr.aria-activedescendant]="activeId()"
-                   [placeholder]="'Jump to a page, or search notes, users, websites…'"
+            <input #queryInput type="text" role="combobox" aria-expanded="true" aria-autocomplete="list"
+                   [attr.aria-label]="i18n.t('admin.palette.inputLabel')"
+                   aria-controls="palette-results" [attr.aria-activedescendant]="items().length ? activeId() : null"
+                   [placeholder]="i18n.t('admin.palette.placeholder')"
+                   autocomplete="off" spellcheck="false"
                    [ngModel]="query()" (ngModelChange)="onQuery($event)"
                    (keydown)="onKeydown($event)" />
-            <kbd>esc</kbd>
+            @if (searching()) { <span class="spinner" aria-hidden="true"></span> }
+            <button type="button" class="palette-esc" (click)="close()" [attr.aria-label]="i18n.t('admin.palette.close')">
+              <kbd>esc</kbd>
+            </button>
           </div>
 
-          <ul class="palette-results" id="palette-results" role="listbox">
+          <ul class="palette-results" id="palette-results" role="listbox" [attr.aria-label]="i18n.t('admin.palette.results')" #resultList>
             @for (item of items(); track item.kind + item.route + item.label; let i = $index) {
               <li role="option" [id]="'palette-item-' + i" [attr.aria-selected]="i === activeIndex()"
-                  [class.active]="i === activeIndex()"
+                  [class.active]="i === activeIndex()" [class.search-row]="item.kind === 'search'"
                   (mouseenter)="activeIndex.set(i)" (click)="go(item)">
                 <span class="palette-ico" aria-hidden="true">{{ item.icon }}</span>
                 <span class="palette-text">
                   <span class="palette-label">{{ item.label }}</span>
                   <span class="palette-detail">{{ item.detail }}</span>
                 </span>
-                @if (item.kind === 'page') { <span class="palette-tag">Page</span> }
+                @if (item.kind === 'page') { <span class="palette-tag">{{ i18n.t('admin.palette.pageTag') }}</span> }
+                @if (i === activeIndex()) { <kbd class="palette-enter" aria-hidden="true">↵</kbd> }
               </li>
             } @empty {
-              <li class="palette-empty">
-                {{ searching() ? 'Searching…' : 'Nothing matches “' + query() + '”.' }}
+              <li class="palette-empty" role="presentation">
+                {{ searching() ? i18n.t('admin.palette.searching')
+                   : (query().trim() ? i18n.t('admin.palette.noMatch', { query: query().trim() }) : i18n.t('admin.palette.noPages')) }}
               </li>
             }
           </ul>
 
-          <div class="palette-foot">
-            <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
-            <span><kbd>↵</kbd> open</span>
-            @if (searching()) { <span class="grow">Searching records…</span> }
+          <!-- Announced, not shown: how many results the current query produced. -->
+          <p class="sr-only" aria-live="polite" aria-atomic="true">{{ resultSummary() }}</p>
+
+          <div class="palette-foot" aria-hidden="true">
+            <span><kbd>↑</kbd><kbd>↓</kbd> {{ i18n.t('admin.palette.hint.navigate') }}</span>
+            <span><kbd>↵</kbd> {{ i18n.t('admin.palette.hint.open') }}</span>
+            <span><kbd>esc</kbd> {{ i18n.t('admin.palette.hint.close') }}</span>
+            @if (searching()) { <span class="grow palette-searching">{{ i18n.t('admin.palette.searchingRecords') }}</span> }
           </div>
         </div>
       </div>
@@ -106,6 +119,7 @@ interface PaletteItem {
       font-size: var(--text-md); color: var(--text);
     }
     .palette-input input:focus { outline: none; box-shadow: none; }
+    .palette-esc { display: inline-flex; padding: 0; border: 0; background: none; cursor: pointer; }
     .palette-results { list-style: none; margin: 0; padding: var(--space-1); max-height: 46vh; overflow-y: auto; }
     .palette-results li {
       display: flex; align-items: center; gap: var(--space-3);
@@ -114,6 +128,9 @@ interface PaletteItem {
       cursor: pointer;
     }
     .palette-results li.active { background: var(--brand-soft); }
+    .palette-results li.active .palette-label { color: var(--brand); }
+    .palette-results li.search-row { border-top: 1px solid var(--border); border-radius: 0 0 var(--radius-sm) var(--radius-sm); margin-top: var(--space-1); }
+    .palette-enter { margin-left: var(--space-2); }
     .palette-ico { flex: 0 0 1.25rem; text-align: center; }
     .palette-text { display: grid; min-width: 0; }
     .palette-label { color: var(--text); font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -133,12 +150,19 @@ interface PaletteItem {
       color: var(--faint); font-size: var(--text-xs);
     }
     .palette-foot kbd { margin-right: 2px; }
+    .palette-searching { text-align: right; }
+    @media (max-width: 640px) {
+      .palette-backdrop { padding-top: var(--space-4); }
+      .palette-results { max-height: 60vh; }
+      .palette-foot { display: none; }
+    }
+    @media (pointer: coarse) { .palette-results li { padding-block: 0.75rem; } }
   `],
 })
 export class CommandPaletteComponent {
   private router = inject(Router);
   private rbac = inject(RbacService);
-  private i18n = inject(I18nService);
+  protected readonly i18n = inject(I18nService);
 
   /** Pages this identity may open — already permission-filtered by the shell. */
   readonly links = input.required<NavLink[]>();
@@ -146,6 +170,9 @@ export class CommandPaletteComponent {
   readonly closed = output<void>();
 
   private readonly queryInput = viewChild<ElementRef<HTMLInputElement>>('queryInput');
+  private readonly resultList = viewChild<ElementRef<HTMLUListElement>>('resultList');
+  /** Whatever had focus when the palette opened — usually the topbar trigger — restored on close. */
+  private returnFocusTo: HTMLElement | null = null;
 
   readonly query = signal('');
   readonly activeIndex = signal(0);
@@ -174,12 +201,37 @@ export class CommandPaletteComponent {
       kind: 'record',
       icon: '↗',
       label: r.title,
-      detail: r.subtitle ? `${r.type} · ${r.subtitle}` : r.type,
+      detail: r.subtitle ? `${this.typeLabel(r.type)} · ${r.subtitle}` : this.typeLabel(r.type),
       route: r.route,
       score: 0,
     }));
 
-    return [...pages, ...records];
+    // A free-text query always offers the full Search page as the last row, so Enter on a query
+    // that matches no page still goes somewhere useful.
+    const raw = this.query().trim();
+    const search: PaletteItem[] = raw.length >= 2 ? [{
+      kind: 'search',
+      icon: '🔎',
+      label: this.i18n.t('admin.palette.searchAll', { query: raw }),
+      detail: this.i18n.t('admin.palette.searchAllDetail'),
+      route: `/search?q=${encodeURIComponent(raw)}`,
+      score: -1,
+    }] : [];
+
+    return [...pages, ...records, ...search];
+  });
+
+  /** Live-region text: how many pages and records the query produced. */
+  readonly resultSummary = computed(() => {
+    if (this.searching()) return this.i18n.t('admin.palette.searching');
+    const items = this.items();
+    const pages = items.filter(i => i.kind === 'page').length;
+    const records = items.filter(i => i.kind === 'record').length;
+    const pageText = this.i18n.t(pages === 1 ? 'admin.palette.count.page' : 'admin.palette.count.pages', { count: pages });
+    if (!this.query().trim()) return pageText;
+    if (!pages && !records) return this.i18n.t('admin.palette.noResults');
+    const recordText = this.i18n.t(records === 1 ? 'admin.palette.count.record' : 'admin.palette.count.records', { count: records });
+    return `${pageText}, ${recordText}`;
   });
 
   /** The active row's DOM id, for `aria-activedescendant`. */
@@ -190,6 +242,8 @@ export class CommandPaletteComponent {
     // you have to clear before you can use it.
     effect(() => {
       if (!this.open()) return;
+      const active = document.activeElement;
+      this.returnFocusTo = active instanceof HTMLElement && active !== document.body ? active : null;
       this.query.set('');
       this.records.set([]);
       this.activeIndex.set(0);
@@ -227,10 +281,21 @@ export class CommandPaletteComponent {
       case 'ArrowDown':
         event.preventDefault();
         if (count) this.activeIndex.update(i => (i + 1) % count);
+        this.scrollActiveIntoView();
         break;
       case 'ArrowUp':
         event.preventDefault();
         if (count) this.activeIndex.update(i => (i - 1 + count) % count);
+        this.scrollActiveIntoView();
+        break;
+      case 'Home':
+      case 'End':
+        // Only when the list is being driven — in a non-empty input Home/End move the caret.
+        if (!this.query()) {
+          event.preventDefault();
+          if (count) this.activeIndex.set(event.key === 'Home' ? 0 : count - 1);
+          this.scrollActiveIntoView();
+        }
         break;
       case 'Enter': {
         event.preventDefault();
@@ -246,12 +311,39 @@ export class CommandPaletteComponent {
   }
 
   go(item: PaletteItem): void {
+    // Navigating moves focus to the new page; returning it to the trigger would fight that.
+    this.returnFocusTo = null;
     this.close();
     void this.router.navigateByUrl(item.route);
   }
 
   close(): void {
     this.closed.emit();
+    const target = this.returnFocusTo;
+    this.returnFocusTo = null;
+    if (target?.isConnected) queueMicrotask(() => target.focus());
+  }
+
+  /**
+   * The dialog is modal, so Tab must not wander into the page behind the backdrop. The input is the
+   * only tab stop that matters (the list is driven by arrow keys via aria-activedescendant), so Tab
+   * simply keeps focus on it.
+   */
+  trapTab(event: KeyboardEvent): void {
+    if (event.key !== 'Tab') return;
+    event.preventDefault();
+    this.queryInput()?.nativeElement.focus();
+  }
+
+  private scrollActiveIntoView(): void {
+    queueMicrotask(() => {
+      const list = this.resultList()?.nativeElement;
+      list?.querySelector<HTMLElement>(`#${this.activeId()}`)?.scrollIntoView?.({ block: 'nearest' });
+    });
+  }
+
+  private typeLabel(type: string): string {
+    return searchTypeLabel(type, key => this.i18n.t(key));
   }
 
   private linkLabel(link: NavLink): string {

@@ -1,4 +1,4 @@
-import { Component, ElementRef, OnInit, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, HostListener, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -10,8 +10,19 @@ import {
   InstrumentKind, Investment, Liability, PdfStatementPreview, Transaction, TransactionDirection,
 } from '../../core/models/finance.models';
 import { LoadingStateComponent } from '../../shared/loading-state.component';
+import { I18nService } from '../../core/services/i18n.service';
+import { LocaleFormat } from '../inbox/locale-format';
 
 type Tab = 'household' | 'members' | 'income' | 'expenses' | 'investments' | 'liabilities' | 'goals' | 'transactions';
+
+/** Internal column id -> translation-key suffix (admin.finance.col.*). */
+const COL_KEYS: Record<string, string> = {
+  Name: 'name', Relation: 'relation', Earning: 'earning', Label: 'label', Type: 'type', Frequency: 'frequency',
+  Amount: 'amount', Active: 'active', Category: 'category', Essential: 'essential', Kind: 'kind', Class: 'class',
+  Invested: 'invested', Current: 'current', SIP: 'sip', Outstanding: 'outstanding', 'Rate %': 'rate', EMI: 'emi',
+  Target: 'target', Saved: 'saved', By: 'by', Priority: 'priority', Date: 'date', Description: 'description',
+  Dir: 'dir', Account: 'account',
+};
 
 @Component({
   selector: 'app-finance-manage',
@@ -19,224 +30,263 @@ type Tab = 'household' | 'members' | 'income' | 'expenses' | 'investments' | 'li
   template: `
     <div class="manage">
       <div class="fin-head">
-        <div><h1>Manage finances</h1><p class="subtitle">Add and edit the data behind your dashboard.</p></div>
+        <div><h1 class="page-title">{{ t('admin.finance.manageTitle') }}</h1><p class="subtitle">{{ t('admin.finance.manageSubtitle') }}</p></div>
         <div class="head-actions">
-          <button class="btn-secondary" (click)="exportXlsx()" [disabled]="busy()">⬇ Export .xlsx</button>
-          <a class="btn-secondary" routerLink="/finance">← Dashboard</a>
+          <a class="btn-secondary" routerLink="/finance">← {{ t('admin.nav.dashboard') }}</a>
+          <button type="button" class="btn-secondary" (click)="exportXlsx()" [class.btn-spin]="exporting()" [disabled]="busy()">
+            <span aria-hidden="true">⬇</span> {{ t('admin.finance.exportXlsx') }}</button>
         </div>
       </div>
 
       @if (errorMessage()) {
         <div class="banner" role="alert">
-          <span aria-hidden="true">⚠️</span> <span class="grow">{{ errorMessage() }}</span>
-          @if (failedLists().size) { <button class="btn-secondary btn-sm" type="button" (click)="loadAll()">Retry</button> }
-          <button class="btn-ghost btn-sm" type="button" aria-label="Dismiss" (click)="errorMessage.set(null)"><span aria-hidden="true">✕</span></button>
+          <span class="grow">⚠️ {{ errorMessage() }}</span>
+          @if (loadFailed() || failedLists().size) { <button type="button" class="btn-secondary btn-sm" (click)="retryLoad()">{{ t('common.actions.retry') }}</button> }
+          <button type="button" class="icon-btn" [attr.aria-label]="t('admin.common.dismissMessage')" (click)="errorMessage.set(null)">✕</button>
         </div>
       }
+      <p class="sr-only" aria-live="polite">{{ liveStatus() }}</p>
 
-      <div class="tabs">
-        @for (t of tabs; track t.key) {
-          <button class="tab" [class.active]="tab() === t.key" (click)="setTab(t.key)">{{ t.label }}</button>
+      <div class="tabs" role="tablist" [attr.aria-label]="t('admin.finance.dataTabs')" (keydown)="onTabKey($event)">
+        @for (tb of tabs; track tb.key) {
+          <button type="button" role="tab" class="tab" [id]="'fin-tab-' + tb.key" [class.active]="tab() === tb.key"
+                  [attr.aria-selected]="tab() === tb.key" aria-controls="fin-panel" [tabindex]="tab() === tb.key ? 0 : -1"
+                  (click)="setTab(tb.key)">{{ t(tb.label) }}
+            @if (tb.key !== 'household' && countFor(tb.key) !== null) { <span class="tab-n">{{ fmt.number(countFor(tb.key)) }}</span> }
+          </button>
         }
       </div>
+      <div id="fin-panel" role="tabpanel" [attr.aria-labelledby]="'fin-tab-' + tab()">
 
       @if (tab() === 'household') {
-        <div class="card">
+        <form class="card narrow" (ngSubmit)="saveHousehold()">
+          <h2 class="card-title">{{ t('admin.finance.tab.household') }}</h2>
           <div class="grid-2">
-            <label class="field"><span>Name</span><input class="input" [(ngModel)]="household.name"></label>
-            <label class="field"><span>Currency (ISO, e.g. INR)</span><input class="input" maxlength="3" [(ngModel)]="household.currency"></label>
+            <label class="field"><span>{{ t('common.label.name') }} <i class="req" aria-hidden="true">*</i></span>
+              <input class="input" name="hname" required [(ngModel)]="household.name"></label>
+            <label class="field"><span>{{ t('admin.finance.currency') }}</span>
+              <input class="input code" name="hcur" maxlength="3" autocomplete="off" [(ngModel)]="household.currency" aria-describedby="cur-hint">
+              <small id="cur-hint" class="hint">{{ t('admin.finance.currencyHint') }}</small></label>
           </div>
-          <label class="field"><span>Emergency fund target (months of essentials)</span>
-            <input class="input" type="number" [(ngModel)]="household.emergencyFundTargetMonths"></label>
-          <div class="form-actions"><button class="btn-primary" (click)="saveHousehold()" [disabled]="busy()">Save household</button></div>
-        </div>
+          <label class="field"><span>{{ t('admin.finance.efTarget') }}</span>
+            <input class="input short" name="hef" type="number" min="0" max="36" [(ngModel)]="household.emergencyFundTargetMonths" aria-describedby="ef-hint">
+            <small id="ef-hint" class="hint">{{ t('admin.finance.efHint') }}</small></label>
+          <div class="form-actions">
+            <button type="submit" class="btn-primary" [class.btn-spin]="busy()" [disabled]="busy() || !household.name.trim()">{{ t('admin.finance.saveHousehold') }}</button>
+            @if (householdSaved()) { <span class="saved" role="status">✓ {{ t('common.state.saved') }}</span> }
+          </div>
+        </form>
       } @else {
         <div class="card">
           <div class="card-head">
             <h2>{{ currentLabel() }}</h2>
             <div class="head-actions">
-              @if (tab() === 'transactions') { <button class="btn-secondary" (click)="openImport()">⬆ Import CSV</button> }
-              <button class="btn-primary" (click)="openCreate()">+ Add</button>
+              @if (tab() === 'transactions') { <button type="button" class="btn-secondary" (click)="openImport($event)"><span aria-hidden="true">⬆</span> {{ t('admin.finance.importStatement') }}</button> }
+              <button type="button" class="btn-primary" (click)="openCreate($event)">+ {{ t('admin.finance.addItem', { item: singular() }) }}</button>
             </div>
           </div>
           @if (loading()) {
-            <app-loading-state mode="table" [count]="4" [title]="'Loading ' + currentLabel().toLowerCase() + '…'" />
+            <app-loading-state mode="table" [count]="4" [title]="t('admin.finance.loadingTab', { name: currentLabel().toLowerCase() })" />
           }
           @else {
             <div class="table-wrap">
-              <table>
-                <thead><tr>@for (c of columns(); track c) { <th>{{ c }}</th> }<th></th></tr></thead>
+              <table class="tbl">
+                <caption class="sr-only">{{ currentLabel() }}</caption>
+                <thead><tr>@for (c of columns(); track c) { <th scope="col" [class.num]="isNumCol(c)">{{ colLabel(c) }}</th> }<th scope="col"><span class="sr-only">{{ t('admin.common.actions') }}</span></th></tr></thead>
                 <tbody>
                   @for (row of pagedRows(); track row.id) {
                     <tr>
-                      @for (cell of rowCells(row); track $index) { <td>{{ cell }}</td> }
+                      @for (cell of rowCells(row); track $index) {
+                        @let col = columns()[$index];
+                        <td [class.num]="isNumCol(col)" [class.lead]="$index === 0">
+                          @if (isBoolCol(col)) { <span class="badge" [class.ok]="cell === 'Yes'" [class.neutral]="cell !== 'Yes'">{{ t(cell === 'Yes' ? 'common.label.yes' : 'common.label.no') }}</span> }
+                          @else if (col === 'Dir') { <span class="badge" [class.ok]="cell === 'Credit'" [class.warn]="cell !== 'Credit'">{{ t(cell === 'Credit' ? 'admin.finance.in' : 'admin.finance.out') }}</span> }
+                          @else { {{ cell }} }
+                        </td>
+                      }
                       <td class="actions">
-                        <button class="btn-secondary btn-sm" (click)="openEdit(row)">Edit</button>
-                        <button class="btn-danger btn-sm" (click)="remove(row)">Delete</button>
+                        <button type="button" class="btn-secondary btn-sm" (click)="openEdit(row, $event)" [attr.aria-label]="t('admin.common.editItem', { name: rowName(row) })">{{ t('common.actions.edit') }}</button>
+                        <button type="button" class="btn-danger btn-sm" (click)="remove(row)" [disabled]="deletingId() === row.id" [attr.aria-label]="t('admin.common.deleteItem', { name: rowName(row) })">{{ t('common.actions.delete') }}</button>
                       </td>
                     </tr>
-                  } @empty { <tr><td class="empty" [attr.colspan]="columns().length + 1">{{ failedLists().has(tab()) ? 'Could not load this list.' : 'Nothing here yet.' }}</td></tr> }
+                  } @empty {
+                    <tr><td class="empty" [attr.colspan]="columns().length + 1">
+                      @if (failedLists().has(tab())) {
+                        <span>{{ t('admin.finance.err.loadList') }}</span>
+                        <button type="button" class="btn-link" (click)="retryLoad()">{{ t('common.actions.retry') }}</button>
+                      } @else {
+                        <span>{{ t('admin.finance.noneYet', { name: currentLabel().toLowerCase() }) }}</span>
+                        <button type="button" class="btn-link" (click)="openCreate($event)">{{ t('admin.finance.addFirst') }}</button>
+                      }
+                    </td></tr>
+                  }
                 </tbody>
               </table>
             </div>
             @if (pageInfo().total > 0) {
-              <div class="pager">
-                <span class="muted">{{ pageInfo().start }}–{{ pageInfo().end }} of {{ pageInfo().total }}</span>
+              <nav class="pager" [attr.aria-label]="t('admin.finance.pagesOf', { name: currentLabel() })">
+                <span class="muted" aria-live="polite">{{ t('admin.finance.rangeOf', { start: fmt.number(pageInfo().start), end: fmt.number(pageInfo().end), total: fmt.number(pageInfo().total) }) }}</span>
                 <span class="pager-btns">
-                  <button class="btn-secondary btn-sm" (click)="prev()" [disabled]="!canPrev()">‹ Prev</button>
-                  <button class="btn-secondary btn-sm" (click)="next()" [disabled]="!canNext()">Next ›</button>
+                  <button type="button" class="btn-secondary btn-sm" (click)="prev()" [disabled]="!canPrev()">‹ {{ t('admin.common.previous') }}</button>
+                  <button type="button" class="btn-secondary btn-sm" (click)="next()" [disabled]="!canNext()">{{ t('admin.common.next') }} ›</button>
                 </span>
-              </div>
+              </nav>
             }
           }
         </div>
       }
+      </div>
 
       <!-- Add/edit modal -->
       @if (editing()) {
-        <div class="scrim" (click)="close()" (keydown.escape)="close()">
-          <div #editDialog class="dialog" role="dialog" aria-modal="true" aria-labelledby="finance-edit-title" tabindex="-1" (click)="$event.stopPropagation()">
-            <h2 id="finance-edit-title">{{ model.id ? 'Edit' : 'Add' }} {{ singular() }}</h2>
+        <div class="scrim" (click)="close()">
+          <form class="dialog" role="dialog" aria-modal="true" aria-labelledby="fin-dlg-title" novalidate
+                (click)="$event.stopPropagation()" (ngSubmit)="save()">
+            <h2 id="fin-dlg-title">{{ t(model.id ? 'admin.finance.editItem' : 'admin.finance.addItem', { item: singular() }) }}</h2>
+            <p class="hint top"><i class="req" aria-hidden="true">*</i> {{ t('common.label.required') }}</p>
 
             @switch (tab()) {
               @case ('members') {
-                <label class="field"><span>Name</span><input class="input" [(ngModel)]="model.name"></label>
+                <label class="field"><span>{{ t('common.label.name') }} <i class="req" aria-hidden="true">*</i></span><input class="input" name="name" required [attr.aria-invalid]="missing('name')" [(ngModel)]="model.name"></label>
                 <div class="grid-2">
-                  <label class="field"><span>Relation</span><input class="input" [(ngModel)]="model.relation" placeholder="Self / Spouse / Child"></label>
-                  <label class="field"><span>Date of birth</span><input class="input" type="date" [(ngModel)]="model.dateOfBirth"></label>
+                  <label class="field"><span>{{ t('admin.finance.col.relation') }}</span><input class="input" name="relation" [(ngModel)]="model.relation" [placeholder]="t('admin.finance.relationPlaceholder')"></label>
+                  <label class="field"><span>{{ t('admin.finance.dob') }}</span><input class="input" type="date" name="dateOfBirth" [(ngModel)]="model.dateOfBirth"></label>
                 </div>
-                <label class="check"><input type="checkbox" [(ngModel)]="model.isEarning"> Earns income</label>
+                <label class="check"><input type="checkbox" name="isEarning" [(ngModel)]="model.isEarning"> {{ t('admin.finance.earnsIncome') }}</label>
               }
               @case ('income') {
-                <label class="field"><span>Label</span><input class="input" [(ngModel)]="model.label"></label>
+                <label class="field"><span>{{ t('admin.finance.col.label') }} <i class="req" aria-hidden="true">*</i></span><input class="input" name="label" required [attr.aria-invalid]="missing('label')" [(ngModel)]="model.label"></label>
                 <div class="grid-2">
-                  <label class="field"><span>Type</span><select class="input" [(ngModel)]="model.type">@for (o of incomeTypes; track o) { <option [value]="o">{{ o }}</option> }</select></label>
-                  <label class="field"><span>Frequency</span><select class="input" [(ngModel)]="model.frequency">@for (o of frequencies; track o) { <option [value]="o">{{ o }}</option> }</select></label>
+                  <label class="field"><span>{{ t('admin.finance.col.type') }}</span><select class="input" name="type" [(ngModel)]="model.type">@for (o of incomeTypes; track o) { <option [value]="o">{{ enumLabel('admin.finance.incomeType.', o) }}</option> }</select></label>
+                  <label class="field"><span>{{ t('admin.finance.col.frequency') }}</span><select class="input" name="frequency" [(ngModel)]="model.frequency">@for (o of frequencies; track o) { <option [value]="o">{{ enumLabel('admin.finance.frequency.', o) }}</option> }</select></label>
                 </div>
                 <div class="grid-2">
-                  <label class="field"><span>Amount</span><input class="input" type="number" [(ngModel)]="model.amount"></label>
-                  <label class="check" style="align-self:end"><input type="checkbox" [(ngModel)]="model.isActive"> Active</label>
+                  <label class="field"><span>{{ t('admin.finance.col.amount') }}</span><input class="input" type="number" name="amount" [(ngModel)]="model.amount"></label>
+                  <label class="check" style="align-self:end"><input type="checkbox" name="isActive" [(ngModel)]="model.isActive"> {{ t('admin.finance.col.active') }}</label>
                 </div>
               }
               @case ('expenses') {
-                <label class="field"><span>Label</span><input class="input" [(ngModel)]="model.label"></label>
+                <label class="field"><span>{{ t('admin.finance.col.label') }} <i class="req" aria-hidden="true">*</i></span><input class="input" name="label" required [attr.aria-invalid]="missing('label')" [(ngModel)]="model.label"></label>
                 <div class="grid-2">
-                  <label class="field"><span>Category</span><select class="input" [(ngModel)]="model.category">@for (o of expenseCategories; track o) { <option [value]="o">{{ o }}</option> }</select></label>
-                  <label class="field"><span>Frequency</span><select class="input" [(ngModel)]="model.frequency">@for (o of frequencies; track o) { <option [value]="o">{{ o }}</option> }</select></label>
+                  <label class="field"><span>{{ t('admin.finance.col.category') }}</span><select class="input" name="category" [(ngModel)]="model.category">@for (o of expenseCategories; track o) { <option [value]="o">{{ enumLabel('admin.finance.expenseCategory.', o) }}</option> }</select></label>
+                  <label class="field"><span>{{ t('admin.finance.col.frequency') }}</span><select class="input" name="frequency" [(ngModel)]="model.frequency">@for (o of frequencies; track o) { <option [value]="o">{{ enumLabel('admin.finance.frequency.', o) }}</option> }</select></label>
                 </div>
                 <div class="grid-2">
-                  <label class="field"><span>Amount</span><input class="input" type="number" [(ngModel)]="model.amount"></label>
-                  <label class="check" style="align-self:end"><input type="checkbox" [(ngModel)]="model.isEssential"> Essential (must-pay)</label>
+                  <label class="field"><span>{{ t('admin.finance.col.amount') }}</span><input class="input" type="number" name="amount" [(ngModel)]="model.amount"></label>
+                  <label class="check" style="align-self:end"><input type="checkbox" name="isEssential" [(ngModel)]="model.isEssential"> {{ t('admin.finance.essentialMustPay') }}</label>
                 </div>
               }
               @case ('investments') {
-                <label class="field"><span>Name</span><input class="input" [(ngModel)]="model.name"></label>
+                <label class="field"><span>{{ t('common.label.name') }} <i class="req" aria-hidden="true">*</i></span><input class="input" name="name" required [attr.aria-invalid]="missing('name')" [(ngModel)]="model.name"></label>
                 <div class="grid-2">
-                  <label class="field"><span>Kind</span><select class="input" [(ngModel)]="model.kind">@for (o of instrumentKinds; track o) { <option [value]="o">{{ label(o) }}</option> }</select></label>
-                  <label class="field"><span>Asset class</span><select class="input" [(ngModel)]="model.assetClass">@for (o of assetClasses; track o) { <option [value]="o">{{ o }}</option> }</select></label>
+                  <label class="field"><span>{{ t('admin.finance.col.kind') }}</span><select class="input" name="kind" [(ngModel)]="model.kind">@for (o of instrumentKinds; track o) { <option [value]="o">{{ enumLabel('admin.finance.instrument.', o) }}</option> }</select></label>
+                  <label class="field"><span>{{ t('admin.finance.assetClassLabel') }}</span><select class="input" name="assetClass" [(ngModel)]="model.assetClass">@for (o of assetClasses; track o) { <option [value]="o">{{ enumLabel('admin.finance.assetClass.', o) }}</option> }</select></label>
                 </div>
                 <div class="grid-2">
-                  <label class="field"><span>Account</span><select class="input" [(ngModel)]="model.accountType">@for (o of accountTypes; track o) { <option [value]="o">{{ label(o) }}</option> }</select></label>
-                  <label class="field"><span>Monthly SIP (opt)</span><input class="input" type="number" [(ngModel)]="model.sipMonthly"></label>
+                  <label class="field"><span>{{ t('admin.finance.col.account') }}</span><select class="input" name="accountType" [(ngModel)]="model.accountType">@for (o of accountTypes; track o) { <option [value]="o">{{ enumLabel('admin.finance.accountType.', o) }}</option> }</select></label>
+                  <label class="field"><span>{{ t('admin.finance.sipOpt') }}</span><input class="input" type="number" name="sipMonthly" [(ngModel)]="model.sipMonthly"></label>
                 </div>
                 <div class="grid-2">
-                  <label class="field"><span>Invested</span><input class="input" type="number" [(ngModel)]="model.investedAmount"></label>
-                  <label class="field"><span>Current value</span><input class="input" type="number" [(ngModel)]="model.currentValue"></label>
+                  <label class="field"><span>{{ t('admin.finance.col.invested') }}</span><input class="input" type="number" name="investedAmount" [(ngModel)]="model.investedAmount"></label>
+                  <label class="field"><span>{{ t('admin.finance.currentValue') }}</span><input class="input" type="number" name="currentValue" [(ngModel)]="model.currentValue"></label>
                 </div>
-                <label class="field"><span>Expected return % (opt)</span><input class="input" type="number" [(ngModel)]="model.expectedReturnPct"></label>
+                <label class="field"><span>{{ t('admin.finance.expectedReturnOpt') }}</span><input class="input" type="number" name="expectedReturnPct" [(ngModel)]="model.expectedReturnPct"></label>
               }
               @case ('liabilities') {
-                <label class="field"><span>Name</span><input class="input" [(ngModel)]="model.name"></label>
+                <label class="field"><span>{{ t('common.label.name') }} <i class="req" aria-hidden="true">*</i></span><input class="input" name="name" required [attr.aria-invalid]="missing('name')" [(ngModel)]="model.name"></label>
                 <div class="grid-2">
-                  <label class="field"><span>Type</span><select class="input" [(ngModel)]="model.type">@for (o of debtTypes; track o) { <option [value]="o">{{ o }}</option> }</select></label>
-                  <label class="field"><span>Interest rate %</span><input class="input" type="number" [(ngModel)]="model.interestRatePct"></label>
+                  <label class="field"><span>{{ t('admin.finance.col.type') }}</span><select class="input" name="type" [(ngModel)]="model.type">@for (o of debtTypes; track o) { <option [value]="o">{{ enumLabel('admin.finance.debtType.', o) }}</option> }</select></label>
+                  <label class="field"><span>{{ t('admin.finance.interestRate') }}</span><input class="input" type="number" name="interestRatePct" [(ngModel)]="model.interestRatePct"></label>
                 </div>
                 <div class="grid-2">
-                  <label class="field"><span>Outstanding</span><input class="input" type="number" [(ngModel)]="model.outstanding"></label>
-                  <label class="field"><span>Monthly EMI (opt)</span><input class="input" type="number" [(ngModel)]="model.emiMonthly"></label>
+                  <label class="field"><span>{{ t('admin.finance.col.outstanding') }}</span><input class="input" type="number" name="outstanding" [(ngModel)]="model.outstanding"></label>
+                  <label class="field"><span>{{ t('admin.finance.emiOpt') }}</span><input class="input" type="number" name="emiMonthly" [(ngModel)]="model.emiMonthly"></label>
                 </div>
               }
               @case ('goals') {
-                <label class="field"><span>Name</span><input class="input" [(ngModel)]="model.name"></label>
+                <label class="field"><span>{{ t('common.label.name') }} <i class="req" aria-hidden="true">*</i></span><input class="input" name="name" required [attr.aria-invalid]="missing('name')" [(ngModel)]="model.name"></label>
                 <div class="grid-2">
-                  <label class="field"><span>Target amount</span><input class="input" type="number" [(ngModel)]="model.targetAmount"></label>
-                  <label class="field"><span>Saved so far</span><input class="input" type="number" [(ngModel)]="model.currentSavings"></label>
+                  <label class="field"><span>{{ t('admin.finance.targetAmount') }}</span><input class="input" type="number" name="targetAmount" [(ngModel)]="model.targetAmount"></label>
+                  <label class="field"><span>{{ t('admin.finance.savedSoFar') }}</span><input class="input" type="number" name="currentSavings" [(ngModel)]="model.currentSavings"></label>
                 </div>
                 <div class="grid-2">
-                  <label class="field"><span>Target date</span><input class="input" type="date" [(ngModel)]="model.targetDate"></label>
-                  <label class="field"><span>Priority</span><select class="input" [(ngModel)]="model.priority">@for (o of priorities; track o) { <option [value]="o">{{ o }}</option> }</select></label>
+                  <label class="field"><span>{{ t('admin.finance.targetDate') }} <i class="req" aria-hidden="true">*</i></span><input class="input" type="date" name="targetDate" required [attr.aria-invalid]="missing('targetDate')" [(ngModel)]="model.targetDate"></label>
+                  <label class="field"><span>{{ t('admin.finance.col.priority') }}</span><select class="input" name="priority" [(ngModel)]="model.priority">@for (o of priorities; track o) { <option [value]="o">{{ enumLabel('admin.finance.priority.', o) }}</option> }</select></label>
                 </div>
               }
               @case ('transactions') {
                 <div class="grid-2">
-                  <label class="field"><span>Date</span><input class="input" type="date" [(ngModel)]="model.date"></label>
-                  <label class="field"><span>Direction</span><select class="input" [(ngModel)]="model.direction">
-                    <option value="Debit">Debit (money out)</option><option value="Credit">Credit (money in)</option></select></label>
+                  <label class="field"><span>{{ t('admin.finance.col.date') }} <i class="req" aria-hidden="true">*</i></span><input class="input" type="date" name="date" required [attr.aria-invalid]="missing('date')" [(ngModel)]="model.date"></label>
+                  <label class="field"><span>{{ t('admin.finance.direction') }}</span><select class="input" name="direction" [(ngModel)]="model.direction">
+                    <option value="Debit">{{ t('admin.finance.debitOut') }}</option><option value="Credit">{{ t('admin.finance.creditIn') }}</option></select></label>
                 </div>
-                <label class="field"><span>Description</span><input class="input" [(ngModel)]="model.description"></label>
+                <label class="field"><span>{{ t('admin.finance.col.description') }} <i class="req" aria-hidden="true">*</i></span><input class="input" name="description" required [attr.aria-invalid]="missing('description')" [(ngModel)]="model.description"></label>
                 <div class="grid-2">
-                  <label class="field"><span>Amount</span><input class="input" type="number" [(ngModel)]="model.amount"></label>
-                  <label class="field"><span>Category</span><input class="input" [(ngModel)]="model.category" placeholder="Groceries / Salary"></label>
+                  <label class="field"><span>{{ t('admin.finance.col.amount') }}</span><input class="input" type="number" name="amount" [(ngModel)]="model.amount"></label>
+                  <label class="field"><span>{{ t('admin.finance.col.category') }}</span><input class="input" name="category" [(ngModel)]="model.category" [placeholder]="t('admin.finance.categoryPlaceholder')"></label>
                 </div>
-                <label class="field"><span>Account</span><input class="input" [(ngModel)]="model.account" placeholder="HDFC Savings"></label>
+                <label class="field"><span>{{ t('admin.finance.col.account') }}</span><input class="input" name="account" [(ngModel)]="model.account" [placeholder]="t('admin.finance.accountPlaceholder')"></label>
               }
             }
 
             @if (usesMember()) {
-              <label class="field"><span>Member</span>
+              <div class="field">
+                <label class="field-label" for="fin-member">{{ t('admin.finance.member') }}</label>
                 <div class="member-row">
-                  <select class="input" [(ngModel)]="model.memberId">
-                    <option [ngValue]="null">— Household —</option>
+                  <select id="fin-member" class="input" name="memberId" [(ngModel)]="model.memberId">
+                    <option [ngValue]="null">— {{ t('admin.finance.tab.household') }} —</option>
                     @for (mem of members(); track mem.id) { <option [ngValue]="mem.id">{{ mem.name }}</option> }
                   </select>
-                  <button type="button" class="btn-secondary btn-sm" (click)="toggleAddMember()">+ New</button>
+                  <button type="button" class="btn-secondary btn-sm" (click)="toggleAddMember()" [attr.aria-expanded]="addingMember()">+ {{ t('admin.finance.new') }}</button>
                 </div>
                 @if (addingMember()) {
-                  <div class="member-row" style="margin-top:0.4rem">
-                    <input class="input" [(ngModel)]="newMemberName" placeholder="New member name">
-                    <button type="button" class="btn-primary btn-sm" (click)="addMemberInline()" [disabled]="busy()">Add</button>
+                  <div class="member-row mt">
+                    <label class="sr-only" for="fin-new-member">{{ t('admin.finance.newMemberName') }}</label>
+                    <input id="fin-new-member" class="input" name="newMemberName" [(ngModel)]="newMemberName" [placeholder]="t('admin.finance.newMemberName')"
+                           (keydown.enter)="$event.preventDefault(); addMemberInline()">
+                    <button type="button" class="btn-primary btn-sm" (click)="addMemberInline()" [disabled]="busy() || !newMemberName.trim()">{{ t('common.actions.add') }}</button>
                   </div>
                 }
-              </label>
+              </div>
             }
 
-            @if (formError()) { <div class="banner" role="alert">{{ formError() }}</div> }
+            @if (formError()) { <p class="banner" role="alert">{{ formError() }}</p> }
             <div class="form-actions">
-              <button class="btn-primary" (click)="save()" [disabled]="busy()">Save</button>
-              <button class="btn-secondary" (click)="close()">Cancel</button>
+              <button type="submit" class="btn-primary" [class.btn-spin]="busy()" [disabled]="busy()">{{ model.id ? t('admin.common.saveChanges') : t('admin.finance.addItem', { item: singular() }) }}</button>
+              <button type="button" class="btn-secondary" (click)="close()">{{ t('common.actions.cancel') }}</button>
             </div>
-          </div>
+          </form>
         </div>
       }
 
       <!-- CSV import modal -->
       @if (importing()) {
-        <div class="scrim" (click)="closeImport()" (keydown.escape)="closeImport()">
-          <div #importDialog class="dialog" role="dialog" aria-modal="true" aria-labelledby="finance-import-title" tabindex="-1" (click)="$event.stopPropagation()">
-            <h2 id="finance-import-title">Import bank statement</h2>
-            <label class="field"><span>Statement file (.csv, .xlsx or .pdf)</span>
-              <input class="input" type="file" accept=".csv,text/csv,.xlsx,.pdf,application/pdf"
+        <div class="scrim" (click)="closeImport()">
+          <div class="dialog wide" role="dialog" aria-modal="true" aria-labelledby="imp-title" (click)="$event.stopPropagation()">
+            <h2 id="imp-title">{{ t('admin.finance.importTitle') }}</h2>
+            <label class="field"><span>{{ t('admin.finance.statementFile') }}</span>
+              <input #firstField class="input" type="file" accept=".csv,text/csv,.xlsx,.pdf,application/pdf"
                      (change)="onImportFile($event)"></label>
 
             @if (pdfFile()) {
               <!-- Bank PDFs are usually locked with a DOB/PAN-style password. It is sent with this one
                    request to read the file and is never stored, here or on the server. -->
-              <p class="muted">{{ pdfFile()!.name }} — read the statement first, then map its columns.</p>
+              <p class="muted">{{ pdfFile()!.name }} — {{ t('admin.finance.pdfHint') }}</p>
               <div class="grid-2">
-                <label class="field"><span>PDF password (if protected)</span>
+                <label class="field"><span>{{ t('admin.finance.pdfPassword') }}</span>
                   <input class="input" type="password" autocomplete="off" [(ngModel)]="pdfPassword"
-                         placeholder="Leave blank if not protected"></label>
+                         [placeholder]="t('admin.finance.pdfPasswordPlaceholder')"></label>
                 <div class="field">
                   <span>&nbsp;</span>
-                  <button class="btn-secondary" (click)="readPdf()" [disabled]="busy()">
-                    {{ pdfPreview() ? 'Read again' : 'Read statement' }}</button>
+                  <button type="button" class="btn-secondary" (click)="readPdf()" [class.btn-spin]="busy()" [disabled]="busy()">
+                    {{ t(pdfPreview() ? 'admin.finance.readAgain' : 'admin.finance.readStatement') }}</button>
                 </div>
               </div>
             }
 
             @if (pdfPreview(); as p) {
-              <p class="muted">{{ p.totalRows }} row(s) across {{ p.pages }} page(s), {{ p.columns }} columns.
-                Check the numbers below against the table, then map them.</p>
+              <p class="muted">{{ t('admin.finance.pdfSummary', { rows: fmt.number(p.totalRows), pages: fmt.number(p.pages), columns: fmt.number(p.columns) }) }}
+                {{ t('admin.finance.pdfCheck') }}</p>
               <div class="preview-scroll">
                 <table class="preview">
                   <thead><tr>@for (c of p.rows[0]; track $index) { <th>{{ $index }}</th> }</tr></thead>
@@ -252,63 +302,63 @@ type Tab = 'household' | 'members' | 'income' | 'expenses' | 'investments' | 'li
             @if (xlsxFile()) {
               <!-- We can't read an .xlsx in the browser without pulling in a parser, so the columns are
                    entered by hand here (0 = first column) and the server does the parsing. -->
-              <p class="muted">{{ xlsxFile()!.name }} — enter which columns to use, counting from 0.</p>
+              <p class="muted">{{ xlsxFile()!.name }} — {{ t('admin.finance.xlsxHint') }}</p>
               <div class="grid-2">
-                <label class="field"><span>Date column</span>
+                <label class="field"><span>{{ t('admin.finance.dateColumn') }}</span>
                   <input class="input" type="number" min="0" [(ngModel)]="imp.dateColumn"></label>
-                <label class="field"><span>Description column</span>
+                <label class="field"><span>{{ t('admin.finance.descriptionColumn') }}</span>
                   <input class="input" type="number" min="0" [(ngModel)]="imp.descriptionColumn"></label>
               </div>
-              <label class="field"><span>Amount columns</span><select class="input" [(ngModel)]="amountMode">
-                <option value="single">One signed amount column</option>
-                <option value="split">Separate debit &amp; credit columns</option></select></label>
+              <label class="field"><span>{{ t('admin.finance.amountColumns') }}</span><select class="input" [(ngModel)]="amountMode">
+                <option value="single">{{ t('admin.finance.singleAmount') }}</option>
+                <option value="split">{{ t('admin.finance.splitAmount') }}</option></select></label>
               @if (amountMode === 'single') {
-                <label class="field"><span>Amount column</span>
+                <label class="field"><span>{{ t('admin.finance.amountColumn') }}</span>
                   <input class="input" type="number" min="0" [(ngModel)]="imp.amountColumn"></label>
               } @else {
                 <div class="grid-2">
-                  <label class="field"><span>Debit (out) column</span>
+                  <label class="field"><span>{{ t('admin.finance.debitColumn') }}</span>
                     <input class="input" type="number" min="0" [(ngModel)]="imp.debitColumn"></label>
-                  <label class="field"><span>Credit (in) column</span>
+                  <label class="field"><span>{{ t('admin.finance.creditColumn') }}</span>
                     <input class="input" type="number" min="0" [(ngModel)]="imp.creditColumn"></label>
                 </div>
               }
               <div class="grid-2">
-                <label class="field"><span>Date format (optional)</span><input class="input" [(ngModel)]="imp.dateFormat" placeholder="dd/MM/yyyy"></label>
-                <label class="field"><span>Account label</span><input class="input" [(ngModel)]="imp.account" placeholder="HDFC Savings"></label>
+                <label class="field"><span>{{ t('admin.finance.dateFormatOpt') }}</span><input class="input" [(ngModel)]="imp.dateFormat" placeholder="dd/MM/yyyy"></label>
+                <label class="field"><span>{{ t('admin.finance.accountLabel') }}</span><input class="input" [(ngModel)]="imp.account" [placeholder]="t('admin.finance.accountPlaceholder')"></label>
               </div>
-              <label class="check"><input type="checkbox" [(ngModel)]="imp.hasHeader"> First row is a header</label>
+              <label class="check"><input type="checkbox" [(ngModel)]="imp.hasHeader"> {{ t('admin.finance.hasHeader') }}</label>
             }
 
             @if (csvColumns().length) {
-              <p class="muted">Detected {{ csvColumns().length }} columns — map them below.</p>
+              <p class="muted">{{ t('admin.finance.detectedColumns', { count: fmt.number(csvColumns().length) }) }}</p>
               <div class="grid-2">
-                <label class="field"><span>Date column</span><select class="input" [(ngModel)]="imp.dateColumn">@for (c of csvColumns(); track c.index){<option [ngValue]="c.index">{{ c.label }}</option>}</select></label>
-                <label class="field"><span>Description column</span><select class="input" [(ngModel)]="imp.descriptionColumn">@for (c of csvColumns(); track c.index){<option [ngValue]="c.index">{{ c.label }}</option>}</select></label>
+                <label class="field"><span>{{ t('admin.finance.dateColumn') }}</span><select class="input" [(ngModel)]="imp.dateColumn">@for (c of csvColumns(); track c.index){<option [ngValue]="c.index">{{ c.label }}</option>}</select></label>
+                <label class="field"><span>{{ t('admin.finance.descriptionColumn') }}</span><select class="input" [(ngModel)]="imp.descriptionColumn">@for (c of csvColumns(); track c.index){<option [ngValue]="c.index">{{ c.label }}</option>}</select></label>
               </div>
-              <label class="field"><span>Amount columns</span><select class="input" [(ngModel)]="amountMode">
-                <option value="single">One signed amount column</option>
-                <option value="split">Separate debit &amp; credit columns</option></select></label>
+              <label class="field"><span>{{ t('admin.finance.amountColumns') }}</span><select class="input" [(ngModel)]="amountMode">
+                <option value="single">{{ t('admin.finance.singleAmount') }}</option>
+                <option value="split">{{ t('admin.finance.splitAmount') }}</option></select></label>
               @if (amountMode === 'single') {
-                <label class="field"><span>Amount column</span><select class="input" [(ngModel)]="imp.amountColumn">@for (c of csvColumns(); track c.index){<option [ngValue]="c.index">{{ c.label }}</option>}</select></label>
+                <label class="field"><span>{{ t('admin.finance.amountColumn') }}</span><select class="input" [(ngModel)]="imp.amountColumn">@for (c of csvColumns(); track c.index){<option [ngValue]="c.index">{{ c.label }}</option>}</select></label>
               } @else {
                 <div class="grid-2">
-                  <label class="field"><span>Debit (out) column</span><select class="input" [(ngModel)]="imp.debitColumn">@for (c of csvColumns(); track c.index){<option [ngValue]="c.index">{{ c.label }}</option>}</select></label>
-                  <label class="field"><span>Credit (in) column</span><select class="input" [(ngModel)]="imp.creditColumn">@for (c of csvColumns(); track c.index){<option [ngValue]="c.index">{{ c.label }}</option>}</select></label>
+                  <label class="field"><span>{{ t('admin.finance.debitColumn') }}</span><select class="input" [(ngModel)]="imp.debitColumn">@for (c of csvColumns(); track c.index){<option [ngValue]="c.index">{{ c.label }}</option>}</select></label>
+                  <label class="field"><span>{{ t('admin.finance.creditColumn') }}</span><select class="input" [(ngModel)]="imp.creditColumn">@for (c of csvColumns(); track c.index){<option [ngValue]="c.index">{{ c.label }}</option>}</select></label>
                 </div>
               }
               <div class="grid-2">
-                <label class="field"><span>Date format (optional)</span><input class="input" [(ngModel)]="imp.dateFormat" placeholder="dd/MM/yyyy"></label>
-                <label class="field"><span>Account label</span><input class="input" [(ngModel)]="imp.account" placeholder="HDFC Savings"></label>
+                <label class="field"><span>{{ t('admin.finance.dateFormatOpt') }}</span><input class="input" [(ngModel)]="imp.dateFormat" placeholder="dd/MM/yyyy"></label>
+                <label class="field"><span>{{ t('admin.finance.accountLabel') }}</span><input class="input" [(ngModel)]="imp.account" [placeholder]="t('admin.finance.accountPlaceholder')"></label>
               </div>
-              <label class="check"><input type="checkbox" [(ngModel)]="imp.hasHeader"> First row is a header</label>
+              <label class="check"><input type="checkbox" [(ngModel)]="imp.hasHeader"> {{ t('admin.finance.hasHeader') }}</label>
             }
-            @if (importMsg()) { <p class="muted" role="status">{{ importMsg() }}</p> }
-            @if (formError()) { <div class="banner" role="alert">{{ formError() }}</div> }
+            @if (formError()) { <p class="banner" role="alert">{{ formError() }}</p> }
+            @if (importMsg()) { <p class="banner ok" role="status">{{ importMsg() }}</p> }
             <div class="form-actions">
-              <button class="btn-primary" (click)="submitImport()"
-                      [disabled]="busy() || (!imp.csvText && !xlsxFile() && !pdfPreview())">Import</button>
-              <button class="btn-secondary" (click)="closeImport()">Close</button>
+              <button type="button" class="btn-primary" (click)="submitImport()" [class.btn-spin]="busy()"
+                      [disabled]="busy() || (!imp.csvText && !xlsxFile() && !pdfPreview())">{{ t('common.actions.import') }}</button>
+              <button type="button" class="btn-secondary" (click)="closeImport()">{{ t(importMsg() ? 'admin.common.done' : 'common.actions.cancel') }}</button>
             </div>
           </div>
         </div>
@@ -316,58 +366,94 @@ type Tab = 'household' | 'members' | 'income' | 'expenses' | 'investments' | 'li
     </div>
   `,
   styles: [`
-    .manage { padding: 2rem; }
-    .fin-head { display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; margin-bottom:1.25rem; }
-    .head-actions { display:flex; gap:0.5rem; align-items:center; }
+    .manage { padding: 2rem; max-width: var(--content-max); margin: 0 auto; }
+    .fin-head { display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; margin-bottom:1.25rem; flex-wrap:wrap; }
+    .head-actions { display:flex; gap:0.5rem; align-items:center; flex-wrap:wrap; }
+    .banner { margin-bottom:1rem; }
     .subtitle { color:var(--muted); margin:0.25rem 0 0; }
     .tabs { display:flex; flex-wrap:wrap; gap:0.4rem; margin-bottom:1.1rem; }
-    .tab { padding:0.45rem 0.85rem; border:1px solid var(--border); background:var(--surface); color:var(--text);
-      border-radius:99px; font-size:0.85rem; font-weight:600; cursor:pointer; }
+    .tab { display:inline-flex; align-items:center; gap:.35rem; padding:0.45rem 0.85rem; border:1px solid var(--border); background:var(--surface); color:var(--text);
+      border-radius:99px; font-size:0.85rem; font-weight:600; cursor:pointer; white-space:nowrap; }
+    .tab:hover { border-color:var(--border-strong); }
+    .tab:focus-visible { outline:none; box-shadow:var(--focus-ring); }
     .tab.active { background:var(--brand); color:var(--brand-text); border-color:var(--brand); }
-    .card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:1.25rem; box-shadow:var(--shadow-sm); }
-    .card-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; gap:0.75rem; }
+    .tab-n { font-size:.7rem; font-weight:700; min-width:1.2rem; padding:0 .3rem; border-radius:99px; background:var(--surface-2); color:var(--muted); text-align:center; }
+    .tab.active .tab-n { background:var(--brand-text); color:var(--brand); }
+    .card { padding:1.25rem; }
+    .card.narrow { max-width:640px; }
+    .card-title { margin:0 0 1rem; font-size:1.05rem; }
+    .card-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; gap:0.75rem; flex-wrap:wrap; }
     .card-head h2 { margin:0; font-size:1.05rem; color:var(--text); }
     .muted { color:var(--muted); }
-    .table-wrap { overflow-x:auto; }
-    table { width:100%; border-collapse:collapse; font-size:0.9rem; color:var(--text); }
-    th, td { text-align:left; padding:0.55rem 0.6rem; border-bottom:1px solid var(--border); }
-    th { color:var(--muted); font-weight:600; font-size:0.78rem; text-transform:uppercase; letter-spacing:0.03em; }
-    td.empty { color:var(--muted); text-align:center; padding:1.5rem; }
+    .table-wrap { padding:0; box-shadow:none; max-height:70vh; overflow:auto; }
+    .tbl thead th { position:sticky; top:0; z-index:1; }
+    .tbl .num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .tbl td.lead { font-weight:600; }
+    td.empty { color:var(--muted); text-align:center; padding:2rem 1rem; }
+    td.empty .btn-link { margin-left:.4rem; }
     td.actions { text-align:right; white-space:nowrap; }
     .pager { display:flex; justify-content:space-between; align-items:center; margin-top:0.9rem; }
     .pager-btns { display:flex; gap:0.4rem; }
-    .field { display:block; margin-bottom:0.75rem; } .field span { display:block; font-size:0.82rem; color:var(--muted); margin-bottom:0.25rem; }
+    .field { display:block; margin-bottom:0.85rem; } .field > span { display:block; font-size:0.82rem; color:var(--muted); margin-bottom:0.25rem; }
+    .input { display:block; width:100%; box-sizing:border-box; }
+    .input[aria-invalid='true'] { border-color:var(--danger); }
+    .input.code { text-transform:uppercase; max-width:8rem; }
+    .input.short { max-width:10rem; }
+    .hint { display:block; margin-top:.25rem; } .hint.top { margin:-.5rem 0 .9rem; }
+    .req { color:var(--danger); font-style:normal; }
+    .saved { color:var(--success); font-weight:600; font-size:.88rem; }
+    .mt { margin-top:.4rem; }
     .member-row { display:flex; gap:0.5rem; align-items:center; }
     .member-row .input { flex:1; }
     .check { display:flex; align-items:center; gap:0.4rem; font-size:0.9rem; color:var(--text); margin-bottom:0.5rem; }
     .grid-2 { display:grid; grid-template-columns:1fr 1fr; gap:0.75rem; }
     @media (max-width:560px){ .grid-2{ grid-template-columns:1fr; } }
-    .form-actions { display:flex; gap:0.6rem; margin-top:0.75rem; }
+    .form-actions { display:flex; gap:0.6rem; margin-top:0.75rem; align-items:center; flex-wrap:wrap; }
     a.btn-secondary { text-decoration:none; }
+    .btn-danger { background:transparent; border-color:var(--danger-border); color:var(--danger); }
+    .btn-danger:hover:not(:disabled) { background:var(--danger-soft); filter:none; }
     .actions .btn-sm + .btn-sm { margin-left:0.3rem; }
-    .banner { margin-bottom:1rem; }
-    .banner .grow { flex:1; min-width:0; }
-    .dialog .banner { margin:0.75rem 0 0; }
     .scrim { position:fixed; inset:0; background:var(--overlay); display:flex; align-items:center; justify-content:center; z-index:1000; padding:1rem; }
-    .dialog { background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:12px;
-      padding:1.5rem; width:100%; max-width:540px; max-height:90vh; overflow-y:auto; box-shadow:var(--shadow-sm); }
-    .dialog:focus { outline:none; }
+    .dialog { background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:var(--radius-lg);
+      padding:1.5rem; width:100%; max-width:540px; max-height:90vh; overflow-y:auto; box-shadow:var(--shadow-lg); margin:0; }
+    .dialog.wide { max-width:640px; }
     .dialog h2 { margin:0 0 1rem; color:var(--text); }
     .preview-scroll { max-height:220px; overflow:auto; border:1px solid var(--border); border-radius:6px; margin-bottom:0.75rem; }
     .preview { border-collapse:collapse; width:100%; font-size:0.74rem; }
     .preview th, .preview td { border-bottom:1px solid var(--border); border-right:1px solid var(--border);
       padding:0.25rem 0.4rem; text-align:left; white-space:nowrap; max-width:16rem; overflow:hidden; text-overflow:ellipsis; }
     .preview th { position:sticky; top:0; background:var(--surface); color:var(--muted); font-weight:600; }
+    @media (max-width:640px) {
+      .manage { padding:1rem; }
+      .tabs { flex-wrap:nowrap; overflow-x:auto; padding-bottom:4px; }
+      .form-actions > button { flex:1; }
+    }
   `],
 })
 export class FinanceManageComponent implements OnInit {
   private api = inject(FinanceService);
+  private readonly i18n = inject(I18nService);
+  /** Template shorthand; a method call (not a pure pipe) so a language switch re-renders in place. */
+  protected readonly t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
+  protected readonly fmt = new LocaleFormat(this.i18n);
+
+  /** Translates a server enum value via `prefix + value`; an unknown value falls back to its spaced form. */
+  enumLabel(prefix: string, value: string | null | undefined): string {
+    if (!value) return '';
+    const key = prefix + value;
+    const text = this.t(key);
+    return text === key ? this.label(value) : text;
+  }
+
+  /** Column header text; the column ids themselves stay stable because the cell logic keys off them. */
+  colLabel(col: string): string { return this.t('admin.finance.col.' + COL_KEYS[col]); }
 
   readonly tabs: { key: Tab; label: string }[] = [
-    { key: 'household', label: 'Household' }, { key: 'members', label: 'Members' },
-    { key: 'income', label: 'Income' }, { key: 'expenses', label: 'Expenses' },
-    { key: 'investments', label: 'Investments' }, { key: 'liabilities', label: 'Debts' },
-    { key: 'goals', label: 'Goals' }, { key: 'transactions', label: 'Transactions' },
+    // `label` is a translation key.
+    { key: 'household', label: 'admin.finance.tab.household' }, { key: 'members', label: 'admin.finance.tab.members' },
+    { key: 'income', label: 'admin.finance.tab.income' }, { key: 'expenses', label: 'admin.finance.tab.expenses' },
+    { key: 'investments', label: 'admin.finance.tab.investments' }, { key: 'liabilities', label: 'admin.finance.tab.liabilities' },
+    { key: 'goals', label: 'admin.finance.tab.goals' }, { key: 'transactions', label: 'admin.finance.tab.transactions' },
   ];
 
   readonly frequencies: Frequency[] = ['Monthly', 'Quarterly', 'Annual', 'OneOff'];
@@ -387,21 +473,24 @@ export class FinanceManageComponent implements OnInit {
   loading = signal(true);
   editing = signal(false);
   busy = signal(false);
+  exporting = signal(false);
   errorMessage = signal<string | null>(null);
-  /** A failure inside the open add/edit or import dialog, shown there rather than behind its scrim. */
+  /** Errors from a dialog are shown inside it — a page banner would sit hidden behind the scrim. */
   formError = signal<string | null>(null);
+  /** Set when Save was pressed, so required fields only turn red after a real attempt. */
+  submitted = signal(false);
+  loadFailed = signal(false);
   /** Lists whose last load failed, so their table says so instead of a false "Nothing here yet". */
   failedLists = signal<Set<Tab>>(new Set());
+  householdSaved = signal(false);
+  deletingId = signal<string | null>(null);
+  liveStatus = signal('');
   model: any = {};
-
-  // Focus moves into a dialog when it opens, so keyboard users (and Escape) land inside it.
-  private readonly editDialog = viewChild<ElementRef<HTMLElement>>('editDialog');
-  private readonly importDialog = viewChild<ElementRef<HTMLElement>>('importDialog');
-
-  constructor() {
-    effect(() => this.editDialog()?.nativeElement.focus());
-    effect(() => this.importDialog()?.nativeElement.focus());
-  }
+  private readonly firstField = viewChild<ElementRef<HTMLElement>>('firstField');
+  /** Where focus goes back to when a dialog closes. */
+  private returnFocus: HTMLElement | null = null;
+  private readonly numCols = new Set(['Amount', 'Invested', 'Current', 'SIP', 'Outstanding', 'Rate %', 'EMI', 'Target', 'Saved']);
+  private readonly boolCols = new Set(['Earning', 'Active', 'Essential']);
 
   household: Household = { id: '', name: 'My Household', currency: 'INR', emergencyFundTargetMonths: 6 };
   members = signal<FamilyMember[]>([]);
@@ -441,20 +530,92 @@ export class FinanceManageComponent implements OnInit {
 
   ngOnInit(): void { this.loadAll(); }
 
+  isNumCol(c: string): boolean { return this.numCols.has(c); }
+  isBoolCol(c: string): boolean { return this.boolCols.has(c); }
+  rowName(r: any): string { return r.name ?? r.label ?? r.description ?? this.t('admin.finance.item'); }
+
+  /** Row count shown on each tab; transactions use the server total once it is known. */
+  countFor(t: Tab): number | null {
+    switch (t) {
+      case 'members': return this.members().length;
+      case 'income': return this.income().length;
+      case 'expenses': return this.expenses().length;
+      case 'investments': return this.investments().length;
+      case 'liabilities': return this.liabilities().length;
+      case 'goals': return this.goals().length;
+      case 'transactions': return this.txTotal() || null;
+      default: return null;
+    }
+  }
+
+  /** True when a required field is empty after a save attempt. */
+  missing(field: string): boolean {
+    if (!this.submitted()) return false;
+    const v = this.model?.[field];
+    return typeof v === 'string' ? !v.trim() : v === null || v === undefined || v === '';
+  }
+
+  retryLoad(): void {
+    this.errorMessage.set(null);
+    this.loadAll();
+  }
+
+  /** Arrow keys move between tabs, as the ARIA tabs pattern expects. */
+  onTabKey(event: KeyboardEvent): void {
+    const keys = this.tabs.map(t => t.key);
+    const i = keys.indexOf(this.tab());
+    let next = -1;
+    if (event.key === 'ArrowRight') next = (i + 1) % keys.length;
+    else if (event.key === 'ArrowLeft') next = (i - 1 + keys.length) % keys.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = keys.length - 1;
+    if (next < 0) return;
+    event.preventDefault();
+    this.setTab(keys[next]);
+    setTimeout(() => document.getElementById('fin-tab-' + keys[next])?.focus());
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscape(): void {
+    if (this.importing()) this.closeImport();
+    else if (this.editing()) this.close();
+  }
+
+  private openDialog(event?: Event): void {
+    this.returnFocus = event?.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+    this.formError.set(null);
+    this.submitted.set(false);
+    setTimeout(() => {
+      const first = this.firstField()?.nativeElement
+        ?? document.querySelector<HTMLElement>('.dialog input:not([type=checkbox]), .dialog select');
+      first?.focus();
+    });
+  }
+
+  private restoreFocus(): void {
+    const target = this.returnFocus;
+    this.returnFocus = null;
+    if (target?.isConnected) setTimeout(() => target.focus());
+  }
+
   loadAll(): void {
     this.loading.set(true);
+    this.loadFailed.set(false);
     this.errorMessage.set(null);
     this.failedLists.set(new Set());
-    this.api.getHousehold().subscribe({ next: h => this.household = h, error: () => this.fail('load your household') });
+    this.api.getHousehold().subscribe({
+      next: h => this.household = h,
+      error: () => { this.loadFailed.set(true); this.fail('admin.finance.fail.household'); },
+    });
 
     // Every list reports its own failure, and the spinner waits for all of them — not just the last.
-    const lists: { tab: Tab; label: string; load: () => Observable<any[]>; set: (v: any[]) => void }[] = [
-      { tab: 'members', label: 'members', load: () => this.api.listMembers(), set: v => this.members.set(v) },
-      { tab: 'income', label: 'income', load: () => this.api.listIncome(), set: v => this.income.set(v) },
-      { tab: 'expenses', label: 'expenses', load: () => this.api.listExpenses(), set: v => this.expenses.set(v) },
-      { tab: 'investments', label: 'investments', load: () => this.api.listInvestments(), set: v => this.investments.set(v) },
-      { tab: 'liabilities', label: 'debts', load: () => this.api.listLiabilities(), set: v => this.liabilities.set(v) },
-      { tab: 'goals', label: 'goals', load: () => this.api.listGoals(), set: v => this.goals.set(v) },
+    const lists: { tab: Tab; failKey: string; load: () => Observable<any[]>; set: (v: any[]) => void }[] = [
+      { tab: 'members', failKey: 'admin.finance.fail.members', load: () => this.api.listMembers(), set: v => this.members.set(v) },
+      { tab: 'income', failKey: 'admin.finance.fail.income', load: () => this.api.listIncome(), set: v => this.income.set(v) },
+      { tab: 'expenses', failKey: 'admin.finance.fail.expenses', load: () => this.api.listExpenses(), set: v => this.expenses.set(v) },
+      { tab: 'investments', failKey: 'admin.finance.fail.investments', load: () => this.api.listInvestments(), set: v => this.investments.set(v) },
+      { tab: 'liabilities', failKey: 'admin.finance.fail.liabilities', load: () => this.api.listLiabilities(), set: v => this.liabilities.set(v) },
+      { tab: 'goals', failKey: 'admin.finance.fail.goals', load: () => this.api.listGoals(), set: v => this.goals.set(v) },
     ];
     let pending = lists.length;
     const settle = () => { if (--pending === 0) this.loading.set(false); };
@@ -462,8 +623,9 @@ export class FinanceManageComponent implements OnInit {
       list.load().subscribe({
         next: v => { list.set(v); settle(); },
         error: () => {
+          this.loadFailed.set(true);
           this.failedLists.update(s => new Set(s).add(list.tab));
-          this.fail(`load your ${list.label}`);
+          this.fail(list.failKey);
           settle();
         },
       });
@@ -478,8 +640,9 @@ export class FinanceManageComponent implements OnInit {
         this.failedLists.update(s => { const n = new Set(s); n.delete('transactions'); return n; });
       },
       error: () => {
+        this.loadFailed.set(true);
         this.failedLists.update(s => new Set(s).add('transactions'));
-        this.fail('load transactions');
+        this.fail('admin.finance.fail.transactions');
       },
     });
   }
@@ -490,11 +653,12 @@ export class FinanceManageComponent implements OnInit {
     if (t === 'transactions') { this.txSkip.set(0); this.loadTransactions(); }
   }
 
-  currentLabel = computed(() => this.tabs.find(t => t.key === this.tab())?.label ?? '');
-  singular = computed(() => {
-    const l = this.currentLabel();
-    return l === 'Debts' ? 'debt' : l === 'Income' ? 'income' : l.replace(/s$/, '').toLowerCase();
+  currentLabel = computed(() => {
+    const key = this.tabs.find(tb => tb.key === this.tab())?.label;
+    return key ? this.t(key) : '';
   });
+  /** Lower-case singular noun for the current tab ("expense" / its Hindi form). */
+  singular = computed(() => this.t('admin.finance.singular.' + this.tab()));
   usesMember = computed(() => this.memberTabs.includes(this.tab()));
 
   /** Humanises enum-ish option values, e.g. GoldPhysical → "Gold Physical". */
@@ -555,31 +719,43 @@ export class FinanceManageComponent implements OnInit {
   }
 
   rowCells(r: any): string[] {
-    const n = (v: any) => (v || v === 0) ? Number(v).toLocaleString() : '—';
+    const n = (v: any) => (v || v === 0) ? this.fmt.number(Number(v), 2) : '—';
+    // 'Yes'/'No' are internal markers the template styles and translates.
     const yn = (v: any) => v ? 'Yes' : 'No';
+    const d = (v: any) => v ? this.fmt.date(String(v).slice(0, 10) + 'T00:00:00', 'date') : '—';
+    const e = (prefix: string, v: any) => this.enumLabel('admin.finance.' + prefix + '.', v);
     switch (this.tab()) {
       case 'members': return [r.name, r.relation ?? '—', yn(r.isEarning)];
-      case 'income': return [r.label, r.type, r.frequency, n(r.amount), yn(r.isActive)];
-      case 'expenses': return [r.label, r.category, r.frequency, n(r.amount), yn(r.isEssential)];
-      case 'investments': return [r.name, this.label(r.kind), r.assetClass, n(r.investedAmount), n(r.currentValue), r.sipMonthly ? n(r.sipMonthly) : '—'];
-      case 'liabilities': return [r.name, r.type, n(r.outstanding), String(r.interestRatePct), r.emiMonthly ? n(r.emiMonthly) : '—'];
-      case 'goals': return [r.name, n(r.targetAmount), n(r.currentSavings), (r.targetDate ?? '').slice(0, 10), r.priority];
-      case 'transactions': return [(r.date ?? '').slice(0, 10), r.description, r.direction, n(r.amount), r.category ?? '—', r.account ?? '—'];
+      case 'income': return [r.label, e('incomeType', r.type), e('frequency', r.frequency), n(r.amount), yn(r.isActive)];
+      case 'expenses': return [r.label, e('expenseCategory', r.category), e('frequency', r.frequency), n(r.amount), yn(r.isEssential)];
+      case 'investments': return [r.name, e('instrument', r.kind), e('assetClass', r.assetClass), n(r.investedAmount), n(r.currentValue), r.sipMonthly ? n(r.sipMonthly) : '—'];
+      case 'liabilities': return [r.name, e('debtType', r.type), n(r.outstanding), this.fmt.number(Number(r.interestRatePct), 2), r.emiMonthly ? n(r.emiMonthly) : '—'];
+      case 'goals': return [r.name, n(r.targetAmount), n(r.currentSavings), d(r.targetDate), e('priority', r.priority)];
+      case 'transactions': return [d(r.date), r.description, r.direction, n(r.amount), r.category ?? '—', r.account ?? '—'];
       default: return [];
     }
   }
 
-  openCreate(): void { this.model = this.blank(); this.addingMember.set(false); this.formError.set(null); this.editing.set(true); }
-  openEdit(row: any): void {
+  openCreate(event?: Event): void {
+    this.model = this.blank();
+    this.addingMember.set(false);
+    this.editing.set(true);
+    this.openDialog(event);
+  }
+  openEdit(row: any, event?: Event): void {
     this.model = { ...row };
     if (this.model.dateOfBirth) this.model.dateOfBirth = String(this.model.dateOfBirth).slice(0, 10);
     if (this.model.targetDate) this.model.targetDate = String(this.model.targetDate).slice(0, 10);
     if (this.model.date) this.model.date = String(this.model.date).slice(0, 10);
     this.addingMember.set(false);
-    this.formError.set(null);
     this.editing.set(true);
+    this.openDialog(event);
   }
-  close(): void { this.editing.set(false); }
+  close(): void {
+    if (this.busy()) return;
+    this.editing.set(false);
+    this.restoreFocus();
+  }
 
   toggleAddMember(): void { this.addingMember.update(v => !v); this.newMemberName = ''; }
   addMemberInline(): void {
@@ -595,38 +771,59 @@ export class FinanceManageComponent implements OnInit {
         this.addingMember.set(false);
         this.newMemberName = '';
       },
-      error: () => { this.busy.set(false); this.formFail('add the member'); },
+      error: () => { this.busy.set(false); this.formError.set(this.t('admin.finance.err.addMember')); },
     });
   }
 
   saveHousehold(): void {
+    if (this.busy() || !this.household.name.trim()) return;
+    this.householdSaved.set(false);
     this.busy.set(true);
     this.api.updateHousehold({
       name: this.household.name, currency: this.household.currency,
       emergencyFundTargetMonths: Number(this.household.emergencyFundTargetMonths) || 0,
     }).subscribe({
-      next: h => { this.household = h; this.busy.set(false); },
-      error: () => { this.busy.set(false); this.fail('save the household'); },
+      next: h => {
+        this.household = h;
+        this.busy.set(false);
+        this.householdSaved.set(true);
+        setTimeout(() => this.householdSaved.set(false), 3000);
+      },
+      error: () => { this.busy.set(false); this.fail('admin.finance.fail.saveHousehold'); },
     });
   }
 
   save(): void {
+    if (this.busy()) return;
     const kind = this.tab();
+    this.submitted.set(true);
     const body = this.buildBody(kind);
-    if (!body) { this.formError.set('Please complete the required fields.'); return; }
+    if (!body) {
+      this.formError.set(this.t('admin.finance.err.required'));
+      setTimeout(() => document.querySelector<HTMLElement>('.dialog [aria-invalid=true]')?.focus());
+      return;
+    }
     this.formError.set(null);
     this.busy.set(true);
+    const wasEdit = !!this.model.id;
     this.dispatch(kind, this.model.id, body).subscribe({
-      next: () => { this.busy.set(false); this.editing.set(false); this.errorMessage.set(null); this.reloadCurrent(); },
-      error: () => { this.busy.set(false); this.formFail('save this item'); },
+      next: () => {
+        this.busy.set(false);
+        this.close();
+        this.errorMessage.set(null);
+        this.liveStatus.set(this.t(wasEdit ? 'admin.finance.itemUpdated' : 'admin.finance.itemAdded', { item: this.singular() }));
+        this.reloadCurrent();
+      },
+      error: () => { this.busy.set(false); this.formError.set(this.t('admin.finance.err.save')); },
     });
   }
 
   remove(row: any): void {
-    if (!confirm(`Delete "${row.name ?? row.label ?? row.description}"?`)) return;
+    if (!confirm(this.t('admin.finance.confirmDelete', { name: this.rowName(row) }))) return;
+    this.deletingId.set(row.id);
     this.dispatchDelete(this.tab(), row.id).subscribe({
-      next: () => this.reloadCurrent(),
-      error: () => this.fail('delete this item'),
+      next: () => { this.deletingId.set(null); this.liveStatus.set(this.t('admin.shortLinks.deleted', { code: this.rowName(row) })); this.reloadCurrent(); },
+      error: () => { this.deletingId.set(null); this.fail('admin.finance.fail.delete'); },
     });
   }
 
@@ -637,24 +834,35 @@ export class FinanceManageComponent implements OnInit {
 
   exportXlsx(): void {
     this.busy.set(true);
+    this.exporting.set(true);
     this.api.exportXlsx().subscribe({
       next: blob => {
         this.busy.set(false);
+        this.exporting.set(false);
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url; a.download = 'finance-export.xlsx';
         a.click();
         URL.revokeObjectURL(url);
       },
-      error: () => { this.busy.set(false); this.fail('export your data'); },
+      error: () => { this.busy.set(false); this.exporting.set(false); this.fail('admin.finance.fail.export'); },
     });
   }
 
   // ---- CSV import ----
 
-  openImport(): void { this.imp = this.blankImport(); this.csvColumns.set([]); this.importMsg.set(null); this.formError.set(null); this.amountMode = 'single'; this.importing.set(true); }
+  openImport(event?: Event): void {
+    this.imp = this.blankImport();
+    this.csvColumns.set([]);
+    this.importMsg.set(null);
+    this.amountMode = 'single';
+    this.importing.set(true);
+    this.openDialog(event);
+  }
   closeImport(): void {
+    if (this.busy()) return;
     this.importing.set(false);
+    this.restoreFocus();
     // Drop the picked file so reopening the dialog doesn't re-import the last statement by accident,
     // and the password with it — it has no reason to outlive the dialog.
     this.xlsxFile.set(null);
@@ -669,6 +877,7 @@ export class FinanceManageComponent implements OnInit {
     const file = (e.target as HTMLInputElement).files?.[0];
     if (!file) return;
     this.importMsg.set(null);
+    this.formError.set(null);
     this.csvColumns.set([]);
     this.xlsxFile.set(null);
     this.pdfFile.set(null);
@@ -715,7 +924,7 @@ export class FinanceManageComponent implements OnInit {
         const sample = preview.rows.find(r => r.some(c => c.trim().length > 0)) ?? [];
         this.csvColumns.set(Array.from({ length: preview.columns }, (_, i) => ({
           index: i,
-          label: `${i}: ${(sample[i] ?? '').trim() || '(blank)'}`,
+          label: `${i}: ${(sample[i] ?? '').trim() || '(' + this.t('admin.finance.blank') + ')'}`,
         })));
         if (preview.columns >= 3) {
           this.imp.dateColumn = 0;
@@ -730,7 +939,7 @@ export class FinanceManageComponent implements OnInit {
         this.busy.set(false);
         this.pdfPreview.set(null);
         this.csvColumns.set([]);
-        this.formError.set(e.error?.error ?? 'Could not read that PDF. Please try again.');
+        this.formError.set(e.error?.error ?? this.t('admin.finance.err.readPdf'));
       },
     });
   }
@@ -738,7 +947,7 @@ export class FinanceManageComponent implements OnInit {
   private detectColumns(text: string): void {
     const firstLine = text.split(/\r?\n/).find(l => l.trim().length > 0) ?? '';
     const cells = this.splitCsvLine(firstLine);
-    this.csvColumns.set(cells.map((c, i) => ({ index: i, label: `${i}: ${c.trim() || '(blank)'}` })));
+    this.csvColumns.set(cells.map((c, i) => ({ index: i, label: `${i}: ${c.trim() || '(' + this.t('admin.finance.blank') + ')'}` })));
     if (cells.length >= 2) { this.imp.dateColumn = 0; this.imp.descriptionColumn = 1; this.imp.amountColumn = Math.min(2, cells.length - 1); }
   }
 
@@ -769,6 +978,7 @@ export class FinanceManageComponent implements OnInit {
     const workbook = this.xlsxFile();
     const pdf = this.pdfFile();
     this.formError.set(null);
+    this.importMsg.set(null);
     this.busy.set(true);
     const request = pdf
       ? this.api.importPdf(pdf, this.pdfPassword || null, req)
@@ -779,22 +989,20 @@ export class FinanceManageComponent implements OnInit {
     request.subscribe({
       next: r => {
         this.busy.set(false);
-        this.importMsg.set(`Imported ${r.imported} transaction(s), skipped ${r.skipped}.`
-          + ' Uncategorised rows were labelled from their description — see Finance for the analysis.');
+        this.importMsg.set(this.t('admin.finance.importResult', { imported: this.fmt.number(r.imported), skipped: this.fmt.number(r.skipped) }));
         this.txSkip.set(0);
         this.loadTransactions();
       },
       error: (e: HttpErrorResponse) => {
         this.busy.set(false);
         // The server explains what it could not read (wrong password, scanned pages); pass that on.
-        if (e.error?.error) this.formError.set(e.error.error);
-        else this.formFail('import the statement');
+        this.formError.set(e.error?.error ?? this.t('admin.finance.err.import'));
       },
     });
   }
 
-  private fail(what: string): void { this.errorMessage.set(`Could not ${what}. Please try again.`); }
-  private formFail(what: string): void { this.formError.set(`Could not ${what}. Please try again.`); }
+  /** `key` names a full sentence (admin.finance.fail.*). */
+  private fail(key: string): void { this.errorMessage.set(this.t(key)); }
 
   private num(v: any): number { return Number(v) || 0; }
   private optNum(v: any): number | null { return v === '' || v === null || v === undefined ? null : Number(v); }

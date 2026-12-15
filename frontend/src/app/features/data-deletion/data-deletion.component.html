@@ -1,70 +1,87 @@
 <div class="page-container">
   <div class="card">
-    <div class="header">
-      <div class="logo-badge">🛡️</div>
-      <h1>FamSphere Account & Data Deletion</h1>
-      <p class="subtitle">Request complete erasure of your account, device telemetry, and location records.</p>
-    </div>
+    <header class="header">
+      <div class="logo-badge" aria-hidden="true">🛡️</div>
+      <h1>{{ t('admin.deletion.title') }}</h1>
+      <p class="subtitle">{{ t('admin.deletion.subtitle') }}</p>
+    </header>
 
-    <div class="policy-box">
-      <h3>Google Play Data Safety & User Rights</h3>
-      <p>
-        In accordance with Google Play's User Data policy and privacy regulations, FamSphere users have the right to request permanent deletion of their account and all associated personal and telemetry data without needing to reinstall the app.
-      </p>
+    <section class="policy-box" aria-labelledby="dd-policy-title">
+      <h2 id="dd-policy-title">{{ t('admin.deletion.policyTitle') }}</h2>
+      <p>{{ t('admin.deletion.policyBody') }}</p>
       <ul>
-        <li><strong>Account Profile:</strong> User ID, Display Name, Email, and credentials.</li>
-        <li><strong>Device Fleet Telemetry:</strong> Hardware brand, model, OS, battery logs, and registered device records.</li>
-        <li><strong>Location Breadcrumbs:</strong> All historical GPS coordinates, timestamps, and reverse-geocoded addresses.</li>
-        <li><strong>Pairing Sessions:</strong> All QR codes and family pairing links.</li>
+        <li><strong>{{ t('admin.deletion.item.profile') }}</strong> {{ t('admin.deletion.item.profileDesc') }}</li>
+        <li><strong>{{ t('admin.deletion.item.telemetry') }}</strong> {{ t('admin.deletion.item.telemetryDesc') }}</li>
+        <li><strong>{{ t('admin.deletion.item.location') }}</strong> {{ t('admin.deletion.item.locationDesc') }}</li>
+        <li><strong>{{ t('admin.deletion.item.pairing') }}</strong> {{ t('admin.deletion.item.pairingDesc') }}</li>
       </ul>
       <p class="retention-note">
-        <em>Note: Once processed, this deletion is irreversible. If you still have the FamSphere mobile app installed, you can also delete your data instantly in-app under <strong>Settings &gt; Account &amp; Identity &gt; Delete Account &amp; Data</strong>.</em>
+        <em>{{ t('admin.deletion.note') }} <strong>{{ t('admin.deletion.inAppPath') }}</strong></em>
       </p>
+    </section>
+
+    <div aria-live="polite">
+      @if (successMessage) {
+        <div class="alert alert-success" role="status" tabindex="-1" id="dd-success">
+          <span aria-hidden="true">✅</span> {{ successMessage }}
+        </div>
+      }
     </div>
 
-    <div *ngIf="successMessage" class="banner ok" role="status">
-      ✅ {{ successMessage }}
+    <div aria-live="assertive">
+      @if (errorMessage) {
+        <div class="alert alert-danger" role="alert">
+          <span aria-hidden="true">⚠️</span> {{ errorMessage }}
+        </div>
+      }
     </div>
 
-    <div *ngIf="errorMessage" class="banner" role="alert">
-      ⚠️ {{ errorMessage }}
-    </div>
+    @if (!successMessage) {
+      <form (ngSubmit)="onSubmit()" novalidate aria-labelledby="dd-form-title">
+        <h2 id="dd-form-title" class="form-title">{{ t('admin.deletion.formTitle') }}</h2>
+        <div class="form-group">
+          <label for="email">{{ t('admin.deletion.email') }} <span class="req" aria-hidden="true">*</span><span class="sr-only"> ({{ t('common.label.required') }})</span></label>
+          <input
+            id="email"
+            type="email"
+            [(ngModel)]="email"
+            #emailCtl="ngModel"
+            name="email"
+            autocomplete="email"
+            [placeholder]="t('admin.deletion.emailPlaceholder')"
+            required
+            class="form-control"
+            [attr.aria-invalid]="emailCtl.touched && !emailValid()"
+            aria-describedby="email-help"
+          />
+          @if (emailCtl.touched && !emailValid()) {
+            <span id="email-help" class="field-error">{{ email ? t('common.validation.emailInvalid') : t('admin.deletion.emailRequired') }}</span>
+          } @else {
+            <span id="email-help" class="help">{{ t('admin.deletion.emailHelp') }}</span>
+          }
+        </div>
 
-    <form (ngSubmit)="onSubmit()" *ngIf="!successMessage">
-      <div class="form-group">
-        <label for="email">Account Email Address *</label>
-        <input
-          id="email"
-          type="email"
-          [(ngModel)]="email"
-          name="email"
-          placeholder="your.email@example.com"
-          required
-          class="input"
-        />
-      </div>
+        <div class="form-group">
+          <label for="reason">{{ t('admin.deletion.reason') }} <span class="optional">({{ t('common.label.optional') }})</span></label>
+          <textarea
+            id="reason"
+            [(ngModel)]="reason"
+            name="reason"
+            rows="3"
+            maxlength="1000"
+            [placeholder]="t('admin.deletion.reasonPlaceholder')"
+            class="form-control"
+          ></textarea>
+        </div>
 
-      <div class="form-group">
-        <label for="reason">Reason for Deletion (Optional)</label>
-        <textarea
-          id="reason"
-          [(ngModel)]="reason"
-          name="reason"
-          rows="3"
-          placeholder="Let us know why you're leaving (optional)..."
-          class="input"
-        ></textarea>
-      </div>
+        <button type="submit" [disabled]="isSubmitting || !emailValid()" class="submit-btn" [attr.aria-busy]="isSubmitting">
+          {{ isSubmitting ? t('admin.deletion.processing') : t('admin.deletion.submit') }}
+        </button>
+      </form>
+    }
 
-      <button type="submit" [disabled]="isSubmitting || !email" class="btn-danger submit-btn">
-        <span *ngIf="!isSubmitting">Submit Deletion Request</span>
-        <span *ngIf="isSubmitting">Processing Request...</span>
-      </button>
-    </form>
-
-    <div class="footer-note">
-      <p>Questions? Contact our Data Protection Officer at <a href="mailto:privacy@keshavsingh.in">privacy@keshavsingh.in</a>.</p>
-    </div>
+    <footer class="footer-note">
+      <p>{{ t('admin.deletion.questions') }} <a href="mailto:privacy@keshavsingh.in">privacy&#64;keshavsingh.in</a></p>
+    </footer>
   </div>
 </div>
-

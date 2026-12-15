@@ -1,17 +1,20 @@
 @let signedIn = auth.isAuthenticated() && (!permissionsLoaded() || hasAppAccess());
 
 <app-global-loader />
+<!-- First tab stop on every page: jumps keyboard and screen-reader users past the sidebar and
+     topbar straight to the routed content. Invisible until it receives focus. -->
+<a class="skip-link" href="#main-content" (click)="skipToContent($event)">{{ i18n.t('admin.shell.skipToContent') }}</a>
 <div class="app-shell" [class.signed-in]="signedIn" [class.rail]="sidebarCollapsed()">
 
   @if (signedIn) {
     @if (navOpen()) {
-      <div class="nav-backdrop" (click)="closeNav()"></div>
+      <div class="nav-backdrop" aria-hidden="true" (click)="closeNav(true)"></div>
     }
 
     <aside class="sidebar" [class.open]="navOpen()">
       <!-- Also the home link: there is no separate Dashboard entry in the nav. The glyph and the
            label both come from the runtime config / translation catalogue, not from this template. -->
-      <a class="brand" routerLink="/" (click)="closeNav()"
+      <a class="brand" #brandLink routerLink="/" (click)="closeNav()"
          [title]="i18n.t('admin.nav.dashboard')" [attr.aria-label]="i18n.t('admin.nav.dashboard')">
         <img class="brand-mark" src="favicon.svg" alt="" aria-hidden="true" width="28" height="28">
         <span class="brand-name">{{ brandName() }}</span>
@@ -22,13 +25,13 @@
           <div class="nav-group">
             <p class="nav-group-label">{{ groupLabel(group) }}</p>
             @for (link of group.links; track link.path) {
-              <a [routerLink]="link.path" routerLinkActive="active" (click)="closeNav()"
-                 [title]="linkLabel(link)">
+              <a [routerLink]="link.path" routerLinkActive="active" ariaCurrentWhenActive="page"
+                 (click)="closeNav()" [title]="linkLabel(link)">
                 <span class="nav-ico" aria-hidden="true">{{ link.icon }}</span>
                 <span class="nav-label">{{ linkLabel(link) }}</span>
                 @if (badgeCount(link); as count) {
                   <span class="badge info nav-badge"
-                        [attr.aria-label]="text('admin.shell.pendingCount', '{count} pending', { count: count })">{{ count > 99 ? '99+' : count }}</span>
+                        [attr.aria-label]="i18n.t('admin.shell.pendingCount', { count: count })">{{ count > 99 ? '99+' : count }}</span>
                 }
               </a>
             }
@@ -37,10 +40,11 @@
       </nav>
 
       <button class="rail-toggle" type="button" (click)="toggleSidebar()"
-              [attr.aria-pressed]="sidebarCollapsed()"
-              [title]="sidebarCollapsed() ? text('admin.shell.expandSidebar', 'Expand sidebar') : text('admin.shell.collapseSidebar', 'Collapse sidebar')">
+              aria-controls="app-nav" [attr.aria-expanded]="!sidebarCollapsed()"
+              [attr.aria-label]="i18n.t(sidebarCollapsed() ? 'admin.shell.expandSidebar' : 'admin.shell.collapseSidebar')"
+              [title]="i18n.t(sidebarCollapsed() ? 'admin.shell.expandSidebar' : 'admin.shell.collapseSidebar')">
         <span class="nav-ico" aria-hidden="true">{{ sidebarCollapsed() ? '›' : '‹' }}</span>
-        <span class="nav-label">{{ text('admin.shell.collapse', 'Collapse') }}</span>
+        <span class="nav-label">{{ i18n.t('admin.shell.collapse') }}</span>
       </button>
     </aside>
   }
@@ -48,18 +52,21 @@
   <div class="app-body">
     @if (signedIn) {
       <header class="topbar">
-        <button class="nav-toggle" type="button" [class.open]="navOpen()" (click)="toggleNav()"
+        <button class="nav-toggle" #navToggle type="button" [class.open]="navOpen()" (click)="toggleNav()"
                 [attr.aria-expanded]="navOpen()" aria-controls="app-nav"
                 [attr.aria-label]="i18n.t('admin.nav.toggleMenu')">
           <span class="hamburger" aria-hidden="true"></span>
         </button>
 
-        <h1 class="topbar-title">{{ currentPageLabel() }}</h1>
+        <!-- Not a heading: every routed page renders its own <h1>, and two per page muddles the
+             outline a screen reader announces. -->
+        <p class="topbar-title">{{ currentPageLabel() }}</p>
 
         <div class="topbar-actions">
           <!-- Doubles as the search affordance: the palette matches pages and also runs the
                full-text /api/search query itself (there is no separate search page). -->
           <button class="palette-trigger" type="button" (click)="openPalette()"
+                  aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K"
                   [attr.aria-label]="i18n.t('common.actions.search')">
             <span aria-hidden="true">{{ icon(keys.iconSearch, '🔍') }}</span>
             <span class="palette-hint">{{ i18n.t('common.actions.search') }}</span>
@@ -70,22 +77,11 @@
             Language picker. Rendered only when the languages are known and an admin has left the
             picker enabled in the config registry — both are runtime values, not build-time ones.
           -->
-          @if (i18n.showPicker() && i18n.locales().length > 1) {
-            <label class="lang-picker">
-              <span class="sr-only">{{ i18n.t('common.label.language') }}</span>
-              <span aria-hidden="true" class="lang-ico">{{ icon(keys.iconLanguage, '🌐') }}</span>
-              <select [ngModel]="i18n.locale()" (ngModelChange)="switchLanguage($event)"
-                      [title]="i18n.t('common.label.language')">
-                @for (l of i18n.locales(); track l.code) {
-                  <option [value]="l.code">{{ l.nativeName }}</option>
-                }
-              </select>
-            </label>
-          }
+          <app-language-picker />
 
           <button class="icon-btn" type="button" (click)="toggleTheme()"
-                  [attr.aria-label]="i18n.t('common.label.theme') + ': ' + theme()"
-                  [title]="i18n.t('common.label.theme') + ': ' + theme()">
+                  [attr.aria-label]="i18n.t('common.label.theme') + ': ' + i18n.t('admin.shell.theme.' + theme())"
+                  [title]="i18n.t('common.label.theme') + ': ' + i18n.t('admin.shell.theme.' + theme())">
             <span aria-hidden="true">{{
               theme() === 'light' ? icon(keys.iconThemeLight, '☀')
                 : (theme() === 'dark' ? icon(keys.iconThemeDark, '☾') : icon(keys.iconThemeAuto, '✦'))
@@ -93,31 +89,32 @@
           </button>
 
           <div class="account-menu" [class.open]="accountOpen()">
-            <button class="account-trigger" type="button" (click)="toggleAccount()"
-                    aria-haspopup="menu" aria-controls="account-panel"
-                    [attr.aria-expanded]="accountOpen()">
+            <button class="account-trigger" #accountTrigger type="button" (click)="toggleAccount()"
+                    aria-controls="account-panel"
+                    [attr.aria-expanded]="accountOpen()"
+                    [attr.aria-label]="i18n.t('admin.shell.accountMenu') + (auth.user()?.displayName ? ': ' + auth.user()?.displayName : '')">
               <app-avatar [userId]="auth.user()?.id" [displayName]="auth.user()?.displayName || 'U'"
                           [hasAvatar]="!!auth.user()?.hasAvatar" [size]="28" />
               <span class="user-name">{{ auth.user()?.displayName }}</span>
               <span class="caret" aria-hidden="true">▾</span>
             </button>
-            <div class="account-panel" id="account-panel">
+            <div class="account-panel" id="account-panel" (keydown)="onAccountKeydown($event)">
               <div class="account-summary">
                 <strong>{{ auth.user()?.displayName }}</strong>
                 <small class="truncate">{{ auth.user()?.email }}</small>
               </div>
-              <a routerLink="/profile" routerLinkActive="active" (click)="accountOpen.set(false)">
-                <span aria-hidden="true">🙂</span> {{ text('admin.nav.profile', 'Profile') }}
+              <a routerLink="/profile" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="accountOpen.set(false)">
+                <span aria-hidden="true">🙂</span> {{ i18n.t('admin.nav.profile') }}
               </a>
-              <a routerLink="/profile/security" (click)="accountOpen.set(false)">
-                <span aria-hidden="true">🔐</span> {{ text('admin.nav.securityDevices', 'Security & devices') }}
+              <a routerLink="/profile/security" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="accountOpen.set(false)">
+                <span aria-hidden="true">🔐</span> {{ i18n.t('admin.nav.securityDevices') }}
               </a>
               @if (auth.hasRole('Admin')) {
-                <a routerLink="/settings" routerLinkActive="active" (click)="accountOpen.set(false)">
-                  <span aria-hidden="true">⚙️</span> {{ text('admin.nav.appSettings', 'Application settings') }}
+                <a routerLink="/settings" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="accountOpen.set(false)">
+                  <span aria-hidden="true">⚙️</span> {{ i18n.t('admin.nav.appSettings') }}
                 </a>
               }
-              <button type="button" (click)="logout()">
+              <button type="button" class="account-signout" (click)="logout()">
                 <span aria-hidden="true">{{ icon(keys.iconSignOut, '⏻') }}</span>
                 {{ i18n.t('admin.nav.signout') }}
               </button>
@@ -127,20 +124,21 @@
       </header>
     }
 
-    <main class="app-main">
+    <main class="app-main" id="main-content" tabindex="-1">
       @if (auth.isAuthenticated() && permissionsLoaded() && !hasAppAccess()) {
-        <div class="no-app-access">
-          <span aria-hidden="true">🚫</span>
-          <h1>{{ text('admin.shell.noAccessTitle', "You don't have access to this application") }}</h1>
-          <p>{{ text('admin.shell.noAccessBody', "Your account isn't granted any page in the admin console. Ask an administrator to grant you access, or sign out and continue using the site(s) you do have access to.") }}</p>
+        <div class="no-app-access card">
+          <span class="no-access-icon" aria-hidden="true">🚫</span>
+          <h1>{{ i18n.t('admin.shell.noAccess.title') }}</h1>
+          <p>{{ i18n.t('admin.shell.noAccess.body') }}</p>
           <button type="button" class="btn-secondary" (click)="logout()">{{ i18n.t('admin.nav.signout') }}</button>
         </div>
       } @else {
         @if (accessDeniedMessage(); as message) {
           <div class="banner access-denied-banner" role="alert">
             <span aria-hidden="true">🚫</span>
-            <span class="grow">{{ text('admin.shell.accessDenied', "You don't have access to {page}. Ask an administrator to grant it on the Roles page.", { page: message }) }}</span>
-            <button type="button" (click)="dismissAccessDenied()" [attr.aria-label]="text('admin.shell.dismiss', 'Dismiss')">✕</button>
+            <span class="grow">{{ i18n.t('admin.shell.accessDenied', { page: message }) }}</span>
+            <button type="button" class="banner-dismiss" (click)="dismissAccessDenied()"
+                    [attr.aria-label]="i18n.t('common.actions.dismiss')" [title]="i18n.t('common.actions.dismiss')">✕</button>
           </div>
         }
         <router-outlet />
@@ -149,6 +147,9 @@
 
     <footer class="app-footer">
       <small>admin.keshavsingh.in</small>
+      @if (signedIn) {
+        <small class="footer-hint" aria-hidden="true"><kbd>Ctrl</kbd> <kbd>K</kbd> {{ i18n.t('admin.shell.jumpAnywhere') }}</small>
+      }
     </footer>
   </div>
 

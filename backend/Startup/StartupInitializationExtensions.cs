@@ -58,6 +58,7 @@ public static class StartupInitializationExtensions
         await services.GetRequiredService<PermissionMasterService>().SeedAsync();
         await services.GetRequiredService<CustomRoleService>().SeedSystemRolesAsync();
         await services.GetRequiredService<GroupService>().EnsureIndexesAsync();
+        await services.GetRequiredService<FamilySpamReportService>().EnsureIndexesAsync();
         await services.GetRequiredService<FolderService>().EnsureIndexesAsync();
         await services.GetRequiredService<FileService>().EnsureIndexesAsync();
         await services.GetRequiredService<ShortLinkService>().EnsureIndexesAsync();

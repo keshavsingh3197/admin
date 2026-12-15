@@ -1,8 +1,7 @@
-import { Component, DestroyRef, HostListener, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, ElementRef, HostListener, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { RouterOutlet, RouterLink, RouterLinkActive, Router } from '@angular/router';
 import { NavigationCancel, NavigationEnd, NavigationError } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
 import { Subscription, filter, timer } from 'rxjs';
 import { AuthService } from './core/services/auth.service';
 import { AccountRequestsService } from './core/services/account-requests.service';
@@ -20,6 +19,7 @@ import { MeetingReminderComponent } from './features/meetings/meeting-reminder.c
 import { AvatarComponent } from './shared/avatar.component';
 import { CommandPaletteComponent } from './shared/command-palette.component';
 import { GlobalLoaderComponent } from './shared/global-loader.component';
+import { LanguagePickerComponent } from './shared/language-picker.component';
 import { NAV_GROUPS, NavBadgeSource, NavGroup, NavLink } from './core/models/navigation';
 
 /** How often the sidebar's pending-work badges refresh. Light on purpose: they are hints. */
@@ -36,10 +36,10 @@ const NAV_BADGE_POLL_MS = 60_000;
  */
 @Component({
   selector: 'app-root',
-  // FormsModule: the language picker in the topbar is an ngModel-bound <select>.
   imports: [
-    RouterOutlet, RouterLink, RouterLinkActive, FormsModule,
+    RouterOutlet, RouterLink, RouterLinkActive,
     CallOverlayComponent, MeetingReminderComponent, AvatarComponent, CommandPaletteComponent, GlobalLoaderComponent,
+    LanguagePickerComponent,
   ],
   templateUrl: './app.html',
   styleUrl: './app.css'
@@ -74,7 +74,12 @@ export class App {
    *  the "no access to this app" screen never flashes for a legitimate user still loading. */
   readonly permissionsLoaded = signal(false);
   /** Set from `?denied=<page.key>`, left by `pagePermissionGuard` when it turns back a nav attempt. */
-  readonly accessDeniedMessage = signal<string | null>(null);
+  private readonly accessDeniedKey = signal<string | null>(null);
+  /** The denied page's label in the current language — recomputed on a language switch. */
+  readonly accessDeniedMessage = computed(() => {
+    const key = this.accessDeniedKey();
+    return key ? this.labelForPermission(key) : null;
+  });
   /** Current URL, tracked so the topbar can name the page and the palette can highlight it. */
   private readonly currentUrl = signal('/');
 
@@ -125,6 +130,12 @@ export class App {
   readonly sidebarCollapsed = signal(localStorage.getItem('admin.sidebar') === 'collapsed');
   readonly theme = signal<'light' | 'dark' | 'brand'>(this.detectInitialTheme());
 
+  /** Focus-return targets: closing a popup with Esc puts focus back on the control that opened it,
+   *  instead of dropping it on <body> where a keyboard user has to Tab from the top again. */
+  private readonly navToggleRef = viewChild<ElementRef<HTMLButtonElement>>('navToggle');
+  private readonly accountTriggerRef = viewChild<ElementRef<HTMLButtonElement>>('accountTrigger');
+  private readonly brandLinkRef = viewChild<ElementRef<HTMLAnchorElement>>('brandLink');
+
   constructor() {
     // Central config first (it holds the i18n persistence key and poll interval), then the strings.
     // Both fail soft: a config outage leaves the shell rendering its fallback glyphs and key names
@@ -135,6 +146,14 @@ export class App {
       const nextTheme = this.theme();
       document.body.dataset['theme'] = nextTheme;
       localStorage.setItem('admin.theme', nextTheme);
+    });
+
+    // The browser tab names the page. Screen readers announce the title on navigation, and a row of
+    // identical "Admin" tabs is useless — so the title follows the same label the topbar shows.
+    effect(() => {
+      const page = this.currentPageLabel();
+      const brand = this.brandName();
+      document.title = page && page !== brand ? `${page} · ${brand}` : brand;
     });
 
     effect(() => {
@@ -187,7 +206,7 @@ export class App {
             .subscribe({ error: () => {} });
 
           const denied = this.router.parseUrl(event.urlAfterRedirects).queryParamMap.get('denied');
-          this.accessDeniedMessage.set(denied ? this.labelForPermission(denied) : null);
+          this.accessDeniedKey.set(denied);
         }
       });
   }
@@ -243,18 +262,6 @@ export class App {
   }
 
   /**
-   * A shell string from the `admin` catalogue, falling back to compiled-in English while the
-   * catalogue loads or when the key has not been seeded yet (an unresolved key returns itself).
-   */
-  text(key: string, fallback: string, params?: Record<string, string | number>): string {
-    const value = this.i18n.t(key, params);
-    if (value !== key) return value;
-    return params
-      ? Object.entries(params).reduce((s, [k, v]) => s.split(`{${k}}`).join(String(v)), fallback)
-      : fallback;
-  }
-
-  /**
    * The configured glyph for a UI slot, falling back to the one compiled in. Icons live in the config
    * registry so they can be changed at runtime; `fallback` is only what shows before the config
    * arrives (or if it never does).
@@ -265,23 +272,20 @@ export class App {
 
   /** The brand label — a configured value that is itself a translation key. */
   brandName(): string {
-    return this.i18n.configText(CONFIG_KEYS.brandName, 'Admin');
+    return this.i18n.configText(CONFIG_KEYS.brandName, this.i18n.t('admin.shell.brand'));
   }
 
   /**
-   * A section heading, falling back to the compiled-in English. `I18nService.t` returns the KEY when
-   * a string is missing, which would print "admin.nav.group.workspace" in the sidebar before the
-   * catalogue loads — so an unresolved key is treated as no translation at all.
+   * A section heading. `I18nService.t` already falls back to the built-in Hindi/English text before the
+   * catalogue loads; the compiled-in English `fallback` is the last resort for a key known to neither,
+   * so the sidebar never prints "admin.nav.group.workspace".
    */
   groupLabel(group: NavGroup): string {
     const text = this.i18n.t(group.labelKey);
     return text === group.labelKey ? group.fallback : text;
   }
 
-  /**
-   * A link title/label, falling back to the compiled-in English fallback if the translation
-   * has not yet loaded or is missing in the current bundle.
-   */
+  /** A link label, with the same fallback order as {@link groupLabel}. */
   linkLabel(link: NavLink): string {
     const text = this.i18n.t(link.labelKey);
     return (text === link.labelKey && link.fallback) ? link.fallback : text;
@@ -297,23 +301,26 @@ export class App {
     if (link) return this.linkLabel(link);
     return /^page\.[A-Za-z]{1,40}$/.test(permissionKey)
       ? permissionKey
-      : this.text('admin.shell.thisPage', 'this page');
+      : this.i18n.t('admin.shell.thisPage');
   }
 
   dismissAccessDenied(): void {
-    this.accessDeniedMessage.set(null);
-  }
-
-  switchLanguage(code: string): void {
-    this.i18n.use(code);
+    this.accessDeniedKey.set(null);
   }
 
   toggleNav(): void {
     this.navOpen.update((open) => !open);
+    // Opening the drawer moves focus into it, so the next Tab walks the nav rather than the page
+    // hidden behind the backdrop. Deferred one tick: the drawer is `visibility: hidden` until the
+    // class lands, and a hidden element cannot take focus.
+    if (this.navOpen()) setTimeout(() => this.brandLinkRef()?.nativeElement.focus());
   }
 
-  closeNav(): void {
+  /** @param returnFocus true when the drawer was dismissed (backdrop/Esc) rather than navigated from. */
+  closeNav(returnFocus = false): void {
+    const wasOpen = this.navOpen();
     this.navOpen.set(false);
+    if (returnFocus && wasOpen) this.navToggleRef()?.nativeElement.focus();
   }
 
   toggleSidebar(): void {
@@ -322,6 +329,34 @@ export class App {
 
   toggleAccount(): void {
     this.accountOpen.update((open) => !open);
+  }
+
+  /**
+   * Arrow keys walk the account menu's items (wrapping), Home/End jump to the ends — the keyboard
+   * contract people expect from a dropdown. Tab still leaves the menu normally.
+   */
+  onAccountKeydown(event: KeyboardEvent): void {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const panel = event.currentTarget as HTMLElement;
+    const items = Array.from(panel.querySelectorAll<HTMLElement>('a, button'));
+    if (!items.length) return;
+    event.preventDefault();
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    let next = 0;
+    if (event.key === 'End') next = items.length - 1;
+    else if (event.key === 'ArrowDown') next = current < 0 ? 0 : (current + 1) % items.length;
+    else if (event.key === 'ArrowUp') next = current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length;
+    items[next].focus();
+  }
+
+  /**
+   * The skip link's target. Handled here rather than left to the browser: with `<base href="/">` a
+   * bare `#main-content` resolves against the base, so on any deep route the native jump would be a
+   * full navigation to `/#main-content` instead of a focus move.
+   */
+  skipToContent(event: Event): void {
+    event.preventDefault();
+    document.getElementById('main-content')?.focus();
   }
 
   openPalette(): void {
@@ -348,8 +383,11 @@ export class App {
 
   @HostListener('document:keydown.escape')
   onEscape(): void {
-    this.accountOpen.set(false);
-    this.navOpen.set(false);
+    if (this.accountOpen()) {
+      this.accountOpen.set(false);
+      this.accountTriggerRef()?.nativeElement.focus();
+    }
+    this.closeNav(true);
   }
 
   toggleTheme(): void {

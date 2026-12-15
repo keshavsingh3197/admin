@@ -98,17 +98,18 @@ export async function getPasskeyAssertion(options: ServerCredentialOptions): Pro
 }
 
 /**
- * Turns a WebAuthn ceremony failure into a short, user-safe message. A user cancelling or letting
- * the prompt time out (`NotAllowedError`) is not an error worth alarming them with.
+ * The translation key for a WebAuthn failure, so the message follows the active language. A failure
+ * this cannot classify maps to `fallbackKey`; the browser's own `err.message` is deliberately not
+ * shown, because it is in the browser's language, not the one the visitor chose.
  */
-export function createPasskeyErrorMessage(err: unknown, fallback: string): string {
+export function passkeyErrorKey(err: unknown, fallbackKey: string): string {
   if (err instanceof DOMException) {
-    if (err.name === 'NotAllowedError' || err.name === 'AbortError') return 'Passkey prompt was dismissed.';
-    if (err.name === 'InvalidStateError') return 'This device already has a passkey for your account.';
-    if (err.name === 'SecurityError') return 'Passkeys are not available on this page’s address.';
+    if (err.name === 'NotAllowedError' || err.name === 'AbortError') return 'admin.passkey.error.dismissed';
+    if (err.name === 'InvalidStateError') return 'admin.passkey.error.exists';
+    if (err.name === 'SecurityError') return 'admin.passkey.error.insecure';
   }
-  if (err instanceof Error && err.message) return err.message;
-  return fallback;
+  if (err instanceof Error && /cancelled/i.test(err.message)) return 'admin.passkey.error.cancelled';
+  return fallbackKey;
 }
 
 function mapDescriptors(

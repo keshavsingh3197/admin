@@ -23,6 +23,7 @@ public sealed class FamilyDeviceService
     private readonly IMongoCollection<FamChatMessage> _messages;
     private readonly IMongoCollection<FamAppVersionConfig> _appConfig;
     private readonly FamilyHubService _familyHub;
+    private readonly FamilySpamReportService _spamReports;
     private readonly PasswordHasher _passwords;
     private readonly JwtService _jwt;
     private readonly ILogger<FamilyDeviceService> _logger;
@@ -30,6 +31,7 @@ public sealed class FamilyDeviceService
     public FamilyDeviceService(
         MongoDbService mongo,
         FamilyHubService familyHub,
+        FamilySpamReportService spamReports,
         PasswordHasher passwords,
         JwtService jwt,
         ILogger<FamilyDeviceService> logger)
@@ -53,6 +55,7 @@ public sealed class FamilyDeviceService
         _refreshTokens = mongo.Database.GetCollection<RefreshToken>("refresh_tokens");
 
         _familyHub = familyHub;
+        _spamReports = spamReports;
         _passwords = passwords;
         _jwt = jwt;
         _logger = logger;
@@ -443,6 +446,8 @@ public sealed class FamilyDeviceService
         await _calls.DeleteManyAsync(c => c.UserId == userId);
         await _sms.DeleteManyAsync(m => m.UserId == userId);
         await _messages.DeleteManyAsync(m => m.UserId == userId);
+        // The user's spam reports go too; other family members' reports of the same numbers stay.
+        await _spamReports.DeleteUserContributionsAsync(userId);
 
         await LogSecurityEventAsync(
             familyId: familyId,

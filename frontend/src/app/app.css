@@ -7,6 +7,27 @@
 
 .app-shell { display: flex; min-height: 100vh; }
 
+/* Skip link: parked off-screen until focused, then pinned top-left above all chrome. */
+.skip-link {
+  position: fixed;
+  top: var(--space-2);
+  left: var(--space-2);
+  z-index: 100;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--brand);
+  color: var(--brand-text);
+  font-weight: 600;
+  box-shadow: var(--shadow-md);
+  transform: translateY(calc(-100% - var(--space-4)));
+  transition: transform var(--transition-fast);
+}
+
+.skip-link:focus, .skip-link:focus-visible { transform: translateY(0); text-decoration: none; }
+
+/* The main landmark takes programmatic focus from the skip link; it should not paint a ring. */
+.app-main:focus { outline: none; }
+
 /* Signed out (login, account request) there is no chrome at all: the page owns the viewport. */
 .app-body { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 
@@ -191,15 +212,7 @@
 .palette-trigger:hover { border-color: var(--border-strong); background: var(--surface-2); }
 .palette-hint { flex: 1; text-align: left; }
 
-.lang-picker { display: inline-flex; align-items: center; gap: var(--space-1); }
-.lang-picker .lang-ico { font-size: 0.95rem; opacity: 0.8; }
-.lang-picker select {
-  width: auto;
-  max-width: 9rem;
-  padding: 0.3rem 0.4rem;
-  font-size: var(--text-sm);
-  cursor: pointer;
-}
+/* The language picker styles itself: shared/language-picker.component.ts. */
 
 /* ---- Account menu ---- */
 .account-menu { position: relative; }
@@ -217,7 +230,9 @@
   cursor: pointer;
 }
 
-.account-trigger:hover { background: var(--surface-2); }
+.account-trigger:hover, .account-menu.open .account-trigger { background: var(--surface-2); }
+.account-menu.open .caret { transform: rotate(180deg); }
+.caret { transition: transform var(--transition-fast); }
 .user-name { font-size: var(--text-base); font-weight: 550; }
 .caret { color: var(--faint); font-size: 0.7rem; }
 
@@ -265,7 +280,16 @@
   cursor: pointer;
 }
 
-.account-panel a:hover, .account-panel button:hover, .account-panel a.active {
+/* Sign-out is set apart from the navigation items above it, so it is not hit on the way past. */
+.account-panel .account-signout {
+  margin-top: var(--space-1);
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+  color: var(--danger);
+}
+
+.account-panel a:hover, .account-panel button:hover, .account-panel a.active,
+.account-panel a:focus-visible, .account-panel button:focus-visible {
   background: var(--surface-2);
   text-decoration: none;
 }
@@ -286,11 +310,17 @@
 .app-shell:not(.signed-in) .app-footer { display: none; }
 
 .app-footer {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
   padding: var(--space-4);
-  text-align: center;
   color: var(--faint);
   font-size: var(--text-xs);
 }
+
+.footer-hint { display: inline-flex; align-items: center; gap: 2px; }
 
 /* A route change shows a progress bar at the top of the content, not a blocking modal: navigation
    between lazy chunks is usually fast enough that a full-screen overlay just flashes. */
@@ -318,13 +348,22 @@
 }
 
 .access-denied-banner { margin-bottom: var(--space-4); }
-.access-denied-banner button {
+.banner-dismiss {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 2rem;
+  height: 2rem;
   border: 0;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: inherit;
   font-size: var(--text-base);
   cursor: pointer;
+  transition: background var(--transition-fast);
 }
+
+.banner-dismiss:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
 
 .no-app-access {
   display: grid;
@@ -336,7 +375,7 @@
   text-align: center;
 }
 
-.no-app-access span { font-size: 2.2rem; }
+.no-app-access .no-access-icon { font-size: 2.2rem; }
 .no-app-access h1 { font-size: var(--text-xl); }
 .no-app-access p { color: var(--muted); margin: 0; }
 
@@ -384,6 +423,10 @@
     flex-basis: var(--sidebar-width);
     transform: translateX(-100%);
     box-shadow: var(--shadow-lg);
+    /* Hidden (not just off-screen) while closed, so Tab never lands on invisible drawer links. The
+       visibility flip is delayed on close so the slide-out still plays. */
+    visibility: hidden;
+    transition: transform var(--transition), visibility 0s linear 200ms;
   }
 
   /* In the drawer the rail never applies — a narrow icon rail plus a backdrop is the worst of both. */
@@ -393,12 +436,12 @@
   .rail .sidebar .nav-badge { position: static; margin-left: auto; padding: 0.1rem 0.55rem; font-size: var(--text-xs); }
   .rail-toggle { display: none; }
 
-  .sidebar.open { transform: translateX(0); }
+  .sidebar.open { transform: translateX(0); visibility: visible; transition: transform var(--transition); }
   .nav-backdrop { display: block; }
   .nav-toggle { display: flex; }
   .topbar { padding: 0 var(--space-4); }
   .app-main { padding: var(--space-4); }
-  .palette-hint, kbd { display: none; }
+  .palette-hint, .palette-trigger kbd, .footer-hint { display: none; }
   .palette-trigger { min-width: 0; }
 }
 
@@ -406,4 +449,11 @@
   .user-name { display: none; }
   .topbar { gap: var(--space-2); padding: 0 var(--space-3); }
   .app-main { padding: var(--space-3); }
+}
+
+/* Touch: roomier nav rows and topbar controls so neighbouring links are not mis-tapped. */
+@media (pointer: coarse) {
+  .nav a, .account-panel a, .account-panel button { padding-block: 0.7rem; }
+  .nav-toggle { width: 2.75rem; height: 2.75rem; }
+  .account-trigger { min-height: 2.5rem; }
 }

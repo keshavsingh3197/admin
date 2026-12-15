@@ -1,26 +1,27 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import { Component, ElementRef, OnInit, effect, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from '../../core/services/auth.service';
 import { SessionConflictInfo, SocialProvider, TwoFactorMethod } from '../../core/models/auth.models';
-import { createPasskeyErrorMessage, getPasskeyAssertion, isPasskeySupported, ServerCredentialOptions } from '../../core/services/webauthn';
+import { I18nService } from '../../core/services/i18n.service';
+import { LanguagePickerComponent } from '../../shared/language-picker.component';
+import { getPasskeyAssertion, passkeyErrorKey, isPasskeySupported, ServerCredentialOptions } from '../../core/services/webauthn';
 import { environment } from '../../../environments/environment';
 
 /**
- * Fixed messages for the `?socialError=<code>` values the OAuth callback redirects with. The query
- * string is attacker-controllable, so it is only ever used as a lookup key — never shown verbatim
- * (content-spoofing guard). Unknown values get the generic fallback.
+ * Fixed translation keys for the `?socialError=<code>` values the OAuth callback redirects with.
+ * The query string is attacker-controllable, so it is only ever used as a lookup key — never shown
+ * verbatim (content-spoofing guard). Unknown values get the generic fallback key.
  */
-const SOCIAL_ERROR_MESSAGES: ReadonlyMap<string, string> = new Map([
-  ['cancelled', 'Social sign-in was cancelled.'],
-  ['unavailable', 'That social sign-in option is not available right now.'],
-  ['no_verified_email', 'Could not read a verified email address from that account.'],
-  ['failed', 'Social sign-in failed.'],
+const SOCIAL_ERROR_KEYS: ReadonlyMap<string, string> = new Map([
+  ['cancelled', 'admin.login.error.socialCancelled'],
+  ['unavailable', 'admin.login.error.socialUnavailable'],
+  ['no_verified_email', 'admin.login.error.socialNoVerifiedEmail'],
+  ['failed', 'admin.login.error.socialFailed'],
 ]);
-const SOCIAL_ERROR_FALLBACK = 'Social sign-in failed.';
+const SOCIAL_ERROR_FALLBACK_KEY = 'admin.login.error.socialFailed';
 
 /**
  * Central sign-in for the identity provider. Step 1 is email + password; if the account has
@@ -30,108 +31,143 @@ const SOCIAL_ERROR_FALLBACK = 'Social sign-in failed.';
  */
 @Component({
   selector: 'app-login',
-  imports: [FormsModule, CommonModule],
+  imports: [FormsModule, RouterLink, LanguagePickerComponent],
   template: `
     <div class="login-wrap">
       <div class="login-card">
-        <h1 class="login-title"><img class="login-logo" src="favicon.svg" alt="" aria-hidden="true" width="32" height="32"> Sign in</h1>
-        <p class="login-sub">One sign-in for every keshavsingh.in app.</p>
+        <div class="login-top">
+          <div class="login-brand" aria-hidden="true">
+            <img class="login-logo" src="favicon.svg" alt="" aria-hidden="true" width="32" height="32">
+          </div>
+          <app-language-picker [compact]="true" />
+        </div>
+        <h1 class="login-title">{{ i18n.t('admin.login.title') }}</h1>
+        <p class="login-sub">{{ i18n.t('admin.login.subtitle') }}</p>
 
         @if (checking()) {
-          <p class="login-sub">Signing you in…</p>
+          <p class="checking" role="status"><span class="spinner" aria-hidden="true"></span> {{ i18n.t('admin.login.checking') }}</p>
         } @else {
 
-        @if (errorMessage()) {
-          <div class="error-banner">{{ errorMessage() }}</div>
-        }
+        <!-- Always rendered, so the first error is announced: a live region inserted together with
+             its text is often missed by screen readers. -->
+        <div class="error-slot" role="alert">
+          @if (errorMessage()) {
+            <div class="error-banner"><span aria-hidden="true">⚠</span> {{ errorText() }}</div>
+          }
+        </div>
 
         @if (removedSessionCount() !== null) {
-          <div class="info-banner">
-            Deleted {{ removedSessionCount() }} previous session{{ removedSessionCount() === 1 ? '' : 's' }} for this app. This is now the only active session.
-            <button type="button" class="btn-primary" style="margin-top: 0.75rem;" (click)="finish()">Continue</button>
+          <div class="info-banner" role="status">
+            {{ i18n.t(removedSessionCount() === 1 ? 'admin.login.sessionsRemoved.one' : 'admin.login.sessionsRemoved.other',
+                      { count: i18n.formatNumber(removedSessionCount()!) }) }}
+            <button type="button" class="btn-primary continue" (click)="finish()">{{ i18n.t('admin.login.continue') }}</button>
           </div>
         } @else if (sessionConflict()) {
           <div class="conflict-panel">
-            <p class="login-sub">This app allows one active session. Continuing will delete the previous session{{ sessionConflict()!.sessions.length === 1 ? '' : 's' }} listed below.</p>
+            <p class="login-sub">{{ i18n.t(sessionConflict()!.sessions.length === 1 ? 'admin.login.conflict.one' : 'admin.login.conflict.other') }}</p>
             <ul class="session-list">
               @for (s of sessionConflict()!.sessions; track s.id) {
                 <li class="session-row">
                   <span class="session-info">
-                    <strong>{{ s.deviceLabel || 'Unknown device' }}</strong>
-                    <small>Signed in {{ s.createdAt | date: 'medium' }}</small>
+                    <strong>{{ s.deviceLabel || i18n.t('admin.login.unknownDevice') }}</strong>
+                    <small>{{ i18n.t('admin.login.signedInAt', { when: i18n.formatDateTime(s.createdAt) }) }}</small>
                   </span>
                 </li>
               }
             </ul>
-            <button class="btn-primary" type="button" [disabled]="loading()" (click)="confirmSessionRemoval()">
-              {{ loading() ? 'Replacing session…' : 'Delete previous & sign in' }}
+            <button class="btn-primary" type="button" [class.btn-spin]="loading()" [disabled]="loading()"
+                    [attr.aria-busy]="loading()" (click)="confirmSessionRemoval()">
+              {{ i18n.t(loading() ? 'admin.login.replacingSession' : 'admin.login.replaceSession') }}
             </button>
-            <button type="button" class="linkish back" (click)="cancelSessionConflict()">← Cancel</button>
+            <button type="button" class="linkish back" (click)="cancelSessionConflict()">← {{ i18n.t('common.actions.cancel') }}</button>
           </div>
         } @else if (step() === 'credentials') {
-          <form (ngSubmit)="submitCredentials()">
-            <label class="field">
-              <span>Email or username</span>
-              <input class="input" type="text" name="email" autocomplete="username"
+          <form (ngSubmit)="submitCredentials()" [attr.aria-busy]="loading()">
+            <div class="field">
+              <label for="login-email">{{ i18n.t('admin.login.emailOrUsername') }}</label>
+              <input id="login-email" class="input" type="text" name="email" autocomplete="username"
+                     autocapitalize="off" spellcheck="false"
                      [(ngModel)]="email" [disabled]="loading()" required autofocus />
-            </label>
-            <label class="field">
-              <span>Password</span>
-              <input class="input" type="password" name="password" autocomplete="current-password"
-                     [(ngModel)]="password" [disabled]="loading()" required />
-            </label>
-            <button class="btn-primary" type="submit" [disabled]="loading() || !email || !password">
-              {{ loading() ? 'Signing in…' : 'Sign in' }}
+            </div>
+            <div class="field">
+              <label for="login-password">{{ i18n.t('admin.login.password') }}</label>
+              <span class="input-affix">
+                <input id="login-password" class="input" [type]="showPassword() ? 'text' : 'password'" name="password"
+                       autocomplete="current-password" aria-describedby="login-caps"
+                       [(ngModel)]="password" [disabled]="loading()" required
+                       (keyup)="checkCaps($event)" (keydown)="checkCaps($event)" (blur)="capsLock.set(false)" />
+                <button type="button" class="affix-btn" (click)="showPassword.set(!showPassword())"
+                        [attr.aria-pressed]="showPassword()" aria-controls="login-password"
+                        [attr.aria-label]="i18n.t(showPassword() ? 'admin.login.hidePassword' : 'admin.login.showPassword')">
+                  {{ i18n.t(showPassword() ? 'admin.login.hide' : 'admin.login.show') }}
+                </button>
+              </span>
+              <span id="login-caps" class="caps" aria-live="polite">
+                @if (capsLock()) { <span aria-hidden="true">⇪</span> {{ i18n.t('admin.login.capsLock') }} }
+              </span>
+            </div>
+            <button class="btn-primary" type="submit" [class.btn-spin]="loading()"
+                    [disabled]="loading() || !email || !password" [attr.aria-busy]="loading()">
+              {{ i18n.t(loading() ? 'admin.login.signingIn' : 'admin.login.submit') }}
             </button>
           </form>
 
           @if (passkeySupported) {
-            <div class="or-divider"><span>or</span></div>
-            <button class="btn-passkey" type="button" [disabled]="loading() || passkeyLoading()"
+            <div class="or-divider"><span>{{ i18n.t('admin.login.or') }}</span></div>
+            <button class="btn-passkey" type="button" [class.btn-spin]="passkeyLoading()"
+                    [disabled]="loading() || passkeyLoading()" [attr.aria-busy]="passkeyLoading()"
                     (click)="signInWithPasskey()">
-              🔑 {{ passkeyLoading() ? 'Waiting for passkey…' : 'Sign in with a passkey' }}
+              @if (!passkeyLoading()) { <span aria-hidden="true">🔑</span> }
+              {{ i18n.t(passkeyLoading() ? 'admin.login.passkeyWaiting' : 'admin.login.passkey') }}
             </button>
           }
 
           @if (socialProviders().length) {
-            <div class="or-divider"><span>or</span></div>
+            <div class="or-divider"><span>{{ i18n.t('admin.login.or') }}</span></div>
             @for (provider of socialProviders(); track provider.key) {
-              <button class="btn-passkey social" type="button" [disabled]="!!socialLoading()"
+              <button class="btn-passkey social" type="button" [class.btn-spin]="socialLoading() === provider.key"
+                      [disabled]="!!socialLoading()" [attr.aria-busy]="socialLoading() === provider.key"
                       (click)="signInWithProvider(provider.key)">
-                {{ socialLoading() === provider.key ? 'Connecting to ' + provider.displayName + '…'
-                                                    : providerIcon(provider.key) + ' Sign in with ' + provider.displayName }}
+                @if (socialLoading() !== provider.key) { <span aria-hidden="true">{{ providerIcon(provider.key) }}</span> }
+                {{ i18n.t(socialLoading() === provider.key ? 'admin.login.socialConnecting' : 'admin.login.socialSignIn',
+                          { provider: provider.displayName }) }}
               </button>
             }
-            <p class="login-sub" style="margin: 0.5rem 0 0; font-size: 0.78rem;">Only works for accounts an
-              administrator already created with this email, and only once you've enrolled an authenticator.</p>
+            <p class="social-note">{{ i18n.t('admin.login.socialNote') }}</p>
           }
-        } @else {
-          <form (ngSubmit)="submitTwoFactor()">
-            <label class="field">
-              <span>{{ methodLabel() }}</span>
-              <input class="input" type="text" name="code" inputmode="numeric" autocomplete="one-time-code"
-                     [(ngModel)]="code" [disabled]="loading()" required autofocus />
-            </label>
 
-            <button class="btn-primary" type="submit" [disabled]="loading() || !code">
-              {{ loading() ? 'Verifying…' : 'Verify' }}
+          <p class="request-link">{{ i18n.t('admin.login.noAccount') }} <a routerLink="/request-account">{{ i18n.t('admin.login.requestAccess') }}</a></p>
+        } @else {
+          <form (ngSubmit)="submitTwoFactor()" [attr.aria-busy]="loading()">
+            <p class="login-sub step-note">{{ i18n.t('admin.login.twoFactorOn') }}</p>
+            <div class="field">
+              <label for="login-code">{{ methodLabel() }}</label>
+              <input id="login-code" #codeInput class="input code" type="text" name="code"
+                     [attr.inputmode]="method() === 'BackupCode' ? 'text' : 'numeric'" autocomplete="one-time-code"
+                     autocapitalize="off" spellcheck="false"
+                     [(ngModel)]="code" [disabled]="loading()" required autofocus />
+            </div>
+
+            <button class="btn-primary" type="submit" [class.btn-spin]="loading()"
+                    [disabled]="loading() || !code" [attr.aria-busy]="loading()">
+              {{ i18n.t(loading() ? 'admin.login.verifying' : 'admin.login.verify') }}
             </button>
 
-            <div class="alt-methods">
+            <div class="alt-methods" role="group" [attr.aria-label]="i18n.t('admin.login.otherMethods')">
               @if (method() !== 'BackupCode') {
-                <button type="button" class="linkish" (click)="useMethod('BackupCode')">Use a backup code</button>
+                <button type="button" class="linkish" (click)="useMethod('BackupCode')">{{ i18n.t('admin.login.useBackupCode') }}</button>
               }
               @if (method() !== 'Totp') {
-                <button type="button" class="linkish" (click)="useMethod('Totp')">Use authenticator</button>
+                <button type="button" class="linkish" (click)="useMethod('Totp')">{{ i18n.t('admin.login.useAuthenticator') }}</button>
               }
               @if (emailFallback()) {
-                <button type="button" class="linkish" (click)="sendEmail()">Email me a code</button>
+                <button type="button" class="linkish" (click)="sendEmail()">{{ i18n.t('admin.login.emailCode') }}</button>
               }
               @if (smsFallback()) {
-                <button type="button" class="linkish" (click)="sendSms()">Text me a code</button>
+                <button type="button" class="linkish" (click)="sendSms()">{{ i18n.t('admin.login.smsCode') }}</button>
               }
             </div>
-            <button type="button" class="linkish back" (click)="reset()">← Start over</button>
+            <button type="button" class="linkish back" (click)="reset()">← {{ i18n.t('admin.login.startOver') }}</button>
           </form>
         }
 
@@ -140,16 +176,31 @@ const SOCIAL_ERROR_FALLBACK = 'Social sign-in failed.';
     </div>
   `,
   styles: [`
-    .login-wrap { display: flex; justify-content: center; padding: 3rem 1rem; }
+    .login-wrap { display: flex; justify-content: center; align-items: flex-start; min-height: 100vh; padding: var(--space-7) var(--space-4); }
     .login-card {
-      width: 100%; max-width: 380px; background: var(--surface); color: var(--text);
-      border: 1px solid var(--border); border-radius: 8px; padding: 2rem; box-shadow: var(--shadow-sm);
+      width: 100%; max-width: 400px; background: var(--surface); color: var(--text);
+      border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-6); box-shadow: var(--shadow-md);
     }
-    .login-title { margin: 0 0 0.25rem; font-size: 1.5rem; display: flex; align-items: center; gap: 0.6rem; }
-    .login-logo { width: 32px; height: 32px; border-radius: 8px; flex: none; }
+    .login-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
+    .login-brand {
+      display: grid; place-items: center; width: 2.75rem; height: 2.75rem; margin-bottom: var(--space-3);
+      border-radius: var(--radius-md); background: var(--brand-soft); font-size: 1.4rem;
+    }
+    .login-logo { width: 32px; height: 32px; border-radius: 8px; display: block; }
+    .login-title { margin: 0 0 0.25rem; font-size: var(--text-xl); }
     .login-sub { margin: 0 0 1.5rem; color: var(--muted); font-size: 0.9rem; }
+    .step-note { margin-bottom: var(--space-4); }
+    .checking { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--muted); }
     .field { display: block; margin-bottom: 1rem; }
-    .field span { display: block; margin-bottom: 0.35rem; font-size: 0.85rem; color: var(--muted); }
+    .field > label { display: block; margin-bottom: 0.35rem; font-size: 0.85rem; font-weight: 600; color: var(--muted); }
+    .input-affix > .input { padding-right: 4.75rem; }
+    .input.code { font-family: var(--font-mono); font-size: 1.15rem; letter-spacing: 0.2em; }
+    .caps { display: flex; gap: var(--space-1); min-height: 0; margin-top: var(--space-1); color: var(--warning); font-size: var(--text-xs); font-weight: 600; }
+    .caps:empty { display: none; }
+    .error-slot:empty { display: none; }
+    .continue { margin-top: 0.75rem; }
+    .social-note { margin: 0.5rem 0 0; color: var(--muted); font-size: var(--text-xs); }
+    .request-link { margin: var(--space-5) 0 0; padding-top: var(--space-4); border-top: 1px solid var(--border); color: var(--muted); font-size: var(--text-sm); text-align: center; }
     .input {
       width: 100%; padding: 0.6rem 0.75rem; border: 1px solid var(--border); border-radius: 6px;
       font-size: 1rem; background: var(--surface); color: var(--text);
@@ -164,6 +215,7 @@ const SOCIAL_ERROR_FALLBACK = 'Social sign-in failed.';
     }
     .btn-primary:hover:not(:disabled) { filter: brightness(0.92); }
     .btn-primary:disabled { opacity: 0.6; cursor: default; }
+    .btn-primary, .btn-passkey { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); }
     .error-banner {
       background: var(--danger-soft); color: var(--danger); border: 1px solid var(--danger-border);
       border-radius: 6px; padding: 0.6rem 0.75rem; margin-bottom: 1rem; font-size: 0.9rem;
@@ -197,18 +249,45 @@ const SOCIAL_ERROR_FALLBACK = 'Social sign-in failed.';
     }
     .session-info { display: flex; flex-direction: column; font-size: 0.85rem; }
     .session-info small { color: var(--muted); }
+    @media (max-width: 480px) {
+      .login-wrap { padding: var(--space-4) var(--space-3); }
+      .login-card { padding: var(--space-5) var(--space-4); }
+    }
   `]
 })
 export class LoginComponent implements OnInit {
   private auth = inject(AuthService);
   private router = inject(Router);
   private route = inject(ActivatedRoute);
+  protected readonly i18n = inject(I18nService);
 
   readonly step = signal<'credentials' | 'twofactor'>('credentials');
   readonly loading = signal(false);
-  readonly errorMessage = signal<string | null>(null);
+  /**
+   * The current error: a translation key for messages this page writes, or the server's own text
+   * (`text`), shown as sent. A key is stored rather than its text so a language switch re-renders it.
+   */
+  readonly errorMessage = signal<{ key?: string; text?: string } | null>(null);
   /** True while we silently test the shared SSO cookie; avoids flashing the form for signed-in users. */
   readonly checking = signal(true);
+  readonly showPassword = signal(false);
+  readonly capsLock = signal(false);
+
+  private readonly codeInput = viewChild<ElementRef<HTMLInputElement>>('codeInput');
+
+  constructor() {
+    // `autofocus` only fires on the first render of a page. The code field appears later, after the
+    // password step, so focus it explicitly — otherwise the user has to click into it.
+    effect(() => {
+      const input = this.codeInput();
+      if (input && this.step() === 'twofactor') queueMicrotask(() => input.nativeElement.focus());
+    });
+  }
+
+  /** Warn about Caps Lock while typing a password — the commonest cause of "Invalid credentials". */
+  checkCaps(event: KeyboardEvent): void {
+    this.capsLock.set(!!event.getModifierState?.('CapsLock'));
+  }
 
   ngOnInit(): void {
     const params = this.route.snapshot.queryParamMap;
@@ -217,7 +296,7 @@ export class LoginComponent implements OnInit {
     const errorParam = params.get('error');
 
     if (errorParam === 'mobile_only') {
-      this.errorMessage.set('Access denied: This account is provisioned for mobile application access only and cannot access the web management portal.');
+      this.errorMessage.set({ key: 'admin.login.error.mobileOnly' });
       this.checking.set(false);
       return;
     }
@@ -246,7 +325,7 @@ export class LoginComponent implements OnInit {
     this.auth.socialProviders().subscribe({ next: p => this.socialProviders.set(p), error: () => this.socialProviders.set([]) });
 
     if (socialError) {
-      this.errorMessage.set(SOCIAL_ERROR_MESSAGES.get(socialError) ?? SOCIAL_ERROR_FALLBACK);
+      this.errorMessage.set({ key: SOCIAL_ERROR_KEYS.get(socialError) ?? SOCIAL_ERROR_FALLBACK_KEY });
       this.checking.set(false);
       return;
     }
@@ -259,7 +338,7 @@ export class LoginComponent implements OnInit {
         const r = u?.roles || [];
         if (r.includes('MobileUser') && !r.includes('Admin') && !r.includes('Editor')) {
           this.auth.forceClear();
-          this.errorMessage.set('Access denied: Mobile accounts cannot access the admin web portal.');
+          this.errorMessage.set({ key: 'admin.login.error.mobileAccount' });
           this.checking.set(false);
           return;
         }
@@ -308,7 +387,7 @@ export class LoginComponent implements OnInit {
       },
       error: (err: HttpErrorResponse) => {
         this.loading.set(false);
-        this.errorMessage.set(this.messageFrom(err, 'That session prompt expired. Please sign in again.'));
+        this.errorMessage.set(this.messageFrom(err, 'admin.login.error.sessionExpired'));
         this.sessionConflict.set(null);
       },
     });
@@ -321,10 +400,10 @@ export class LoginComponent implements OnInit {
 
   methodLabel(): string {
     switch (this.method()) {
-      case 'BackupCode': return 'Backup code';
-      case 'Email': return 'Emailed code';
-      case 'Sms': return 'Texted code';
-      default: return 'Authenticator code';
+      case 'BackupCode': return this.i18n.t('admin.login.method.backupCode');
+      case 'Email': return this.i18n.t('admin.login.method.email');
+      case 'Sms': return this.i18n.t('admin.login.method.sms');
+      default: return this.i18n.t('admin.login.method.totp');
     }
   }
 
@@ -349,7 +428,7 @@ export class LoginComponent implements OnInit {
       },
       error: (err: HttpErrorResponse) => {
         this.loading.set(false);
-        this.errorMessage.set(this.messageFrom(err, 'Invalid credentials.'));
+        this.errorMessage.set(this.messageFrom(err, 'admin.login.error.invalidCredentials'));
       },
     });
   }
@@ -369,7 +448,7 @@ export class LoginComponent implements OnInit {
       },
       error: (err: HttpErrorResponse) => {
         this.loading.set(false);
-        this.errorMessage.set(this.messageFrom(err, 'Invalid or expired code.'));
+        this.errorMessage.set(this.messageFrom(err, 'admin.login.error.invalidCode'));
       },
     });
   }
@@ -389,9 +468,9 @@ export class LoginComponent implements OnInit {
       this.finish();
     } catch (err) {
       if (err instanceof HttpErrorResponse) {
-        this.errorMessage.set(this.messageFrom(err, 'Passkey sign-in failed.'));
+        this.errorMessage.set(this.messageFrom(err, 'admin.login.error.passkeyFailed'));
       } else {
-        this.errorMessage.set(createPasskeyErrorMessage(err, 'Passkey sign-in failed.'));
+        this.errorMessage.set({ key: passkeyErrorKey(err, 'admin.login.error.passkeyFailed') });
       }
     } finally {
       this.passkeyLoading.set(false);
@@ -402,6 +481,7 @@ export class LoginComponent implements OnInit {
     this.method.set(method);
     this.code = '';
     this.errorMessage.set(null);
+    queueMicrotask(() => this.codeInput()?.nativeElement.focus());
   }
 
   providerIcon(key: string): string {
@@ -416,7 +496,7 @@ export class LoginComponent implements OnInit {
       next: res => { window.location.href = res.authorizeUrl; },
       error: (err: HttpErrorResponse) => {
         this.socialLoading.set(null);
-        this.errorMessage.set(this.messageFrom(err, 'Could not start social sign-in.'));
+        this.errorMessage.set(this.messageFrom(err, 'admin.login.error.socialFailed'));
       },
     });
   }
@@ -424,18 +504,19 @@ export class LoginComponent implements OnInit {
   sendEmail(): void {
     this.auth.sendEmailOtp(this.twoFactorToken).subscribe({
       next: () => { this.useMethod('Email'); this.errorMessage.set(null); },
-      error: () => this.errorMessage.set('Could not send the email code.'),
+      error: () => this.errorMessage.set({ key: 'admin.login.error.emailCodeFailed' }),
     });
   }
 
   sendSms(): void {
     this.auth.sendSmsOtp(this.twoFactorToken).subscribe({
       next: () => { this.useMethod('Sms'); this.errorMessage.set(null); },
-      error: () => this.errorMessage.set('Could not send the SMS code.'),
+      error: () => this.errorMessage.set({ key: 'admin.login.error.smsCodeFailed' }),
     });
   }
 
   reset(): void {
+    this.showPassword.set(false);
     this.step.set('credentials');
     this.code = '';
     this.twoFactorToken = '';
@@ -447,7 +528,7 @@ export class LoginComponent implements OnInit {
     const r = u?.roles || [];
     if (r.includes('MobileUser') && !r.includes('Admin') && !r.includes('Editor')) {
       this.auth.forceClear();
-      this.errorMessage.set('Access denied: Mobile accounts cannot access the admin web portal.');
+      this.errorMessage.set({ key: 'admin.login.error.mobileAccount' });
       return;
     }
 
@@ -482,7 +563,15 @@ export class LoginComponent implements OnInit {
     }
   }
 
-  private messageFrom(err: HttpErrorResponse, fallback: string): string {
-    return typeof err.error?.error === 'string' ? err.error.error : fallback;
+  /** The error to show: the server's own message when it sent one, else this page's translated fallback. */
+  private messageFrom(err: HttpErrorResponse, fallbackKey: string): { key?: string; text?: string } {
+    return typeof err.error?.error === 'string' ? { text: err.error.error } : { key: fallbackKey };
+  }
+
+  /** The current error in the active language. */
+  errorText(): string {
+    const e = this.errorMessage();
+    if (!e) return '';
+    return e.key ? this.i18n.t(e.key) : (e.text ?? '');
   }
 }

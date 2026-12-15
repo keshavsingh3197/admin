@@ -1,4 +1,6 @@
-import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
+import {
+  ChangeDetectionStrategy, Component, ElementRef, HostListener, computed, effect, inject, signal, viewChild,
+} from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
@@ -9,6 +11,8 @@ import { MeetingsService } from '../../core/services/meetings.service';
 import { Meeting, SaveMeeting } from '../../core/models/meeting.models';
 import { CallMedia } from '../../core/models/call.models';
 import { Conversation, DirectoryUser } from '../../core/models/chat.models';
+import { I18nService } from '../../core/services/i18n.service';
+import { LocaleFormat } from '../inbox/locale-format';
 
 type MeetingsView = 'agenda' | 'calendar';
 
@@ -22,8 +26,7 @@ interface MonthCell {
 }
 
 const VIEW_KEY = 'admin.meetings.view';
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-/** How long an error toast stays up before clearing itself, in milliseconds. */
+/** How long a transient error banner stays up before clearing itself, in milliseconds. */
 const ERROR_TOAST_MS = 6_000;
 
 /**
@@ -39,163 +42,206 @@ const ERROR_TOAST_MS = 6_000;
   template: `
     <div class="page">
       <header class="head">
-        <h1>Meetings</h1>
+        <div>
+          <h1 class="page-title">{{ t('admin.nav.meetings') }}</h1>
+          <p class="subtitle">{{ t('admin.meetings.subtitle') }}</p>
+        </div>
         <div class="head-tools">
-          <div class="seg" role="tablist" aria-label="View">
-            <button class="seg-btn" [class.on]="view() === 'agenda'" (click)="setView('agenda')"
-                    role="tab" [attr.aria-selected]="view() === 'agenda'">☰ Agenda</button>
-            <button class="seg-btn" [class.on]="view() === 'calendar'" (click)="setView('calendar')"
-                    role="tab" [attr.aria-selected]="view() === 'calendar'">▦ Calendar</button>
+          <div class="seg" role="group" [attr.aria-label]="t('admin.meetings.view')">
+            <button type="button" class="seg-btn" [class.on]="view() === 'agenda'" (click)="setView('agenda')"
+                    [attr.aria-pressed]="view() === 'agenda'"><span aria-hidden="true">☰</span> {{ t('admin.meetings.agenda') }}</button>
+            <button type="button" class="seg-btn" [class.on]="view() === 'calendar'" (click)="setView('calendar')"
+                    [attr.aria-pressed]="view() === 'calendar'"><span aria-hidden="true">▦</span> {{ t('admin.meetings.calendar') }}</button>
           </div>
           @if (view() === 'agenda') {
-            <label class="chk"><input type="checkbox" [(ngModel)]="includePast" (ngModelChange)="load()" /> Show past</label>
+            <label class="chk"><input type="checkbox" [(ngModel)]="includePast" (ngModelChange)="load()" /> {{ t('admin.meetings.showPast') }}</label>
           }
           @if (canAskForAlerts()) {
-            <button class="btn-secondary btn-sm" (click)="enableAlerts()" title="Show reminders as desktop notifications">
-              🔔 Alerts</button>
+            <button type="button" class="btn secondary sm" (click)="enableAlerts()" [title]="t('admin.meetings.alertsHint')">
+              <span aria-hidden="true">🔔</span> {{ t('admin.meetings.alerts') }}</button>
           }
-          <button class="btn-primary btn-sm" (click)="openForm()">＋ Schedule</button>
+          <button type="button" class="btn primary sm" (click)="openForm(undefined, $event)">＋ {{ t('admin.meetings.schedule') }}</button>
         </div>
       </header>
 
+      @if (error(); as msg) {
+        <div class="banner" role="alert">
+          <span class="grow">⚠️ {{ msg }}</span>
+          @if (loadFailed()) { <button type="button" class="btn-sm btn-secondary" (click)="load()">{{ t('common.actions.retry') }}</button> }
+          <button type="button" class="icon-btn" [attr.aria-label]="t('admin.common.dismissMessage')" (click)="error.set(null)">✕</button>
+        </div>
+      }
+      <p class="sr-only" aria-live="polite">{{ liveStatus() }}</p>
+
       @if (view() === 'calendar') {
-        <section class="cal">
+        <section class="cal" aria-labelledby="cal-month">
           <header class="cal-head">
-            <button class="btn-secondary btn-sm" (click)="shiftMonth(-1)" aria-label="Previous month">‹</button>
-            <strong>{{ monthLabel() }}</strong>
-            <button class="btn-secondary btn-sm" (click)="shiftMonth(1)" aria-label="Next month">›</button>
-            <button class="btn-secondary btn-sm today" (click)="goToday()">Today</button>
+            <button type="button" class="btn secondary xs" (click)="shiftMonth(-1)" [attr.aria-label]="t('admin.common.previousMonth')">‹</button>
+            <h2 id="cal-month" aria-live="polite">{{ monthLabel() }}</h2>
+            <button type="button" class="btn secondary xs" (click)="shiftMonth(1)" [attr.aria-label]="t('admin.common.nextMonth')">›</button>
+            <button type="button" class="btn secondary xs today" (click)="goToday()">{{ t('admin.common.today') }}</button>
           </header>
           <div class="cal-grid">
-            @for (d of weekdayNames; track d) { <span class="cal-dow">{{ d }}</span> }
+            @for (d of weekdayNames(); track d) { <span class="cal-dow" aria-hidden="true">{{ d }}</span> }
             @for (cell of monthCells(); track cell.key) {
               <div class="cal-cell"
                    [class.other]="!cell.inMonth" [class.today]="cell.isToday"
                    [class.sel]="cell.key === selectedDay()">
                 <button class="cal-date-btn" type="button" (click)="selectDay(cell.key)"
-                        [attr.aria-label]="'Show ' + cell.key">
+                        [attr.aria-pressed]="cell.key === selectedDay()"
+                        [attr.aria-label]="dayLabel(cell)">
                   <span class="cal-date">{{ cell.date }}</span>
+                  @if (cell.items.length) { <span class="cal-count" aria-hidden="true">{{ cell.items.length }}</span> }
                 </button>
                 @for (m of cell.items.slice(0, 3); track m.id) {
                   <button class="chip" type="button" [class.cancelled]="m.status === 'cancelled'"
-                          [title]="m.title" (click)="open(m)">{{ m.startsAt | date:'HH:mm' }} {{ m.title }}</button>
+                          [title]="m.title" (click)="open(m, $event)">{{ fmt.date(m.startsAt, 'time') }} {{ m.title }}</button>
                 }
                 @if (cell.items.length > 3) {
-                  <button class="more" type="button" (click)="selectDay(cell.key)">+{{ cell.items.length - 3 }} more</button>
+                  <button class="more" type="button" (click)="selectDay(cell.key)">{{ t('admin.meetings.more', { count: cell.items.length - 3 }) }}</button>
                 }
               </div>
             }
           </div>
         </section>
+        @if (selectedDay()) {
+          <div class="day-filter">
+            <span>{{ t('admin.meetings.showingDay', { day: selectedDayLabel() }) }}</span>
+            <button type="button" class="btn-link" (click)="selectedDay.set(null)">{{ t('admin.meetings.showAll') }}</button>
+          </div>
+        }
+      }
+
+      @if (loading() && !meetings().length) {
+        <div class="loading-list" role="status" aria-live="polite">
+          <span class="sr-only">{{ t('admin.meetings.loading') }}</span>
+          @for (i of [1, 2, 3]; track i) { <div class="skeleton sk-row"></div> }
+        </div>
       }
 
       @for (group of grouped(); track group.day) {
-        <section class="day">
+        <section class="day" [attr.aria-label]="group.day">
           <h2>{{ group.day }}</h2>
           @for (m of group.items; track m.id) {
             <article class="card" [class.cancelled]="m.status === 'cancelled'"
-                     [class.sel]="m.id === selected()?.id" (click)="open(m)">
+                     [class.sel]="m.id === selected()?.id" (click)="open(m, $event)">
               <div class="when">
-                <strong>{{ m.startsAt | date:'shortTime' }}</strong>
-                <small>{{ m.durationMinutes }} min</small>
+                <strong>{{ fmt.date(m.startsAt, 'time') }}</strong>
+                <small>{{ t('admin.meetings.minutes', { count: fmt.number(m.durationMinutes) }) }}</small>
               </div>
               <div class="what">
-                <span class="title">{{ m.media === 'video' ? '📹' : '📞' }} {{ m.title }}
-                  @if (m.status === 'cancelled') { <em class="tag">cancelled</em> }
-                  @else if (m.status === 'started') { <em class="tag live">in progress</em> }
-                </span>
+                <h3 class="title"><span aria-hidden="true">{{ m.media === 'video' ? '📹' : '📞' }}</span> {{ m.title }}
+                  @if (m.status === 'cancelled') { <span class="badge neutral">{{ t('admin.meetings.status.cancelled') }}</span> }
+                  @else if (m.status === 'started') { <span class="badge ok">{{ t('admin.meetings.inProgress') }}</span> }
+                </h3>
                 @if (m.description) { <span class="desc">{{ m.description }}</span> }
                 <span class="people">
-                  {{ m.isOwner ? 'You' : m.ownerName }} ·
-                  {{ m.invitees.length }} invited@if (m.invitees.length) { : {{ inviteeNames(m) }} }
+                  {{ m.isOwner ? t('admin.common.you') : m.ownerName }} ·
+                  {{ t('admin.meetings.invitedCount', { count: fmt.number(m.invitees.length) }) }}@if (m.invitees.length) { : {{ inviteeNames(m) }} }
                 </span>
               </div>
               <div class="ops">
                 @if (m.canJoin && m.status !== 'cancelled') {
-                  <button class="btn-primary btn-sm" [disabled]="calls.busy()"
-                          (click)="join(m); $event.stopPropagation()">Join</button>
+                  <button type="button" class="btn primary xs" [disabled]="calls.busy()"
+                          [attr.aria-label]="t('admin.meetings.joinNamed', { title: m.title })"
+                          (click)="join(m); $event.stopPropagation()">{{ t('admin.meetings.join') }}</button>
                 }
-                <button class="btn-secondary btn-sm" (click)="open(m); $event.stopPropagation()">Details</button>
+                <button type="button" class="btn secondary xs" [attr.aria-label]="t('admin.meetings.detailsFor', { title: m.title })"
+                        (click)="open(m, $event); $event.stopPropagation()">{{ t('admin.meetings.details') }}</button>
               </div>
             </article>
           }
         </section>
       }
-      @if (!meetings().length) { <p class="muted pad">Nothing scheduled. Use ＋ Schedule to add a meeting.</p> }
+      @if (!loading() && !loadFailed() && !grouped().length) {
+        <div class="empty card-empty">
+          <span class="empty-icon" aria-hidden="true">📅</span>
+          @if (selectedDay()) {
+            <strong>{{ t('admin.meetings.nothingOn', { day: selectedDayLabel() }) }}</strong>
+            <button type="button" class="btn secondary sm" (click)="selectedDay.set(null)">{{ t('admin.meetings.showAllMeetings') }}</button>
+          } @else {
+            <strong>{{ t('admin.meetings.nothingScheduled') }}</strong>
+            <span>{{ t(includePast ? 'admin.meetings.noneYet' : 'admin.meetings.noneUpcoming') }} {{ t('admin.meetings.scheduleHint') }}</span>
+            <button type="button" class="btn primary sm" (click)="openForm(undefined, $event)">＋ {{ t('admin.meetings.scheduleTitle') }}</button>
+          }
+        </div>
+      }
 
       <!-- Details panel: everything about one meeting, plus the things you do to it. -->
       @if (selected(); as m) {
-        <div class="overlay" (click)="closeDetails()" (keydown.escape)="closeDetails()">
-          <div class="panel wide" role="dialog" aria-modal="true" aria-labelledby="meeting-details-title" (click)="$event.stopPropagation()">
+        <div class="overlay" (click)="closeDetails()">
+          <div class="panel wide" role="dialog" aria-modal="true" aria-labelledby="mt-detail-title" (click)="$event.stopPropagation()">
             <header class="p-head">
-              <span class="p-title" id="meeting-details-title"><span aria-hidden="true">{{ m.media === 'video' ? '📹' : '📞' }}</span> {{ m.title }}</span>
-              <button #dialogFocus class="icon-btn" type="button" (click)="closeDetails()" aria-label="Close"><span aria-hidden="true">✕</span></button>
+              <h2 class="p-title" id="mt-detail-title"><span aria-hidden="true">{{ m.media === 'video' ? '📹' : '📞' }}</span> {{ m.title }}</h2>
+              <button #dialogClose type="button" class="icon-btn" (click)="closeDetails()" [attr.aria-label]="t('admin.meetings.closeDetails')">✕</button>
             </header>
 
             <div class="p-body pad">
               <dl class="facts">
-                <dt>When</dt>
-                <dd>{{ m.startsAt | date:'EEEE d MMM, HH:mm' }} – {{ endOf(m) | date:'HH:mm' }}
-                  <span class="muted">({{ m.durationMinutes }} min)</span></dd>
+                <dt>{{ t('admin.meetings.when') }}</dt>
+                <dd>{{ fmt.date(m.startsAt, 'fullDate') }}, {{ fmt.date(m.startsAt, 'time') }} – {{ fmt.date(endOf(m), 'time') }}
+                  <span class="muted">({{ t('admin.meetings.minutes', { count: fmt.number(m.durationMinutes) }) }})</span></dd>
 
-                <dt>Status</dt>
+                <dt>{{ t('admin.common.status') }}</dt>
                 <dd>
-                  <span class="tag" [class.live]="m.status === 'started'">{{ m.status }}</span>
-                  @if (m.canJoin && m.status !== 'cancelled') { <span class="tag live">joinable now</span> }
+                  <span class="badge" [ngClass]="statusTone(m.status)">{{ statusLabel(m.status) }}</span>
+                  @if (m.canJoin && m.status !== 'cancelled') { <span class="badge ok">{{ t('admin.meetings.joinableNow') }}</span> }
                 </dd>
 
-                <dt>Organiser</dt>
-                <dd>{{ m.isOwner ? 'You' : m.ownerName }}</dd>
+                <dt>{{ t('admin.meetings.organiser') }}</dt>
+                <dd>{{ m.isOwner ? t('admin.common.you') : m.ownerName }}</dd>
 
-                <dt>Participants</dt>
+                <dt>{{ t('admin.meetings.participants') }}</dt>
                 <dd class="people-list">
                   @for (i of m.invitees; track i.id) { <span class="member">{{ i.displayName }}</span> }
-                  @if (!m.invitees.length) { <span class="muted">Nobody invited yet.</span> }
+                  @if (!m.invitees.length) { <span class="muted">{{ t('admin.meetings.nobodyInvited') }}</span> }
                 </dd>
 
                 @if (m.description) {
-                  <dt>Notes</dt>
+                  <dt>{{ t('admin.nav.notes') }}</dt>
                   <dd class="notes">{{ m.description }}</dd>
                 }
 
-                <dt>Meeting link</dt>
+                <dt><label for="mt-link">{{ t('admin.meetings.link') }}</label></dt>
                 <dd class="link-row">
-                  <input class="input" readonly aria-label="Meeting link" [value]="api.linkFor(m.id)" (click)="selectAll($event)" />
-                  <button class="btn-secondary btn-sm" (click)="copyLink(m)">{{ copied() ? 'Copied' : 'Copy' }}</button>
+                  <input id="mt-link" class="input" readonly [value]="api.linkFor(m.id)" (click)="selectAll($event)" />
+                  <button type="button" class="btn secondary xs" (click)="copyLink(m)">{{ copied() ? '✓ ' + t('admin.common.copiedCap') : t('admin.common.copy') }}</button>
                 </dd>
               </dl>
 
               @if (m.isOwner && addingPeople()) {
-                <div class="add-people">
-                  <span class="lbl">Add participants</span>
+                <div class="add-people" role="group" aria-labelledby="mt-add-lbl">
+                  <span class="lbl" id="mt-add-lbl">{{ t('admin.meetings.addParticipants') }}</span>
                   @for (u of addableFor(m); track u.id) {
-                    <button class="dir-row" type="button" (click)="togglePick(u)">
-                      <span class="pick">{{ picked().includes(u.id) ? '☑' : '☐' }}</span>
-                      <span class="dot" [class]="u.presence"></span>{{ u.displayName }}
+                    <button class="dir-row" type="button" (click)="togglePick(u)" [attr.aria-pressed]="picked().includes(u.id)">
+                      <span class="pick" aria-hidden="true">{{ picked().includes(u.id) ? '☑' : '☐' }}</span>
+                      <span class="dot" [class]="u.presence" aria-hidden="true"></span>{{ u.displayName }}
                     </button>
                   }
-                  @if (!addableFor(m).length) { <p class="muted pad">Everyone available is already invited.</p> }
+                  @if (!addableFor(m).length) { <p class="muted pad">{{ t('admin.meetings.allInvited') }}</p> }
                   <div class="add-ops">
-                    <button class="btn-primary btn-sm" [disabled]="!picked().length" (click)="addPeople(m)">Add</button>
-                    <button class="btn-secondary btn-sm" (click)="addingPeople.set(false)">Done</button>
+                    <button type="button" class="btn primary xs" [class.btn-spin]="detailBusy()" [disabled]="!picked().length || detailBusy()" (click)="addPeople(m)">
+                      {{ t('common.actions.add') }}{{ picked().length ? ' ' + fmt.number(picked().length) : '' }}</button>
+                    <button type="button" class="btn secondary xs" (click)="addingPeople.set(false)">{{ t('admin.common.done') }}</button>
                   </div>
                 </div>
               }
 
-              @if (detailError()) { <p class="err" role="alert">{{ detailError() }}</p> }
+              @if (detailError()) { <p class="banner" role="alert">{{ detailError() }}</p> }
             </div>
 
             <footer class="p-foot wrap">
               @if (m.canJoin && m.status !== 'cancelled') {
-                <button class="btn-primary btn-sm" [disabled]="calls.busy()" (click)="join(m)">Join call</button>
+                <button type="button" class="btn primary sm" [disabled]="calls.busy()" (click)="join(m)">{{ t('admin.meetings.joinCall') }}</button>
               }
               @if (m.isOwner && m.status !== 'cancelled') {
-                <button class="btn-secondary btn-sm" (click)="openForm(m)">Edit</button>
-                <button class="btn-secondary btn-sm" (click)="addingPeople.set(!addingPeople())">＋ Participants</button>
-                <button class="btn-secondary btn-sm" (click)="cancel(m)">Cancel meeting</button>
+                <button type="button" class="btn secondary sm" (click)="openForm(m)">{{ t('common.actions.edit') }}</button>
+                <button type="button" class="btn secondary sm" (click)="addingPeople.set(!addingPeople())"
+                        [attr.aria-expanded]="addingPeople()">＋ {{ t('admin.meetings.participants') }}</button>
+                <button type="button" class="btn secondary sm" [disabled]="detailBusy()" (click)="cancel(m)">{{ t('admin.meetings.cancelMeeting') }}</button>
               }
               @if (m.isOwner) {
-                <button class="btn-danger btn-sm" (click)="remove(m)">Delete</button>
+                <button type="button" class="btn danger sm push" [disabled]="detailBusy()" (click)="remove(m)">{{ t('common.actions.delete') }}</button>
               }
             </footer>
           </div>
@@ -203,39 +249,40 @@ const ERROR_TOAST_MS = 6_000;
       }
 
       @if (formOpen()) {
-        <div class="overlay" (click)="formOpen.set(false)" (keydown.escape)="formOpen.set(false)">
-          <div class="panel" role="dialog" aria-modal="true" aria-labelledby="meeting-form-title" (click)="$event.stopPropagation()">
+        <div class="overlay" (click)="closeForm()">
+          <form class="panel" role="dialog" aria-modal="true" aria-labelledby="mt-form-title" novalidate
+                (click)="$event.stopPropagation()" (ngSubmit)="save()">
             <header class="p-head">
-              <span class="p-title" id="meeting-form-title">{{ editing() ? 'Edit meeting' : 'Schedule a meeting' }}</span>
-              <button class="icon-btn" type="button" (click)="formOpen.set(false)" aria-label="Close"><span aria-hidden="true">✕</span></button>
+              <h2 class="p-title" id="mt-form-title">{{ t(editing() ? 'admin.meetings.editTitle' : 'admin.meetings.scheduleTitle') }}</h2>
+              <button type="button" class="icon-btn" (click)="closeForm()" [attr.aria-label]="t('admin.common.closeForm')">✕</button>
             </header>
             <div class="p-body pad">
-              <label class="f">Title
-                <input #dialogFocus class="input" [(ngModel)]="form.title" name="title" placeholder="What's it about?" />
+              <label class="f">{{ t('admin.common.title') }} <span class="req" aria-hidden="true">*</span>
+                <input #formFirst class="input" [(ngModel)]="form.title" name="title" [placeholder]="t('admin.meetings.titlePlaceholder')" required maxlength="200" />
               </label>
-              <label class="f">Notes
+              <label class="f">{{ t('admin.nav.notes') }}
                 <textarea class="input" rows="2" [(ngModel)]="form.description" name="description"
-                          placeholder="Agenda, dial-in notes…"></textarea>
+                          [placeholder]="t('admin.meetings.notesPlaceholder')"></textarea>
               </label>
               <div class="row">
-                <label class="f">Starts
-                  <input class="input" type="datetime-local" [(ngModel)]="form.localStart" name="startsAt" />
+                <label class="f">{{ t('admin.meetings.starts') }} <span class="req" aria-hidden="true">*</span>
+                  <input class="input" type="datetime-local" [(ngModel)]="form.localStart" name="startsAt" required />
                 </label>
-                <label class="f narrow">Minutes
+                <label class="f narrow">{{ t('admin.meetings.minutesLabel') }}
                   <input class="input" type="number" min="5" max="480" step="5"
                          [(ngModel)]="form.durationMinutes" name="duration" />
                 </label>
               </div>
               <div class="row">
-                <label class="f">Kind
+                <label class="f">{{ t('admin.meetings.kind') }}
                   <select class="input" [(ngModel)]="form.media" name="media">
-                    <option value="video">📹 Video</option>
-                    <option value="audio">📞 Audio</option>
+                    <option value="video">📹 {{ t('admin.meetings.video') }}</option>
+                    <option value="audio">📞 {{ t('admin.meetings.audio') }}</option>
                   </select>
                 </label>
-                <label class="f">Post summary to
+                <label class="f">{{ t('admin.meetings.postSummaryTo') }}
                   <select class="input" [(ngModel)]="form.conversationId" name="conversationId">
-                    <option value="">No thread</option>
+                    <option value="">{{ t('admin.meetings.noThread') }}</option>
                     @for (c of threads(); track c.id) {
                       <option [value]="c.id">{{ c.isGroup ? '👪 ' : '' }}{{ c.partnerName }}</option>
                     }
@@ -243,135 +290,139 @@ const ERROR_TOAST_MS = 6_000;
                 </label>
               </div>
               <label class="chk"><input type="checkbox" [(ngModel)]="form.postSummary" name="postSummary" />
-                Print a per-person summary in that thread when the call ends</label>
+                {{ t('admin.meetings.postSummaryHint') }}</label>
 
-              <div class="invitees">
-                <span class="lbl">Invite ({{ form.inviteeUserIds.length }})</span>
+              <div class="invitees" role="group" aria-labelledby="mt-inv-lbl">
+                <span class="lbl" id="mt-inv-lbl">{{ t('admin.meetings.invite') }} <span class="req" aria-hidden="true">*</span> ({{ t('admin.common.selectedCount', { count: fmt.number(form.inviteeUserIds.length) }) }})</span>
                 @for (u of directory(); track u.id) {
-                  <button class="dir-row" type="button" (click)="toggleInvitee(u)">
-                    <span class="pick">{{ form.inviteeUserIds.includes(u.id) ? '☑' : '☐' }}</span>
-                    <span class="dot" [class]="u.presence"></span>{{ u.displayName }}
+                  <button class="dir-row" type="button" (click)="toggleInvitee(u)" [attr.aria-pressed]="form.inviteeUserIds.includes(u.id)">
+                    <span class="pick" aria-hidden="true">{{ form.inviteeUserIds.includes(u.id) ? '☑' : '☐' }}</span>
+                    <span class="dot" [class]="u.presence" aria-hidden="true"></span>{{ u.displayName }}
                   </button>
                 }
-                @if (!directory().length) { <p class="muted">Nobody to invite yet.</p> }
+                @if (!directory().length) { <p class="muted pad">{{ t('admin.meetings.nobodyToInvite') }}</p> }
               </div>
             </div>
             <footer class="p-foot">
-              @if (formError()) { <span class="err" role="alert">{{ formError() }}</span> }
-              <button class="btn-primary btn-sm" (click)="save()">{{ editing() ? 'Save' : 'Schedule' }}</button>
+              <span class="err" role="alert">{{ formError() }}</span>
+              <span class="foot-btns">
+                <button type="button" class="btn secondary sm" (click)="closeForm()">{{ t('common.actions.cancel') }}</button>
+                <button type="submit" class="btn primary sm" [class.btn-spin]="saving()" [disabled]="saving()">
+                  {{ t(saving() ? 'admin.common.saving' : (editing() ? 'common.actions.save' : 'admin.meetings.schedule')) }}</button>
+              </span>
             </footer>
-          </div>
-        </div>
-      }
-
-      @if (error()) {
-        <div class="toast" role="alert">
-          <span>{{ error() }}</span>
-          <button type="button" class="toast-close" aria-label="Dismiss" (click)="error.set(null)"><span aria-hidden="true">✕</span></button>
+          </form>
         </div>
       }
     </div>
   `,
   styles: [`
-    .page { padding: 1.5rem; max-width: 900px; margin: 0 auto; }
-    .head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
-    .head-tools { display: flex; align-items: center; gap: .75rem; }
-    h1 { margin: 0; }
-    h2 { font-size: .82rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted);
-         margin: 1.25rem 0 .5rem; }
-    .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-    .seg-btn { background: var(--surface); color: var(--muted); border: none; padding: .35rem .7rem;
-               font-size: .82rem; cursor: pointer; }
+    .page { padding: var(--space-5); max-width: 960px; margin: 0 auto; }
+    .head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-3); }
+    .subtitle { margin: var(--space-1) 0 0; }
+    .head-tools { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+    h2 { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: var(--space-5) 0 var(--space-2); }
+    .seg { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+    .seg-btn { background: var(--surface); color: var(--muted); border: none; padding: .4rem .8rem; font-size: var(--text-sm); cursor: pointer; }
     .seg-btn.on { background: var(--brand); color: var(--brand-text); }
+    .seg-btn:focus-visible, .btn:focus-visible, .dir-row:focus-visible, .chip:focus-visible, .cal-date-btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+    .banner { margin-bottom: var(--space-3); }
 
-    .cal { margin-top: 1rem; border: 1px solid var(--border); border-radius: 12px;
-           background: var(--surface); overflow: hidden; }
-    .cal-head { display: flex; align-items: center; gap: .5rem; padding: .6rem .8rem;
-                border-bottom: 1px solid var(--border); }
-    .cal-head strong { min-width: 10rem; text-align: center; }
+    .cal { margin-top: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-sm); overflow: hidden; }
+    .cal-head { display: flex; align-items: center; gap: var(--space-2); padding: .6rem .8rem; border-bottom: 1px solid var(--border); }
+    .cal-head h2 { margin: 0; min-width: 10rem; text-align: center; font-size: var(--text-md); text-transform: none; letter-spacing: 0; color: var(--text-strong); }
     .cal-head .today { margin-left: auto; }
-    .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); }
-    .cal-dow { padding: .4rem; text-align: center; font-size: .72rem; text-transform: uppercase;
-               letter-spacing: .04em; color: var(--muted); border-bottom: 1px solid var(--border); }
-    .cal-cell { display: flex; flex-direction: column; gap: .15rem; align-items: stretch; min-height: 92px;
-                padding: .3rem; border-right: 1px solid var(--border);
-                border-bottom: 1px solid var(--border); text-align: left; color: var(--text); }
-    .cal-cell:nth-child(7n+1) { border-right: 1px solid var(--border); }
-    .cal-cell:hover { background: var(--bg); }
+    .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+    .cal-dow { padding: .4rem; text-align: center; font-size: var(--text-xs); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); border-bottom: 1px solid var(--border); background: var(--surface-2); }
+    .cal-cell { display: flex; flex-direction: column; gap: .15rem; min-height: 92px; min-width: 0; padding: .3rem; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); color: var(--text); }
+    .cal-cell:nth-child(7n+7) { border-right: 0; }
+    .cal-cell:hover { background: var(--surface-2); }
     .cal-cell.other { opacity: .45; }
-    .cal-cell.sel { background: color-mix(in srgb, var(--brand) 12%, transparent); }
-    .cal-date-btn { background: none; border: none; padding: 0; cursor: pointer; align-self: flex-start; }
-    .cal-date { font-size: .78rem; color: var(--muted); }
-    .cal-cell.today .cal-date { background: var(--brand); color: var(--brand-text); border-radius: 99px;
-                                padding: 0 .35rem; }
-    .chip { font-size: .68rem; background: color-mix(in srgb, var(--brand) 16%, var(--surface));
-            border: none; color: var(--text); text-align: left; cursor: pointer;
-            border-radius: 4px; padding: .05rem .25rem; overflow: hidden; text-overflow: ellipsis;
-            white-space: nowrap; }
+    .cal-cell.sel { background: var(--brand-soft); }
+    .cal-date-btn { display: inline-flex; align-items: center; gap: .3rem; background: none; border: none; border-radius: var(--radius-sm); padding: .1rem .15rem; cursor: pointer; align-self: flex-start; }
+    .cal-date { font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
+    .cal-cell.today .cal-date { background: var(--brand); color: var(--brand-text); border-radius: 99px; padding: 0 .35rem; font-weight: 700; }
+    .cal-count { display: none; }
+    .chip { display: block; font-size: .68rem; background: var(--brand-soft); color: var(--text); border-radius: 4px; padding: .05rem .25rem; text-align: left; cursor: pointer; border: 0; overflow: hidden; text-overflow: ellipsis; }
     .chip:hover { background: color-mix(in srgb, var(--brand) 28%, var(--surface)); }
     .chip.cancelled { text-decoration: line-through; opacity: .6; }
-    .more { font-size: .66rem; color: var(--muted); background: none; border: none; cursor: pointer;
-            text-align: left; padding: 0; }
+    .more { font-size: .66rem; color: var(--muted); background: none; border: none; cursor: pointer; text-align: left; padding: 0; }
+    .day-filter { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-3); font-size: var(--text-sm); color: var(--muted); }
 
-    .card { cursor: pointer; }
+    .loading-list { display: grid; gap: var(--space-2); margin-top: var(--space-4); }
+    .sk-row { height: 64px; border-radius: var(--radius-lg); }
+    .card-empty { margin-top: var(--space-4); border: 1px dashed var(--border-strong); border-radius: var(--radius-lg); }
+    .card-empty strong { color: var(--text); }
+    .empty-icon { font-size: 2.2rem; }
+
+    .card { display: grid; grid-template-columns: 90px 1fr auto; gap: var(--space-3); align-items: center; cursor: pointer;
+      padding: .75rem .9rem; margin-bottom: var(--space-2); transition: border-color var(--transition-fast), box-shadow var(--transition-fast); }
+    .card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-md); }
     .card.sel { border-color: var(--brand); }
+    .card.cancelled { opacity: .65; }
+    .card.cancelled .title { text-decoration: line-through; }
+    .when { display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }
+    .when small { color: var(--muted); font-size: var(--text-xs); }
+    .what { display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
+    .title { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; margin: 0; font-weight: 600; font-size: var(--text-base); }
+    .desc, .people { color: var(--muted); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ops { display: flex; gap: .3rem; }
+    .badge { text-transform: capitalize; }
+
     .panel.wide { width: min(620px, 94%); }
-    .facts { display: grid; grid-template-columns: 8rem 1fr; gap: .4rem .6rem; margin: 0; }
-    .facts dt { color: var(--muted); font-size: .8rem; }
-    .facts dd { margin: 0; font-size: .88rem; }
+    .facts { display: grid; grid-template-columns: 8rem 1fr; gap: .5rem .75rem; margin: 0; }
+    .facts dt { color: var(--muted); font-size: var(--text-sm); }
+    .facts dd { margin: 0; font-size: var(--text-base); }
     .notes { white-space: pre-wrap; }
     .people-list { display: flex; flex-wrap: wrap; gap: .3rem; }
-    .member { font-size: .8rem; background: var(--bg); border: 1px solid var(--border);
-              border-radius: 99px; padding: .1rem .5rem; }
+    .member { font-size: var(--text-sm); background: var(--surface-2); border: 1px solid var(--border); border-radius: 99px; padding: .1rem .5rem; }
     .link-row { display: flex; gap: .35rem; align-items: center; }
-    .link-row .input { font-size: .78rem; }
-    .add-people { display: flex; flex-direction: column; border: 1px solid var(--border);
-                  border-radius: 8px; margin-top: .6rem; max-height: 220px; overflow: auto; }
-    .add-ops { display: flex; gap: .35rem; padding: .4rem .6rem; }
+    .link-row .input { font-size: var(--text-xs); font-family: var(--font-mono); }
+    .add-people, .invitees { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-md); max-height: 220px; overflow: auto; }
+    .add-people { margin-top: .6rem; }
+    .add-ops { display: flex; gap: .35rem; padding: .4rem .6rem; position: sticky; bottom: 0; background: var(--surface); border-top: 1px solid var(--border); }
     .p-foot.wrap { flex-wrap: wrap; justify-content: flex-start; }
-    .card { display: grid; grid-template-columns: 90px 1fr auto; gap: .75rem; align-items: center;
-            border: 1px solid var(--border); border-radius: 12px; background: var(--surface);
-            padding: .7rem .9rem; margin-bottom: .5rem; }
-    .card.cancelled { opacity: .6; }
-    .when { display: flex; flex-direction: column; }
-    .when small { color: var(--muted); font-size: .74rem; }
-    .what { display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
-    .title { font-weight: 600; font-size: .92rem; }
-    .desc, .people { color: var(--muted); font-size: .8rem; overflow: hidden; text-overflow: ellipsis; }
-    .tag { font-size: .7rem; font-style: normal; background: var(--bg); border: 1px solid var(--border);
-           border-radius: 99px; padding: 0 .4rem; color: var(--muted); }
-    .tag.live { background: var(--success-soft); color: var(--success); border-color: var(--success-border); }
-    .ops { display: flex; gap: .3rem; }
-    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; background: var(--faint); }
+    .push { margin-left: auto; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; background: var(--faint); flex: none; }
     .dot.online { background: var(--success); } .dot.idle { background: var(--warning); }
-    .chk { display: inline-flex; align-items: center; gap: .4rem; color: var(--muted); font-size: .85rem; }
-    .overlay { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
-               background: var(--overlay); backdrop-filter: blur(2px); }
-    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
-             width: min(520px, 94%); max-height: 88vh; display: flex; flex-direction: column; overflow: hidden; }
-    .p-head, .p-foot { display: flex; align-items: center; justify-content: space-between; gap: .5rem;
-                       padding: .7rem 1rem; border-bottom: 1px solid var(--border); }
+    .chk { display: inline-flex; align-items: center; gap: .4rem; color: var(--muted); font-size: var(--text-sm); }
+    .btn { display: inline-flex; align-items: center; gap: .4rem; border: 1px solid transparent; border-radius: var(--radius-sm); padding: .5rem .85rem; font-size: var(--text-base); cursor: pointer; }
+    .btn.sm { padding: .4rem .75rem; font-size: var(--text-sm); } .btn.xs { padding: .25rem .6rem; font-size: var(--text-xs); }
+    .btn.primary { background: var(--brand); color: var(--brand-text); }
+    .btn.primary:hover:not(:disabled) { background: var(--brand-strong); }
+    .btn.secondary { background: var(--surface); color: var(--text); border-color: var(--border-strong); }
+    .btn.secondary:hover:not(:disabled) { background: var(--surface-2); }
+    .btn.danger { background: transparent; color: var(--danger); border-color: var(--danger-border); }
+    .btn.danger:hover:not(:disabled) { background: var(--danger-soft); }
+    .btn:disabled { opacity: .5; cursor: default; }
+    .overlay { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; background: var(--overlay); backdrop-filter: blur(2px); padding: var(--space-2); }
+    .panel { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg);
+      width: min(540px, 94%); max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; margin: 0; }
+    .p-head, .p-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: .75rem 1rem; border-bottom: 1px solid var(--border); }
     .p-foot { border-bottom: none; border-top: 1px solid var(--border); }
-    .p-title { font-weight: 600; }
-    .p-body { overflow: auto; display: flex; flex-direction: column; gap: .6rem; }
-    .f { display: flex; flex-direction: column; gap: .2rem; font-size: .82rem; color: var(--muted); flex: 1; }
+    .p-title { margin: 0; font-size: var(--text-md); font-weight: 650; text-transform: none; letter-spacing: 0; color: var(--text-strong); min-width: 0; overflow-wrap: anywhere; }
+    .p-body { overflow: auto; display: flex; flex-direction: column; gap: .75rem; }
+    .f { display: flex; flex-direction: column; gap: .25rem; font-size: var(--text-sm); font-weight: 500; color: var(--muted); flex: 1; }
     .f.narrow { max-width: 110px; }
+    .req { color: var(--danger); }
     .row { display: flex; gap: .6rem; }
-    .invitees { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 8px;
-                max-height: 180px; overflow: auto; }
-    .lbl { font-size: .78rem; color: var(--muted); padding: .4rem .6rem; border-bottom: 1px solid var(--border); }
-    .dir-row { display: flex; align-items: center; gap: .45rem; width: 100%; text-align: left; background: none;
-               border: none; border-bottom: 1px solid var(--border); padding: .4rem .6rem; cursor: pointer;
-               color: var(--text); font-size: .85rem; }
-    .dir-row:hover { background: var(--bg); }
+    .lbl { font-size: var(--text-xs); font-weight: 600; color: var(--muted); padding: .45rem .6rem; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--surface); }
+    .dir-row { display: flex; align-items: center; gap: .45rem; width: 100%; text-align: left; background: none; border: none; border-bottom: 1px solid var(--border); padding: .5rem .6rem; cursor: pointer; color: var(--text); font-size: var(--text-sm); }
+    .dir-row:hover { background: var(--surface-2); }
+    .dir-row[aria-pressed='true'] { background: var(--brand-soft); }
     .pick { width: 1rem; }
-    .err { color: var(--danger); font-size: .8rem; }
-    .muted { color: var(--muted); } .pad { padding: 1rem; }
-    .toast { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); display: flex; align-items: center;
-             gap: .6rem; max-width: min(560px, 92vw); background: var(--danger-soft);
-             color: var(--danger); border: 1px solid var(--danger-border); border-radius: 8px; padding: .6rem 1rem; z-index: 50; }
-    .toast-close { background: none; border: none; color: inherit; cursor: pointer; padding: 0 .2rem; font: inherit; }
-    @media (max-width: 640px) { .card { grid-template-columns: 1fr; } .row { flex-direction: column; } }
+    .err { color: var(--danger); font-size: var(--text-sm); }
+    .foot-btns { display: flex; gap: var(--space-2); margin-left: auto; }
+    .muted { color: var(--muted); } .pad { padding: var(--space-4); }
+    @media (max-width: 640px) {
+      .page { padding: var(--space-4); }
+      .card { grid-template-columns: 1fr; }
+      .row { flex-direction: column; } .f.narrow { max-width: none; }
+      .facts { grid-template-columns: 1fr; gap: .1rem; } .facts dd { margin-bottom: .5rem; }
+      /* Day cells are too narrow for titles on a phone: show a count, tap the day for the list. */
+      .cal-cell { min-height: 52px; } .chip, .more { display: none; }
+      .cal-count { display: inline-block; min-width: 1rem; text-align: center; font-size: .62rem; font-weight: 700; background: var(--brand); color: var(--brand-text); border-radius: 99px; }
+    }
   `],
 })
 export class MeetingsComponent {
@@ -379,6 +430,10 @@ export class MeetingsComponent {
   readonly chat = inject(ChatService);
   readonly calls = inject(CallService);
   private route = inject(ActivatedRoute);
+  private readonly i18n = inject(I18nService);
+  /** Template shorthand; a method call (not a pure pipe) so a language switch re-renders in place. */
+  protected readonly t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
+  protected readonly fmt = new LocaleFormat(this.i18n);
 
   meetings = signal<Meeting[]>([]);
   directory = signal<DirectoryUser[]>([]);
@@ -388,6 +443,18 @@ export class MeetingsComponent {
   error = signal<string | null>(null);
   formError = signal<string | null>(null);
   includePast = false;
+  readonly loading = signal(false);
+  /** The list itself failed — the banner offers a retry. */
+  readonly loadFailed = signal(false);
+  readonly saving = signal(false);
+  /** A details-panel action (add, cancel, delete) is in flight. */
+  readonly detailBusy = signal(false);
+  readonly liveStatus = signal('');
+
+  private readonly dialogClose = viewChild<ElementRef<HTMLButtonElement>>('dialogClose');
+  private readonly formFirst = viewChild<ElementRef<HTMLInputElement>>('formFirst');
+  /** Where focus goes back to when the panel or form closes. */
+  private returnFocus: HTMLElement | null = null;
 
   /** The meeting whose details panel is open. */
   readonly selected = signal<Meeting | null>(null);
@@ -404,7 +471,11 @@ export class MeetingsComponent {
   readonly selectedDay = signal<string | null>(null);
   readonly alertsAsked = signal(false);
 
-  readonly weekdayNames = WEEKDAYS;
+  /** Monday-first short weekday names in the active language (2024-01-01 was a Monday). */
+  readonly weekdayNames = computed(() => {
+    const f = new Intl.DateTimeFormat(this.fmt.locale, { weekday: 'short' });
+    return Array.from({ length: 7 }, (_, i) => f.format(new Date(2024, 0, 1 + i)));
+  });
 
   form: {
     title: string; description: string; localStart: string; durationMinutes: number;
@@ -415,17 +486,25 @@ export class MeetingsComponent {
   readonly grouped = computed(() => {
     const selected = this.selectedDay();
     const source = selected ? this.meetings().filter(m => dayKey(new Date(m.startsAt)) === selected) : this.meetings();
+    const locale = this.fmt.locale;
     const groups = new Map<string, Meeting[]>();
     for (const m of source) {
-      const day = new Date(m.startsAt).toLocaleDateString(undefined,
+      const day = new Date(m.startsAt).toLocaleDateString(locale,
         { weekday: 'short', day: 'numeric', month: 'short' });
       (groups.get(day) ?? groups.set(day, []).get(day)!).push(m);
     }
     return [...groups.entries()].map(([day, items]) => ({ day, items }));
   });
 
+  readonly selectedDayLabel = computed(() => {
+    const key = this.selectedDay();
+    if (!key) return '';
+    const [y, m, d] = key.split('-').map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString(this.fmt.locale, { weekday: 'long', day: 'numeric', month: 'long' });
+  });
+
   readonly monthLabel = computed(() =>
-    this.month().toLocaleDateString(undefined, { month: 'long', year: 'numeric' }));
+    this.month().toLocaleDateString(this.fmt.locale, { month: 'long', year: 'numeric' }));
 
   /**
    * The month grid: six weeks starting on the Monday on or before the 1st, each cell carrying that
@@ -483,6 +562,39 @@ export class MeetingsComponent {
     this.selectedDay.set(dayKey(new Date()));
   }
 
+  /** Spoken name of a grid day, e.g. "Tuesday 3 March, 2 meetings". */
+  dayLabel(cell: MonthCell): string {
+    const [y, m, d] = cell.key.split('-').map(Number);
+    const name = new Date(y, m - 1, d).toLocaleDateString(this.fmt.locale, { weekday: 'long', day: 'numeric', month: 'long' });
+    const n = cell.items.length;
+    const today = cell.isToday ? ` (${this.t('admin.common.todayLower')})` : '';
+    const count = n === 0 ? this.t('admin.meetings.countNone')
+      : this.t(n === 1 ? 'admin.meetings.countOne' : 'admin.meetings.countMany', { count: this.fmt.number(n) });
+    return `${name}${today}, ${count}`;
+  }
+
+  statusLabel(status: string): string {
+    return ['scheduled', 'started', 'cancelled', 'ended'].includes(status) ? this.t('admin.meetings.status.' + status) : status;
+  }
+
+  statusTone(status: string): string {
+    if (status === 'started') return 'ok';
+    if (status === 'cancelled') return 'neutral';
+    return 'info';
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscape(): void {
+    if (this.formOpen()) this.closeForm();
+    else if (this.selected()) this.closeDetails();
+  }
+
+  private restoreFocus(): void {
+    const target = this.returnFocus;
+    this.returnFocus = null;
+    if (target?.isConnected) setTimeout(() => target.focus());
+  }
+
   selectDay(key: string): void {
     this.selectedDay.update(current => (current === key ? null : key));
   }
@@ -493,16 +605,12 @@ export class MeetingsComponent {
     try { await Notification.requestPermission(); } catch { /* denied or unsupported */ }
   }
 
-  /** The first control of whichever dialog is open; focused so keyboard users land inside it. */
-  private readonly dialogFocus = viewChild<ElementRef<HTMLElement>>('dialogFocus');
-
   constructor() {
     // Runs once on init, then whenever the hub reports a meeting changed (created, edited, cancelled).
     effect(() => { this.chat.meetingsDirty(); this.load(); });
-    effect(() => this.dialogFocus()?.nativeElement.focus());
-    // An error toast clears itself after a few seconds (it can also be dismissed straight away).
+    // A transient error clears itself after a few seconds (load failures stay up with Retry).
     effect(onCleanup => {
-      if (!this.error()) return;
+      if (!this.error() || this.loadFailed()) return;
       const timer = setTimeout(() => this.error.set(null), ERROR_TOAST_MS);
       onCleanup(() => clearTimeout(timer));
     });
@@ -512,14 +620,21 @@ export class MeetingsComponent {
     if (shared) {
       this.api.get(shared).subscribe({
         next: m => this.open(m),
-        error: () => this.error.set('That meeting is no longer available.'),
+        error: () => this.error.set(this.t('admin.meetings.err.unavailable')),
       });
     }
   }
 
   // ---- Details panel ----
 
-  open(meeting: Meeting): void {
+  open(meeting: Meeting, event?: Event): void {
+    if (event?.currentTarget instanceof HTMLElement) {
+      // A click on the card itself returns focus to its Details button, the card's keyboard stop.
+      const target = event.currentTarget;
+      this.returnFocus = target.tagName === 'ARTICLE'
+        ? target.querySelector<HTMLElement>('.ops .btn.secondary') : target;
+    }
+    setTimeout(() => this.dialogClose()?.nativeElement.focus());
     this.detailError.set(null);
     this.addingPeople.set(false);
     this.picked.set([]);
@@ -535,6 +650,7 @@ export class MeetingsComponent {
     this.selected.set(null);
     this.addingPeople.set(false);
     this.picked.set([]);
+    if (!this.formOpen()) this.restoreFocus();
   }
 
   endOf(m: Meeting): Date {
@@ -553,14 +669,17 @@ export class MeetingsComponent {
 
   addPeople(m: Meeting): void {
     const ids = this.picked();
-    if (!ids.length) return;
+    if (!ids.length || this.detailBusy()) return;
+    this.detailBusy.set(true);
     this.api.addInvitees(m.id, ids).subscribe({
       next: updated => {
+        this.detailBusy.set(false);
+        this.liveStatus.set(this.t(ids.length === 1 ? 'admin.meetings.addedOne' : 'admin.meetings.addedMany', { count: this.fmt.number(ids.length) }));
         this.picked.set([]);
         this.selected.set(updated);
         this.load();
       },
-      error: (e: HttpErrorResponse) => this.detailError.set(e.error?.error ?? 'Could not add them.'),
+      error: (e: HttpErrorResponse) => { this.detailBusy.set(false); this.detailError.set(e.error?.error ?? this.t('admin.meetings.err.add')); },
     });
   }
 
@@ -568,10 +687,11 @@ export class MeetingsComponent {
     try {
       await navigator.clipboard.writeText(this.api.linkFor(m.id));
       this.copied.set(true);
+      this.liveStatus.set(this.t('admin.meetings.linkCopied'));
       setTimeout(() => this.copied.set(false), 2500);
     } catch {
       // Clipboard blocked (insecure context or permission) — the field is selectable as a fallback.
-      this.detailError.set('Could not copy — select the link and copy it manually.');
+      this.detailError.set(this.t('admin.meetings.err.copy'));
     }
   }
 
@@ -580,17 +700,25 @@ export class MeetingsComponent {
   }
 
   remove(m: Meeting): void {
-    if (!confirm(`Delete “${m.title}” for everyone? Cancelling instead keeps the record.`)) return;
+    if (!confirm(this.t('admin.meetings.confirmDelete', { title: m.title }))) return;
+    this.detailBusy.set(true);
     this.api.delete(m.id).subscribe({
-      next: () => { this.closeDetails(); this.load(); },
-      error: () => this.detailError.set('Could not delete the meeting.'),
+      next: () => { this.detailBusy.set(false); this.liveStatus.set(this.t('admin.meetings.deleted')); this.closeDetails(); this.load(); },
+      error: () => { this.detailBusy.set(false); this.detailError.set(this.t('admin.meetings.err.delete')); },
     });
   }
 
   load(): void {
+    this.loading.set(true);
+    this.loadFailed.set(false);
+    this.error.set(null);
     this.api.list(this.includePast).subscribe({
-      next: m => this.meetings.set(m),
-      error: () => this.error.set('Could not load your meetings.'),
+      next: m => { this.meetings.set(m); this.loading.set(false); },
+      error: () => {
+        this.loading.set(false);
+        this.loadFailed.set(true);
+        this.error.set(this.t('admin.meetings.err.load'));
+      },
     });
   }
 
@@ -598,12 +726,15 @@ export class MeetingsComponent {
     return m.invitees.map(i => i.displayName).join(', ');
   }
 
-  openForm(meeting?: Meeting): void {
+  openForm(meeting?: Meeting, event?: Event): void {
+    if (event?.currentTarget instanceof HTMLElement) this.returnFocus = event.currentTarget;
     this.formError.set(null);
+    this.saving.set(false);
     this.selected.set(null); // the form takes over from the details panel
     this.editing.set(meeting ?? null);
     this.form = meeting ? this.formFrom(meeting) : this.blankForm();
     this.formOpen.set(true);
+    setTimeout(() => this.formFirst()?.nativeElement.focus());
     this.chat.directory().subscribe({ next: d => this.directory.set(d), error: () => {} });
     this.chat.conversations().subscribe({
       next: c => this.threads.set(c.filter(t => t.status === 'accepted')),
@@ -616,22 +747,37 @@ export class MeetingsComponent {
     this.form.inviteeUserIds = list.includes(u.id) ? list.filter(id => id !== u.id) : [...list, u.id];
   }
 
+  closeForm(): void {
+    if (this.saving()) return;
+    this.formOpen.set(false);
+    this.restoreFocus();
+  }
+
   save(): void {
+    if (this.saving()) return;
     const payload = this.toPayload();
     if (!payload) return;
+    this.formError.set(null);
+    this.saving.set(true);
     const editing = this.editing();
     const request = editing ? this.api.update(editing.id, payload) : this.api.create(payload);
     request.subscribe({
-      next: () => { this.formOpen.set(false); this.load(); },
-      error: (e: HttpErrorResponse) => this.formError.set(e.error?.error ?? 'Could not save the meeting.'),
+      next: () => {
+        this.saving.set(false);
+        this.liveStatus.set(this.t(editing ? 'admin.meetings.updated' : 'admin.meetings.scheduled'));
+        this.closeForm();
+        this.load();
+      },
+      error: (e: HttpErrorResponse) => { this.saving.set(false); this.formError.set(e.error?.error ?? this.t('admin.meetings.err.save')); },
     });
   }
 
   cancel(m: Meeting): void {
-    if (!confirm(`Cancel “${m.title}”? Invitees will see it as cancelled.`)) return;
+    if (!confirm(this.t('admin.meetings.confirmCancel', { title: m.title }))) return;
+    this.detailBusy.set(true);
     this.api.cancel(m.id).subscribe({
-      next: () => { this.closeDetails(); this.load(); },
-      error: () => this.detailError.set('Could not cancel the meeting.'),
+      next: () => { this.detailBusy.set(false); this.liveStatus.set(this.t('admin.meetings.cancelled')); this.closeDetails(); this.load(); },
+      error: () => { this.detailBusy.set(false); this.detailError.set(this.t('admin.meetings.err.cancel')); },
     });
   }
 
@@ -666,10 +812,10 @@ export class MeetingsComponent {
 
   private toPayload(): SaveMeeting | null {
     const title = this.form.title.trim();
-    if (!title) { this.formError.set('Give the meeting a title.'); return null; }
+    if (!title) { this.formError.set(this.t('admin.meetings.err.title')); return null; }
     const start = new Date(this.form.localStart);
-    if (Number.isNaN(start.getTime())) { this.formError.set('Pick a valid start time.'); return null; }
-    if (!this.form.inviteeUserIds.length) { this.formError.set('Invite at least one person.'); return null; }
+    if (Number.isNaN(start.getTime())) { this.formError.set(this.t('admin.meetings.err.start')); return null; }
+    if (!this.form.inviteeUserIds.length) { this.formError.set(this.t('admin.meetings.err.invitees')); return null; }
 
     return {
       title,

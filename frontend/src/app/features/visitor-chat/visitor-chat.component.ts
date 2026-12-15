@@ -9,21 +9,24 @@ import { Subject, interval, switchMap, throttleTime } from 'rxjs';
 import { AuthService } from '../../core/services/auth.service';
 import { VisitorChatService } from '../../core/services/visitor-chat.service';
 import { LoadingStateComponent } from '../../shared/loading-state.component';
+import { I18nService } from '../../core/services/i18n.service';
+import { LocaleFormat } from '../inbox/locale-format';
 import {
   VisitorChatMessageView, VisitorChatSessionView, VisitorChatStatus, VisitorChatThread,
 } from '../../core/models/visitor-chat.models';
 
+/** `label` is a translation key. */
 const FILTERS: { key: VisitorChatStatus | 'all'; label: string }[] = [
-  { key: 'open', label: 'Open' },
-  { key: 'all', label: 'All' },
-  { key: 'closed', label: 'Closed' },
-  { key: 'blocked', label: 'Blocked' },
+  { key: 'open', label: 'admin.visitorChat.status.open' },
+  { key: 'all', label: 'admin.common.all' },
+  { key: 'closed', label: 'admin.visitorChat.status.closed' },
+  { key: 'blocked', label: 'admin.visitorChat.status.blocked' },
 ];
 
 /** How often the queue and the open conversation refresh, in milliseconds. */
 const QUEUE_POLL_MS = 6_000;
 const THREAD_POLL_MS = 3_000;
-/** How long an error toast stays up before clearing itself, in milliseconds. */
+/** How long a transient error banner stays up before clearing itself, in milliseconds. */
 const ERROR_TOAST_MS = 6_000;
 
 /** `current` plus whichever of `incoming` it doesn't already hold (matched by id), in order. */
@@ -50,179 +53,216 @@ function appendNew(current: VisitorChatMessageView[], incoming: VisitorChatMessa
     <div class="page">
       <header class="head">
         <div>
-          <h1>Visitor chat</h1>
+          <h1 class="page-title">{{ t('admin.visitorChat.title') }}</h1>
           <p class="subtitle">
-            People chatting from the public sites.
-            @if (waiting() > 0) { <strong>{{ waiting() }} waiting</strong> · }
-            {{ onlineCount() }} online now
+            {{ t('admin.visitorChat.subtitle') }}
+            @if (waiting() > 0) { <strong class="waiting">{{ t('admin.visitorChat.waiting', { count: fmt.number(waiting()) }) }}</strong> · }
+            {{ t('admin.visitorChat.onlineNow', { count: fmt.number(onlineCount()) }) }}
+            @if (stale()) { · <span class="stale" role="status">{{ t('admin.common.reconnecting') }}</span> }
           </p>
         </div>
-        <div class="tabs" role="group" aria-label="Filter conversations">
+        <div class="tabs" role="group" [attr.aria-label]="t('admin.visitorChat.filter')">
           @for (f of filters; track f.key) {
-            <button class="tab" type="button" [class.on]="filter() === f.key" [attr.aria-pressed]="filter() === f.key" (click)="setFilter(f.key)">{{ f.label }}</button>
+            <button type="button" class="tab" [class.on]="filter() === f.key" [attr.aria-pressed]="filter() === f.key"
+                    (click)="setFilter(f.key)">{{ t(f.label) }}</button>
           }
         </div>
       </header>
 
-      <div class="grid" [class.has-active]="!!active()">
-        <div class="col list">
+      @if (error(); as msg) {
+        <div class="banner" role="alert">
+          <span class="grow">⚠️ {{ msg }}</span>
+          @if (loadFailed()) { <button type="button" class="btn-sm btn-secondary" (click)="load()">{{ t('common.actions.retry') }}</button> }
+          <button type="button" class="icon-btn" [attr.aria-label]="t('admin.common.dismissMessage')" (click)="error.set(null)">✕</button>
+        </div>
+      }
+
+      <div class="grid" [class.reading]="!!active()">
+        <section class="col list" [attr.aria-label]="t('admin.visitorChat.conversations')" [attr.aria-busy]="loading()">
           @for (s of sessions(); track s.id) {
-            <button class="row" [class.on]="s.id === active()?.id" [class.unread]="s.unreadForStaff > 0"
-                    (click)="open(s)">
+            <button type="button" class="row" [class.on]="s.id === active()?.id" [class.unread]="s.unreadForStaff > 0"
+                    [attr.aria-current]="s.id === active()?.id ? 'true' : null" (click)="open(s)">
               <span class="row-top">
                 <span class="who">
                   <span class="dot" [class.live]="s.visitorOnline" aria-hidden="true"></span>
-                  {{ s.displayName || 'Visitor' }}
+                  <span class="truncate">{{ s.displayName || t('admin.visitorChat.visitor') }}</span>
+                  <span class="sr-only">({{ t(s.visitorOnline ? 'admin.common.online' : 'admin.common.offline') }})</span>
                 </span>
-                <span class="when">{{ s.lastMessageAt | date:'d MMM, HH:mm' }}</span>
+                <span class="when">{{ fmt.date(s.lastMessageAt, 'dayMonthTime') }}</span>
               </span>
               <span class="preview">
-                @if (s.visitorTyping) { <em>typing…</em> } @else { {{ s.lastMessagePreview }} }
+                @if (s.visitorTyping) { <em>{{ t('admin.common.typing') }}</em> } @else { {{ s.lastMessagePreview }} }
               </span>
               <span class="row-tags">
-                <span class="tag">{{ s.source }}</span>
-                @if (s.status !== 'open') { <span class="tag warn">{{ s.status }}</span> }
-                @if (s.unreadForStaff > 0) { <span class="tag badge">{{ s.unreadForStaff }}</span> }
+                <span class="badge neutral">{{ s.source }}</span>
+                @if (s.status !== 'open') { <span class="badge" [class.danger]="s.status === 'blocked'" [class.warn]="s.status !== 'blocked'">{{ statusLabel(s.status) }}</span> }
+                @if (s.unreadForStaff > 0) { <span class="badge count">{{ t('admin.visitorChat.newCount', { count: fmt.number(s.unreadForStaff) }) }}</span> }
               </span>
             </button>
           }
-          @if (!sessions().length && !loading()) { <p class="muted pad">No conversations yet.</p> }
-          @if (loading()) {
-            <div class="pad">
-              <app-loading-state mode="list" [count]="4" [compact]="true" title="Loading visitor queue…" />
+          @if (!sessions().length && !loading() && !loadFailed()) {
+            <div class="empty">
+              <span class="empty-icon" aria-hidden="true">🙋</span>
+              <span>{{ t(filter() === 'open' ? 'admin.visitorChat.emptyOpen' : 'admin.visitorChat.empty') }}</span>
             </div>
           }
-        </div>
+          @if (loading() && !sessions().length) {
+            <div class="pad">
+              <app-loading-state mode="list" [count]="4" [compact]="true" [title]="t('admin.visitorChat.loading')" />
+            </div>
+          }
+        </section>
 
-        <div class="col detail">
+        <section class="col detail" [attr.aria-label]="t('admin.visitorChat.conversation')">
           @if (active(); as s) {
             <header class="d-head">
-              <button class="btn-ghost btn-sm back" type="button" (click)="closeDetail()" aria-label="Back to conversations"><span aria-hidden="true">←</span></button>
+              <button type="button" class="btn-ghost btn-sm back" (click)="closeDetail()">← {{ t('admin.visitorChat.allConversations') }}</button>
               <div class="d-who">
-                <strong>
+                <h2>
                   <span class="dot" [class.live]="s.visitorOnline" aria-hidden="true"></span>
-                  {{ s.displayName || 'Visitor' }}
-                </strong>
+                  {{ s.displayName || t('admin.visitorChat.visitor') }}
+                  <span class="sr-only">({{ t(s.visitorOnline ? 'admin.common.online' : 'admin.common.offline') }})</span>
+                </h2>
                 @if (s.email) { <a class="email" [href]="'mailto:' + s.email">{{ s.email }}</a> }
-                <span class="muted small">· from {{ s.source }} · started {{ s.createdAt | date:'d MMM, HH:mm' }}</span>
+                <span class="muted small">{{ t('admin.visitorChat.fromStarted', { source: s.source, date: fmt.date(s.createdAt, 'dayMonthTime') }) }}</span>
               </div>
               @if (isAdmin()) {
                 <div class="d-ops">
                   @if (s.status === 'open') {
-                    <button class="btn-secondary btn-sm" type="button" (click)="setStatus(s, 'closed')">Close</button>
+                    <button type="button" class="btn secondary xs" [disabled]="busy()" (click)="setStatus(s, 'closed')">{{ t('common.actions.close') }}</button>
                   } @else {
-                    <button class="btn-secondary btn-sm" type="button" (click)="setStatus(s, 'open')">Reopen</button>
+                    <button type="button" class="btn secondary xs" [disabled]="busy()" (click)="setStatus(s, 'open')">{{ t('admin.visitorChat.reopen') }}</button>
                   }
-                  <button class="btn-secondary btn-sm" type="button" (click)="setStatus(s, 'blocked')">Block</button>
-                  <button class="btn-danger btn-sm" type="button" (click)="remove(s)">Delete</button>
+                  @if (s.status !== 'blocked') {
+                    <button type="button" class="btn secondary xs" [disabled]="busy()" (click)="setStatus(s, 'blocked')">{{ t('admin.visitorChat.block') }}</button>
+                  }
+                  <button type="button" class="btn danger xs" [disabled]="busy()" (click)="remove(s)">{{ t('common.actions.delete') }}</button>
                 </div>
               }
             </header>
 
-            <div class="thread" #thread>
+            <div class="thread" #thread role="log" aria-live="polite" [attr.aria-label]="t('admin.contact.messages')">
               @for (m of messages(); track m.id) {
                 <div class="bubble" [class.out]="m.author === 'staff'">
+                  <span class="sr-only">{{ m.author === 'staff' ? (m.staffName || t('admin.visitorChat.staff')) : (s.displayName || t('admin.visitorChat.visitor')) }}:</span>
                   <span class="body">{{ m.body }}</span>
                   <span class="time">
                     @if (m.author === 'staff' && m.staffName) { {{ m.staffName }} · }
-                    {{ m.sentAt | date:'d MMM, HH:mm' }}
+                    {{ fmt.date(m.sentAt, 'dayMonthTime') }}
                   </span>
                 </div>
+              } @empty {
+                <p class="muted small center">{{ t(threadLoading() ? 'admin.visitorChat.loadingConversation' : 'admin.contact.emptyAll') }}</p>
               }
               @if (s.visitorTyping) {
-                <div class="bubble typing" aria-live="polite">
-                  <span class="body"><em>{{ s.displayName || 'Visitor' }} is typing…</em></span>
+                <div class="bubble typing">
+                  <span class="body"><em>{{ t('admin.common.isTyping', { name: s.displayName || t('admin.visitorChat.visitor') }) }}</em></span>
                 </div>
               }
             </div>
 
             @if (s.status === 'blocked') {
-              <p class="note">This visitor is blocked — they can't send anything, and replies won't reach them.</p>
+              <p class="note">{{ t('admin.visitorChat.blockedNote') }}</p>
             } @else {
               <form class="composer" (ngSubmit)="send(s)">
-                <textarea class="input" rows="2" aria-label="Reply to visitor" [(ngModel)]="draft" name="draft"
-                          (ngModelChange)="onTyping(s)"
-                          placeholder="Reply — they see it in the chat bubble on the site…"></textarea>
-                <button class="btn-primary btn-sm" type="submit" [disabled]="!draft.trim() || busy()">Send</button>
+                <label for="vc-draft" class="sr-only">{{ t('admin.contact.replyTo', { name: s.displayName || t('admin.visitorChat.visitor') }) }}</label>
+                <textarea id="vc-draft" class="input" rows="2" [(ngModel)]="draft" name="draft"
+                          (ngModelChange)="onTyping(s)" (keydown.enter)="onEnter($any($event), s)"
+                          [placeholder]="t('admin.visitorChat.replyPlaceholder')"></textarea>
+                <button class="btn primary sm" type="submit" [class.btn-spin]="busy()" [disabled]="!draft.trim() || busy()">{{ t('common.actions.send') }}</button>
               </form>
+              <p class="hint keys"><kbd>Enter</kbd> {{ t('admin.common.keys.enterSends') }} · <kbd>Shift</kbd>+<kbd>Enter</kbd> {{ t('admin.common.keys.newLine') }}</p>
             }
           } @else {
-            <p class="muted pad">Pick a conversation to read and answer it.</p>
+            <div class="empty">
+              <span class="empty-icon" aria-hidden="true">💬</span>
+              <span>{{ t('admin.visitorChat.selectHint') }}</span>
+            </div>
           }
-        </div>
+        </section>
       </div>
-
-      @if (error()) {
-        <div class="toast" role="alert">
-          <span>{{ error() }}</span>
-          <button type="button" class="toast-close" aria-label="Dismiss" (click)="error.set(null)"><span aria-hidden="true">✕</span></button>
-        </div>
-      }
     </div>
   `,
   styles: [`
-    .page { padding:1.5rem; max-width:1150px; margin:0 auto; }
-    .head { display:flex; align-items:flex-start; justify-content:space-between; gap:1rem; flex-wrap:wrap; }
-    h1 { margin:0; }
-    .subtitle { color:var(--muted); font-size:.88rem; margin:.2rem 0 0; }
-    .tabs { display:flex; gap:.25rem; flex-wrap:wrap; }
-    .tab { background:var(--bg); border:1px solid var(--border); border-radius:7px; padding:.35rem .7rem;
-      cursor:pointer; color:var(--text); font-size:.82rem; }
-    .tab.on { background:var(--brand); color:var(--brand-text); border-color:transparent; }
-    .grid { display:grid; grid-template-columns:330px 1fr; gap:1rem; margin-top:1rem; }
-    .col { border:1px solid var(--border); border-radius:12px; background:var(--surface); overflow:hidden;
+    .page { padding:var(--space-5); max-width:var(--content-max); margin:0 auto; }
+    .head { display:flex; align-items:flex-start; justify-content:space-between; gap:var(--space-4); flex-wrap:wrap; margin-bottom:var(--space-4); }
+    .subtitle { margin:var(--space-1) 0 0; }
+    .waiting { color:var(--brand); }
+    .stale { color:var(--warning); }
+    .tabs { display:flex; gap:var(--space-1); flex-wrap:wrap; padding:3px; background:var(--surface-2);
+      border:1px solid var(--border); border-radius:var(--radius-md); }
+    .tab { background:transparent; border:0; border-radius:var(--radius-sm); min-height:2rem; padding:.3rem .75rem;
+      cursor:pointer; color:var(--muted); font-size:var(--text-sm); font-weight:500; }
+    .tab:hover { color:var(--text); }
+    .tab.on { background:var(--surface); color:var(--text-strong); box-shadow:var(--shadow-sm); font-weight:600; }
+    .tab:focus-visible, .row:focus-visible { outline:none; box-shadow:inset var(--focus-ring); }
+    .banner { margin-bottom:var(--space-3); }
+    .grid { display:grid; grid-template-columns:330px 1fr; gap:var(--space-4); }
+    .col { border:1px solid var(--border); border-radius:var(--radius-lg); background:var(--surface); box-shadow:var(--shadow-sm);
       max-height:74vh; overflow-y:auto; }
-    .row { display:flex; flex-direction:column; gap:.25rem; width:100%; text-align:left; background:none;
-      border:none; border-bottom:1px solid var(--border); padding:.6rem .8rem; cursor:pointer; color:var(--text); }
-    .row:hover { background:var(--bg); }
-    .row.on { background:color-mix(in srgb, var(--brand) 10%, var(--surface)); }
-    .row.unread .who { font-weight:700; }
-    .row-top { display:flex; justify-content:space-between; gap:.5rem; font-size:.88rem; }
-    .who { display:inline-flex; align-items:center; gap:.35rem; }
-    .dot { width:.5rem; height:.5rem; border-radius:50%; background:var(--border); flex:none; }
+    .row { display:flex; flex-direction:column; gap:.3rem; width:100%; text-align:left; background:none; font:inherit;
+      border:none; border-bottom:1px solid var(--border); padding:.7rem .9rem; cursor:pointer; color:var(--text); }
+    .row:hover { background:var(--surface-2); }
+    .row.on { background:var(--brand-soft); box-shadow:inset 3px 0 0 var(--brand); }
+    .row.unread .who { font-weight:700; color:var(--text-strong); }
+    .row-top { display:flex; justify-content:space-between; gap:var(--space-2); font-size:var(--text-base); }
+    .who { display:inline-flex; align-items:center; gap:.35rem; min-width:0; }
+    .dot { display:inline-block; width:.5rem; height:.5rem; border-radius:50%; background:var(--border-strong); flex:none; }
     .dot.live { background:var(--success); box-shadow:0 0 0 2px color-mix(in srgb, var(--success) 25%, transparent); }
-    .when { color:var(--muted); font-size:.74rem; white-space:nowrap; }
-    .preview { color:var(--muted); font-size:.8rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .row-tags { display:flex; gap:.3rem; }
-    .tag { font-size:.7rem; background:var(--bg); border:1px solid var(--border); border-radius:99px;
-      padding:0 .45rem; color:var(--muted); }
-    .tag.warn { background:var(--warning-soft); color:var(--warning); border-color:var(--warning-border); }
-    .tag.badge { background:var(--brand); color:var(--brand-text); border-color:transparent; }
+    .when { color:var(--muted); font-size:var(--text-xs); white-space:nowrap; }
+    .preview { color:var(--muted); font-size:var(--text-sm); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .row-tags { display:flex; gap:.3rem; flex-wrap:wrap; }
+    .row-tags .badge { text-transform:capitalize; }
+    .badge.count { background:var(--brand); color:var(--brand-text); }
+    .empty-icon { font-size:2rem; }
     .detail { display:flex; flex-direction:column; }
-    .d-head { display:flex; align-items:flex-start; justify-content:space-between; gap:.5rem; flex-wrap:wrap;
-      padding:.7rem .9rem; border-bottom:1px solid var(--border); }
-    .d-head strong { display:inline-flex; align-items:center; gap:.4rem; }
-    .email { font-size:.82rem; margin-left:.4rem; }
-    .d-ops { display:flex; gap:.3rem; flex-wrap:wrap; }
-    .thread { flex:1; display:flex; flex-direction:column; gap:.5rem; padding:.9rem; background:var(--bg);
-      min-height:12rem; }
-    .bubble { max-width:78%; display:flex; flex-direction:column; gap:.25rem; border:1px solid var(--border);
-      border-radius:12px; padding:.5rem .7rem; background:var(--surface); }
-    .bubble.out { align-self:flex-end; background:var(--brand); color:var(--brand-text); border-color:transparent; }
-    .bubble.typing { opacity:.75; }
-    .body { white-space:pre-wrap; word-break:break-word; font-size:.9rem; }
-    .time { font-size:.68rem; opacity:.75; align-self:flex-end; }
-    .composer { display:flex; gap:.5rem; align-items:flex-end; padding:.7rem .9rem; border-top:1px solid var(--border); }
-    .composer .input { flex:1; }
-    .note { margin:0; padding:.8rem .9rem; color:var(--muted); font-size:.8rem; border-top:1px solid var(--border); }
-    .muted { color:var(--muted); } .small { font-size:.78rem; } .pad { padding:1rem; }
-    .toast { position:fixed; bottom:1rem; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:.6rem;
-      max-width:min(560px, 92vw); background:var(--danger-soft); color:var(--danger);
-      border:1px solid var(--danger-border); border-radius:8px; padding:.6rem 1rem; z-index:50; }
-    .toast-close { background:none; border:none; color:inherit; cursor:pointer; padding:0 .2rem; font:inherit; }
-    .d-who { flex:1; min-width:0; }
+    .d-head { display:flex; align-items:flex-start; justify-content:space-between; gap:var(--space-2); flex-wrap:wrap;
+      padding:var(--space-3) var(--space-4); border-bottom:1px solid var(--border); position:sticky; top:0; background:var(--surface); z-index:1; }
+    .d-who { display:flex; flex-direction:column; gap:.15rem; min-width:0; }
+    .d-head h2 { display:inline-flex; align-items:center; gap:.4rem; margin:0; font-size:var(--text-lg); }
     .back { display:none; }
-    /* One pane at a time on a phone: the queue, or the open conversation with a way back to it. */
+    .email { font-size:var(--text-sm); word-break:break-all; }
+    .d-ops { display:flex; gap:.3rem; flex-wrap:wrap; }
+    .thread { flex:1; display:flex; flex-direction:column; gap:var(--space-2); padding:var(--space-4); background:var(--bg); min-height:12rem; }
+    .bubble { max-width:78%; display:flex; flex-direction:column; gap:.25rem; border:1px solid var(--border);
+      border-radius:var(--radius-lg); border-bottom-left-radius:4px; padding:.55rem .75rem; background:var(--surface); }
+    .bubble.out { align-self:flex-end; background:var(--brand); color:var(--brand-text); border-color:transparent;
+      border-bottom-left-radius:var(--radius-lg); border-bottom-right-radius:4px; }
+    .bubble.typing { opacity:.75; }
+    .body { white-space:pre-wrap; word-break:break-word; font-size:var(--text-base); }
+    .time { font-size:.68rem; opacity:.8; align-self:flex-end; }
+    .composer { display:flex; gap:var(--space-2); align-items:flex-end; padding:var(--space-3) var(--space-4) var(--space-1); border-top:1px solid var(--border); }
+    .composer .input { flex:1; resize:vertical; }
+    .keys { margin:0; padding:0 var(--space-4) var(--space-3); font-size:var(--text-xs); }
+    .note { margin:0; padding:var(--space-3) var(--space-4); color:var(--muted); font-size:var(--text-sm); border-top:1px solid var(--border); }
+    .btn { display:inline-flex; align-items:center; gap:.35rem; border:1px solid transparent; border-radius:var(--radius-sm);
+      padding:.45rem .8rem; font-size:var(--text-sm); cursor:pointer; }
+    .btn.sm { padding:.4rem .8rem; } .btn.xs { padding:.25rem .6rem; font-size:var(--text-xs); }
+    .btn.primary { background:var(--brand); color:var(--brand-text); }
+    .btn.primary:hover:not(:disabled) { background:var(--brand-strong); }
+    .btn.secondary { background:var(--surface); color:var(--text); border-color:var(--border-strong); }
+    .btn.secondary:hover:not(:disabled) { background:var(--surface-2); }
+    .btn.danger { background:transparent; color:var(--danger); border-color:var(--danger-border); }
+    .btn.danger:hover:not(:disabled) { background:var(--danger-soft); }
+    .btn:focus-visible { outline:none; box-shadow:var(--focus-ring); }
+    .btn:disabled { opacity:.5; cursor:default; }
+    .small { font-size:var(--text-xs); } .pad { padding:var(--space-4); } .center { text-align:center; }
     @media (max-width: 900px) {
+      .page { padding:var(--space-4); }
       .grid { grid-template-columns:1fr; }
-      .grid.has-active .list { display:none; }
-      .grid:not(.has-active) .detail { display:none; }
-      .back { display:inline-flex; }
+      .col { max-height:none; }
+      .grid.reading .list, .grid:not(.reading) .detail { display:none; }
+      .back { display:inline-flex; flex-basis:100%; justify-content:flex-start; padding-inline:0; }
+      .bubble { max-width:92%; }
     }
   `],
 })
 export class VisitorChatComponent implements OnInit {
   private api = inject(VisitorChatService);
+  private readonly i18n = inject(I18nService);
+  /** Template shorthand; a method call (not a pure pipe) so a language switch re-renders in place. */
+  protected readonly t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
+  protected readonly fmt = new LocaleFormat(this.i18n);
   private auth = inject(AuthService);
   private destroyRef = inject(DestroyRef);
 
@@ -235,7 +275,14 @@ export class VisitorChatComponent implements OnInit {
   loading = signal(false);
   busy = signal(false);
   error = signal<string | null>(null);
+  /** The list itself failed to load — the banner offers a retry. */
+  loadFailed = signal(false);
+  /** A background refresh failed; shown quietly instead of re-raising a banner every few seconds. */
+  stale = signal(false);
+  threadLoading = signal(false);
   draft = '';
+
+  private readonly threadEl = viewChild<ElementRef<HTMLElement>>('thread');
 
   readonly waiting = computed(() =>
     this.sessions().reduce((total, s) => total + (s.unreadForStaff > 0 ? 1 : 0), 0));
@@ -245,24 +292,21 @@ export class VisitorChatComponent implements OnInit {
   private readonly typing$ = new Subject<string>();
   /** True while a thread poll is outstanding, so a slow network doesn't stack overlapping polls. */
   private pollInFlight = false;
-  private readonly threadEl = viewChild<ElementRef<HTMLElement>>('thread');
 
   constructor() {
-    // Keep the newest message in view whenever the thread grows.
-    effect(() => {
-      void this.messages().length;
-      const el = this.threadEl()?.nativeElement;
-      if (el) setTimeout(() => { el.scrollTop = el.scrollHeight; });
-    });
-    // An error toast clears itself after a few seconds (it can also be dismissed straight away).
+    // A transient action error clears itself after a few seconds (load failures stay up with Retry).
     effect(onCleanup => {
-      if (!this.error()) return;
+      if (!this.error() || this.loadFailed()) return;
       const timer = setTimeout(() => this.error.set(null), ERROR_TOAST_MS);
       onCleanup(() => clearTimeout(timer));
     });
   }
 
   isAdmin(): boolean { return this.auth.hasRole('Admin'); }
+
+  statusLabel(status: string): string {
+    return ['open', 'closed', 'blocked'].includes(status) ? this.t('admin.visitorChat.status.' + status) : status;
+  }
 
   ngOnInit(): void {
     this.load();
@@ -287,8 +331,22 @@ export class VisitorChatComponent implements OnInit {
 
   load(): void {
     this.loading.set(true);
+    this.loadFailed.set(false);
     this.error.set(null);
     this.fetchQueue(() => this.loading.set(false));
+  }
+
+  closeDetail(): void {
+    this.active.set(null);
+    this.messages.set([]);
+    this.draft = '';
+  }
+
+  /** Enter sends, Shift+Enter keeps the newline — the convention of every chat box. */
+  onEnter(event: KeyboardEvent, session: VisitorChatSessionView): void {
+    if (event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    this.send(session);
   }
 
   private refreshQueue(): void {
@@ -301,6 +359,7 @@ export class VisitorChatComponent implements OnInit {
     this.api.list(status === 'all' ? undefined : status, { silent }).subscribe({
       next: list => {
         this.sessions.set(list);
+        this.stale.set(false);
         // Keep the open conversation's header (online, typing, status) in step with the queue.
         const open = this.active();
         if (open) {
@@ -309,27 +368,24 @@ export class VisitorChatComponent implements OnInit {
         }
         done?.();
       },
-      // A background poll fails quietly (it retries in a few seconds); only a load the user asked
-      // for reports the failure, so the toast doesn't keep coming back every poll.
-      error: () => { done?.(); if (!silent) this.error.set('Could not load the visitor queue.'); },
+      error: () => {
+        done?.();
+        if (silent) { this.stale.set(true); return; }
+        this.loadFailed.set(true);
+        this.error.set(this.t('admin.visitorChat.err.load'));
+      },
     });
   }
 
-  /** Back to the queue — on a phone the queue and the open conversation share one pane. */
-  closeDetail(): void {
-    this.active.set(null);
-    this.messages.set([]);
-    this.draft = '';
-  }
-
   open(session: VisitorChatSessionView): void {
-    this.error.set(null);
     this.draft = '';
+    this.error.set(null);
     this.active.set(session);
     this.messages.set([]);
+    this.threadLoading.set(true);
     this.api.open(session.id).subscribe({
-      next: thread => this.apply(thread, true),
-      error: () => this.error.set('Could not open that conversation.'),
+      next: thread => { this.threadLoading.set(false); this.apply(thread, true); },
+      error: () => { this.threadLoading.set(false); this.error.set(this.t('admin.visitorChat.err.open')); },
     });
   }
 
@@ -353,7 +409,17 @@ export class VisitorChatComponent implements OnInit {
   private apply(thread: VisitorChatThread, replace: boolean): void {
     if (this.active()?.id !== thread.session.id) return;
     this.active.set(thread.session);
+    if (!replace && !thread.messages.length) return;
     this.messages.update(current => replace ? thread.messages : appendNew(current, thread.messages));
+    this.scrollToLatest(replace);
+  }
+
+  /** Keeps the newest message in view — unless the reader has scrolled up to read history. */
+  private scrollToLatest(force: boolean): void {
+    const scroller = this.threadEl()?.nativeElement.closest('.col') as HTMLElement | null;
+    if (!scroller) return;
+    const nearBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120;
+    if (force || nearBottom) setTimeout(() => scroller.scrollTo({ top: scroller.scrollHeight }));
   }
 
   send(session: VisitorChatSessionView): void {
@@ -365,12 +431,15 @@ export class VisitorChatComponent implements OnInit {
       next: message => {
         this.draft = '';
         this.busy.set(false);
-        if (this.active()?.id === session.id) this.messages.update(current => appendNew(current, [message]));
+        if (this.active()?.id === session.id) {
+          this.messages.update(current => appendNew(current, [message]));
+          this.scrollToLatest(true);
+        }
         this.refreshQueue();
       },
       error: (e: HttpErrorResponse) => {
         this.busy.set(false);
-        this.error.set(e.error?.error ?? 'Could not send that reply.');
+        this.error.set(e.error?.error ?? this.t('admin.visitorChat.err.send'));
       },
     });
   }
@@ -380,20 +449,22 @@ export class VisitorChatComponent implements OnInit {
   }
 
   setStatus(session: VisitorChatSessionView, status: VisitorChatStatus): void {
-    if (status === 'blocked' && !confirm('Block this visitor? They will not be able to send anything else.')) return;
+    if (status === 'blocked' && !confirm(this.t('admin.visitorChat.confirmBlock'))) return;
     this.error.set(null);
+    this.busy.set(true);
     this.api.setStatus(session.id, status).subscribe({
-      next: () => this.load(),
-      error: () => this.error.set('Could not update that conversation.'),
+      next: () => { this.busy.set(false); this.load(); },
+      error: () => { this.busy.set(false); this.error.set(this.t('admin.visitorChat.err.status')); },
     });
   }
 
   remove(session: VisitorChatSessionView): void {
-    if (!confirm('Delete this conversation and everything in it? This cannot be undone.')) return;
+    if (!confirm(this.t('admin.visitorChat.confirmDelete'))) return;
     this.error.set(null);
+    this.busy.set(true);
     this.api.remove(session.id).subscribe({
-      next: () => { this.active.set(null); this.messages.set([]); this.load(); },
-      error: () => this.error.set('Could not delete that conversation.'),
+      next: () => { this.busy.set(false); this.closeDetail(); this.load(); },
+      error: () => { this.busy.set(false); this.error.set(this.t('admin.visitorChat.err.delete')); },
     });
   }
 }

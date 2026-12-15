@@ -5,16 +5,19 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ContactInboxService } from '../../core/services/contact.service';
 import { ContactStatus, ContactSubmission } from '../../core/models/contact.models';
 import { LoadingStateComponent } from '../../shared/loading-state.component';
+import { I18nService } from '../../core/services/i18n.service';
+import { LocaleFormat } from '../inbox/locale-format';
 
+/** `label` is a translation key. */
 const FILTERS: { key: ContactStatus | 'all'; label: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'new', label: 'Unread' },
-  { key: 'replied', label: 'Replied' },
-  { key: 'spam', label: 'Spam' },
-  { key: 'archived', label: 'Archived' },
+  { key: 'all', label: 'admin.common.all' },
+  { key: 'new', label: 'admin.contact.status.new' },
+  { key: 'replied', label: 'admin.contact.status.replied' },
+  { key: 'spam', label: 'admin.contact.status.spam' },
+  { key: 'archived', label: 'admin.contact.status.archived' },
 ];
 
-/** How long an error toast stays up before clearing itself, in milliseconds. */
+/** How long a transient error banner stays up before clearing itself, in milliseconds. */
 const ERROR_TOAST_MS = 6_000;
 
 /**
@@ -33,64 +36,87 @@ const ERROR_TOAST_MS = 6_000;
     <div class="page">
       <header class="head">
         <div>
-          <h1>Contact inbox</h1>
-          <p class="subtitle">Messages from the portfolio contact form.
-            @if (summaryUnread() > 0) { <strong>{{ summaryUnread() }} unread</strong> }
+          <h1 class="page-title">{{ t('admin.contact.title') }}</h1>
+          <p class="subtitle">{{ t('admin.contact.subtitle') }}
+            @if (summaryUnread() > 0) { <strong class="unread-count">{{ t('admin.contact.unreadCount', { count: fmt.number(summaryUnread()) }) }}</strong> }
           </p>
         </div>
-        <div class="tabs" role="group" aria-label="Filter messages">
+        <div class="tabs" role="group" [attr.aria-label]="t('admin.contact.filter')">
           @for (f of filters; track f.key) {
-            <button class="tab" type="button" [class.on]="filter() === f.key" [attr.aria-pressed]="filter() === f.key" (click)="setFilter(f.key)">{{ f.label }}</button>
+            <button type="button" class="tab" [class.on]="filter() === f.key" [attr.aria-pressed]="filter() === f.key"
+                    (click)="setFilter(f.key)">{{ t(f.label) }}</button>
           }
         </div>
       </header>
 
-      <div class="grid" [class.has-active]="!!active()">
-        <div class="col list">
+      @if (error(); as msg) {
+        <div class="banner" role="alert">
+          <span class="grow">⚠️ {{ msg }}</span>
+          @if (loadFailed()) { <button type="button" class="btn-sm btn-secondary" (click)="load()">{{ t('common.actions.retry') }}</button> }
+          <button type="button" class="icon-btn" [attr.aria-label]="t('admin.common.dismissMessage')" (click)="error.set(null)">✕</button>
+        </div>
+      }
+      <p class="sr-only" aria-live="polite">{{ liveStatus() }}</p>
+
+      <div class="grid" [class.reading]="!!active()">
+        <section class="col list" [attr.aria-label]="t('admin.contact.messages')" [attr.aria-busy]="loading()">
           @for (s of submissions(); track s.id) {
-            <button class="row" [class.on]="s.id === active()?.id" [class.unread]="s.status === 'new'"
-                    (click)="open(s)">
+            <button type="button" class="row" [class.on]="s.id === active()?.id" [class.unread]="s.status === 'new'"
+                    [attr.aria-current]="s.id === active()?.id ? 'true' : null" (click)="open(s)">
               <span class="row-top">
-                <span class="who">{{ s.name }}</span>
-                <span class="when">{{ s.createdAt | date:'d MMM, HH:mm' }}</span>
+                <span class="who">
+                  @if (s.status === 'new') { <span class="dot" aria-hidden="true"></span><span class="sr-only">{{ t('admin.contact.unreadSr') }} </span> }
+                  {{ s.name }}
+                </span>
+                <span class="when">{{ fmt.date(s.createdAt, 'dayMonthTime') }}</span>
               </span>
               <span class="preview">{{ s.message }}</span>
               <span class="row-tags">
-                <span class="tag" [class.spam]="s.status === 'spam'">{{ s.status }}</span>
-                @if (s.replies.length) { <span class="tag">{{ s.replies.length }} repl{{ s.replies.length === 1 ? 'y' : 'ies' }}</span> }
+                <span class="badge" [ngClass]="tone(s.status)">{{ statusLabel(s.status) }}</span>
+                @if (s.replies.length) { <span class="badge neutral">{{ t(s.replies.length === 1 ? 'admin.contact.replyOne' : 'admin.contact.replyMany', { count: fmt.number(s.replies.length) }) }}</span> }
               </span>
             </button>
           }
-          @if (!submissions().length && !loading()) { <p class="muted pad">Nothing here.</p> }
-          @if (loading()) {
-            <div class="pad">
-              <app-loading-state mode="list" [count]="4" [compact]="true" title="Loading inbox…" />
+          @if (!submissions().length && !loading() && !loadFailed()) {
+            <div class="empty">
+              <span class="empty-icon" aria-hidden="true">📭</span>
+              <span>{{ filter() === 'all' ? t('admin.contact.emptyAll') : t('admin.contact.emptyFiltered', { status: currentFilterLabel() }) }}</span>
             </div>
           }
-        </div>
+          @if (loading() && !submissions().length) {
+            <div class="pad">
+              <app-loading-state mode="list" [count]="4" [compact]="true" [title]="t('admin.contact.loading')" />
+            </div>
+          }
+        </section>
 
-        <div class="col detail">
+        <section class="col detail" [attr.aria-label]="t('common.label.message')">
           @if (active(); as s) {
             <header class="d-head">
-              <button class="btn-ghost btn-sm back" type="button" (click)="closeDetail()" aria-label="Back to messages"><span aria-hidden="true">←</span></button>
+              <button type="button" class="btn-ghost btn-sm back" (click)="closeDetail()">← {{ t('admin.contact.allMessages') }}</button>
               <div class="d-who">
-                <strong>{{ s.name }}</strong>
+                <h2>{{ s.name }}</h2>
                 <a class="email" [href]="'mailto:' + s.email">{{ s.email }}</a>
               </div>
               <div class="d-ops">
-                <a class="btn-primary btn-sm" [href]="mailtoFor(s)" target="_blank" rel="noopener"
-                   title="Open your mail client with this reply"><span aria-hidden="true">✉</span> Open in mail app</a>
-                <button class="btn-secondary btn-sm" type="button" (click)="setStatus(s, 'archived')">Archive</button>
-                <button class="btn-secondary btn-sm" type="button" (click)="setStatus(s, 'spam')">Spam</button>
-                <button class="btn-danger btn-sm" type="button" (click)="remove(s)">Delete</button>
+                <a class="btn primary xs" [href]="mailtoFor(s)" target="_blank" rel="noopener"
+                   [title]="t('admin.contact.openMailHint')">✉ {{ t('admin.contact.openMail') }}</a>
+                @if (s.status !== 'archived') {
+                  <button type="button" class="btn secondary xs" [disabled]="busy()" (click)="setStatus(s, 'archived')">{{ t('admin.contact.archive') }}</button>
+                }
+                @if (s.status !== 'spam') {
+                  <button type="button" class="btn secondary xs" [disabled]="busy()" (click)="setStatus(s, 'spam')">{{ t('admin.contact.status.spam') }}</button>
+                }
+                <button type="button" class="btn danger xs" [disabled]="busy()" (click)="remove(s)">{{ t('common.actions.delete') }}</button>
               </div>
             </header>
 
             <div class="meta">
-              <span>Received {{ s.createdAt | date:'medium' }}</span>
-              <span>· via {{ s.source }}</span>
+              <span class="badge" [ngClass]="tone(s.status)">{{ statusLabel(s.status) }}</span>
+              <span>{{ t('admin.contact.received', { date: fmt.date(s.createdAt, 'medium') }) }}</span>
+              <span>· {{ t('admin.contact.via', { source: s.source }) }}</span>
               @if (s.latitude !== null && s.longitude !== null) {
-                <a [href]="mapUrl(s)" target="_blank" rel="noopener noreferrer">· 📍 shared location</a>
+                <a [href]="mapUrl(s)" target="_blank" rel="noopener noreferrer">· 📍 {{ t('admin.contact.sharedLocation') }}</a>
               }
               @if (s.userAgent) { <span class="ua" [title]="s.userAgent">· {{ s.userAgent }}</span> }
             </div>
@@ -98,107 +124,123 @@ const ERROR_TOAST_MS = 6_000;
             <div class="thread">
               <div class="bubble in">
                 <span class="body">{{ s.message }}</span>
-                <span class="time">{{ s.createdAt | date:'shortTime' }}</span>
+                <span class="time">{{ fmt.date(s.createdAt, 'time') }}</span>
               </div>
               @for (r of s.replies; track $index) {
                 <div class="bubble out">
                   <span class="body">{{ r.body }}</span>
-                  <span class="time">{{ r.sentAt | date:'d MMM, HH:mm' }}
-                    @if (r.markedSent) { · sent ✓ }
-                    @else { · <button class="mini" type="button" (click)="markSent(s, $index)">mark as sent</button> }
+                  <span class="time">{{ fmt.date(r.sentAt, 'dayMonthTime') }}
+                    @if (r.markedSent) { · {{ t('admin.contact.sent') }} ✓ }
+                    @else { · <button type="button" class="mini" (click)="markSent(s, $index)">{{ t('admin.contact.markSent') }}</button> }
                   </span>
                 </div>
               }
             </div>
 
             <form class="composer" (ngSubmit)="sendReply(s)">
-              <textarea class="input" rows="3" aria-label="Reply" [(ngModel)]="draft" name="draft"
-                        placeholder="Write a reply — it's saved here, then send it from your mail app…"></textarea>
-              <button class="btn-primary btn-sm" type="submit" [disabled]="!draft.trim() || busy()">Save reply</button>
+              <label for="ci-draft" class="sr-only">{{ t('admin.contact.replyTo', { name: s.name }) }}</label>
+              <textarea id="ci-draft" class="input" rows="3" [(ngModel)]="draft" name="draft"
+                        aria-describedby="ci-note" (keydown.control.enter)="sendReply(s)" (keydown.meta.enter)="sendReply(s)"
+                        [placeholder]="t('admin.contact.replyPlaceholder')"></textarea>
+              <button class="btn primary sm" type="submit" [class.btn-spin]="busy()" [disabled]="!draft.trim() || busy()">
+                {{ t(busy() ? 'admin.common.saving' : 'admin.contact.saveReply') }}
+              </button>
             </form>
-            <p class="note">Replies are recorded here. Use <strong>Open in mail app</strong> to actually send —
-              this API has no mail sender configured.</p>
+            <p class="note" id="ci-note">{{ t('admin.contact.noteBefore') }} <strong>{{ t('admin.contact.openMail') }}</strong> {{ t('admin.contact.noteAfter') }}
+              <kbd>Ctrl</kbd>+<kbd>Enter</kbd> {{ t('admin.contact.saves') }}</p>
           } @else {
-            <p class="muted pad">Select a message to read it and reply.</p>
+            <div class="empty">
+              <span class="empty-icon" aria-hidden="true">✉️</span>
+              <span>{{ t('admin.contact.selectHint') }}</span>
+            </div>
           }
-        </div>
+        </section>
       </div>
-
-      @if (error()) {
-        <div class="toast" role="alert">
-          <span>{{ error() }}</span>
-          <button type="button" class="toast-close" aria-label="Dismiss" (click)="error.set(null)"><span aria-hidden="true">✕</span></button>
-        </div>
-      }
     </div>
   `,
   styles: [`
-    .page { padding: 1.5rem; max-width: 1100px; margin: 0 auto; }
-    .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
-    h1 { margin: 0; }
-    .subtitle { color: var(--muted); font-size: .88rem; margin: .2rem 0 0; }
-    .tabs { display: flex; gap: .25rem; flex-wrap: wrap; }
-    .tab { background: var(--bg); border: 1px solid var(--border); border-radius: 7px;
-           padding: .35rem .7rem; cursor: pointer; color: var(--text); font-size: .82rem; }
-    .tab.on { background: var(--brand); color: var(--brand-text); border-color: transparent; }
-    .grid { display: grid; grid-template-columns: 340px 1fr; gap: 1rem; margin-top: 1rem; }
-    .col { border: 1px solid var(--border); border-radius: 12px; background: var(--surface);
-           overflow: hidden; max-height: 72vh; overflow-y: auto; }
-    .row { display: flex; flex-direction: column; gap: .25rem; width: 100%; text-align: left;
+    .page { padding: var(--space-5); max-width: var(--content-max); margin: 0 auto; }
+    .head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; margin-bottom: var(--space-4); }
+    .subtitle { margin: var(--space-1) 0 0; }
+    .unread-count { color: var(--brand); }
+    .tabs { display: flex; gap: var(--space-1); flex-wrap: wrap; padding: 3px; background: var(--surface-2);
+            border: 1px solid var(--border); border-radius: var(--radius-md); }
+    .tab { background: transparent; border: 0; border-radius: var(--radius-sm); min-height: 2rem;
+           padding: .3rem .75rem; cursor: pointer; color: var(--muted); font-size: var(--text-sm); font-weight: 500; }
+    .tab:hover { color: var(--text); }
+    .tab:focus-visible, .row:focus-visible { outline: none; box-shadow: inset var(--focus-ring); }
+    .tab.on { background: var(--surface); color: var(--text-strong); box-shadow: var(--shadow-sm); font-weight: 600; }
+    .banner { margin-bottom: var(--space-3); }
+    .grid { display: grid; grid-template-columns: 340px 1fr; gap: var(--space-4); }
+    .col { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface);
+           box-shadow: var(--shadow-sm); max-height: 72vh; overflow-y: auto; }
+    .row { display: flex; flex-direction: column; gap: .3rem; width: 100%; text-align: left;
            background: none; border: none; border-bottom: 1px solid var(--border);
-           padding: .6rem .8rem; cursor: pointer; color: var(--text); }
-    .row:hover { background: var(--bg); }
-    .row.on { background: color-mix(in srgb, var(--brand) 10%, var(--surface)); }
-    .row.unread .who { font-weight: 700; }
-    .row-top { display: flex; justify-content: space-between; gap: .5rem; font-size: .88rem; }
-    .when { color: var(--muted); font-size: .74rem; white-space: nowrap; }
-    .preview { color: var(--muted); font-size: .8rem; overflow: hidden; text-overflow: ellipsis;
-               white-space: nowrap; }
+           padding: .7rem .9rem; cursor: pointer; color: var(--text); font: inherit; }
+    .row:hover { background: var(--surface-2); }
+    .row.on { background: var(--brand-soft); box-shadow: inset 3px 0 0 var(--brand); }
+    .row.unread .who { font-weight: 700; color: var(--text-strong); }
+    .row-top { display: flex; justify-content: space-between; gap: var(--space-2); font-size: var(--text-base); }
+    .who { display: inline-flex; align-items: center; gap: .4rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dot { width: .5rem; height: .5rem; border-radius: 50%; background: var(--brand); flex-shrink: 0; }
+    .when { color: var(--muted); font-size: var(--text-xs); white-space: nowrap; }
+    .preview { color: var(--muted); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .row-tags { display: flex; gap: .3rem; }
-    .tag { font-size: .7rem; background: var(--bg); border: 1px solid var(--border);
-           border-radius: 99px; padding: 0 .45rem; text-transform: capitalize; color: var(--muted); }
-    .tag.spam { background: var(--danger-soft); color: var(--danger); border-color: var(--danger-border); }
+    .empty-icon { font-size: 2rem; }
     .detail { display: flex; flex-direction: column; }
-    .d-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem;
-              flex-wrap: wrap; padding: .7rem .9rem; border-bottom: 1px solid var(--border); }
-    .d-head strong { display: block; }
-    .email { font-size: .82rem; }
+    .d-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2);
+              flex-wrap: wrap; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); }
+    .d-who { min-width: 0; }
+    .d-head h2 { margin: 0; font-size: var(--text-lg); }
+    .back { display: none; }
+    .email { font-size: var(--text-sm); word-break: break-all; }
     .d-ops { display: flex; gap: .3rem; flex-wrap: wrap; }
-    .meta { display: flex; flex-wrap: wrap; gap: .3rem; padding: .5rem .9rem; color: var(--muted);
-            font-size: .76rem; border-bottom: 1px solid var(--border); }
+    .meta { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; padding: var(--space-2) var(--space-4); color: var(--muted);
+            font-size: var(--text-xs); border-bottom: 1px solid var(--border); }
     .ua { max-width: 26rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .thread { flex: 1; display: flex; flex-direction: column; gap: .5rem; padding: .9rem; background: var(--bg); }
+    .thread { flex: 1; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4); background: var(--bg); }
     .bubble { max-width: 78%; display: flex; flex-direction: column; gap: .25rem;
-              border: 1px solid var(--border); border-radius: 12px; padding: .5rem .7rem; background: var(--surface); }
-    .bubble.out { align-self: flex-end; background: var(--brand); color: var(--brand-text); border-color: transparent; }
-    .body { white-space: pre-wrap; word-break: break-word; font-size: .9rem; }
-    .time { font-size: .68rem; opacity: .75; align-self: flex-end; }
+              border: 1px solid var(--border); border-radius: var(--radius-lg); padding: .55rem .75rem; background: var(--surface); }
+    .bubble.in { border-bottom-left-radius: 4px; }
+    .bubble.out { align-self: flex-end; background: var(--brand); color: var(--brand-text); border-color: transparent; border-bottom-right-radius: 4px; }
+    .body { white-space: pre-wrap; word-break: break-word; font-size: var(--text-base); }
+    .time { font-size: .68rem; opacity: .8; align-self: flex-end; }
     .mini { background: none; border: none; color: inherit; text-decoration: underline;
             cursor: pointer; font-size: .68rem; padding: 0; }
-    .composer { display: flex; gap: .5rem; align-items: flex-end; padding: .7rem .9rem;
+    .composer { display: flex; gap: var(--space-2); align-items: flex-end; padding: var(--space-3) var(--space-4);
                 border-top: 1px solid var(--border); }
-    .composer .input { flex: 1; }
-    .note { margin: 0; padding: 0 .9rem .8rem; color: var(--muted); font-size: .76rem; }
-    a.btn-primary { text-decoration: none; }
-    .muted { color: var(--muted); } .pad { padding: 1rem; }
-    .toast { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); display: flex; align-items: center;
-             gap: .6rem; max-width: min(560px, 92vw); background: var(--danger-soft);
-             color: var(--danger); border: 1px solid var(--danger-border); border-radius: 8px; padding: .6rem 1rem; z-index: 50; }
-    .toast-close { background: none; border: none; color: inherit; cursor: pointer; padding: 0 .2rem; font: inherit; }
-    .d-who { flex: 1; min-width: 0; }
-    .back { display: none; }
-    /* One pane at a time on a phone: the list, or the open message with a way back to it. */
+    .composer .input { flex: 1; resize: vertical; min-height: 4.5rem; }
+    .note { margin: 0; padding: 0 var(--space-4) var(--space-3); color: var(--muted); font-size: var(--text-xs); }
+    .btn { display: inline-flex; align-items: center; gap: .35rem; border: 1px solid transparent;
+           border-radius: var(--radius-sm); padding: .45rem .8rem; font-size: var(--text-sm); cursor: pointer; text-decoration: none; }
+    .btn.sm { padding: .4rem .8rem; } .btn.xs { padding: .25rem .6rem; font-size: var(--text-xs); }
+    .btn.primary { background: var(--brand); color: var(--brand-text); }
+    .btn.primary:hover:not(:disabled) { background: var(--brand-strong); }
+    .btn.secondary { background: var(--surface); color: var(--text); border-color: var(--border-strong); }
+    .btn.secondary:hover:not(:disabled) { background: var(--surface-2); }
+    .btn.danger { background: transparent; color: var(--danger); border-color: var(--danger-border); }
+    .btn.danger:hover:not(:disabled) { background: var(--danger-soft); }
+    .btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+    .btn:disabled { opacity: .5; cursor: default; }
+    .pad { padding: var(--space-4); }
     @media (max-width: 860px) {
+      .page { padding: var(--space-4); }
       .grid { grid-template-columns: 1fr; }
-      .grid.has-active .list { display: none; }
-      .grid:not(.has-active) .detail { display: none; }
       .col { max-height: none; }
-      .back { display: inline-flex; }
+      /* One pane at a time on a phone: the list, or the message you opened from it. */
+      .grid.reading .list, .grid:not(.reading) .detail { display: none; }
+      .back { display: inline-flex; flex-basis: 100%; justify-content: flex-start; padding-inline: 0; }
+      .bubble { max-width: 92%; }
+      .composer { flex-direction: column; align-items: stretch; }
     }
   `],
 })
 export class ContactInboxComponent implements OnInit {
   private api = inject(ContactInboxService);
+  private readonly i18n = inject(I18nService);
+  /** Template shorthand; a method call (not a pure pipe) so a language switch re-renders in place. */
+  protected readonly t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
+  protected readonly fmt = new LocaleFormat(this.i18n);
 
   readonly filters = FILTERS;
   submissions = signal<ContactSubmission[]>([]);
@@ -207,20 +249,48 @@ export class ContactInboxComponent implements OnInit {
   error = signal<string | null>(null);
   loading = signal(false);
   busy = signal(false);
+  /** True when the list itself failed — the banner then offers a retry rather than only a dismiss. */
+  loadFailed = signal(false);
+  liveStatus = signal('');
+  /** Unread across every status — the filtered list alone would say "0 unread" on the Spam tab. */
+  private totalUnread = signal<number | null>(null);
   draft = '';
 
-  readonly summaryUnread = computed(() => this.submissions().filter(s => s.status === 'new').length);
+  readonly summaryUnread = computed(() =>
+    this.totalUnread() ?? this.submissions().filter(s => s.status === 'new').length);
+  readonly currentFilterLabel = computed(() => {
+    const label = FILTERS.find(f => f.key === this.filter())?.label;
+    return label ? this.t(label) : '';
+  });
 
   constructor() {
-    // An error toast clears itself after a few seconds (it can also be dismissed straight away).
+    // A transient action error clears itself after a few seconds (load failures stay up with Retry).
     effect(onCleanup => {
-      if (!this.error()) return;
+      if (!this.error() || this.loadFailed()) return;
       const timer = setTimeout(() => this.error.set(null), ERROR_TOAST_MS);
       onCleanup(() => clearTimeout(timer));
     });
   }
 
   ngOnInit(): void { this.load(); }
+
+  statusLabel(status: ContactStatus): string {
+    return ['new', 'read', 'replied', 'spam', 'archived'].includes(status) ? this.t('admin.contact.status.' + status) : status;
+  }
+
+  tone(status: ContactStatus): string {
+    switch (status) {
+      case 'new': return 'info';
+      case 'replied': return 'ok';
+      case 'spam': return 'danger';
+      default: return 'neutral';
+    }
+  }
+
+  closeDetail(): void {
+    this.active.set(null);
+    this.draft = '';
+  }
 
   setFilter(key: ContactStatus | 'all'): void {
     this.filter.set(key);
@@ -229,7 +299,12 @@ export class ContactInboxComponent implements OnInit {
 
   load(): void {
     this.loading.set(true);
+    this.loadFailed.set(false);
     this.error.set(null);
+    this.api.summary({ silent: true }).subscribe({
+      next: sum => this.totalUnread.set(sum.unread),
+      error: () => this.totalUnread.set(null),
+    });
     const status = this.filter();
     this.api.list(status === 'all' ? undefined : status).subscribe({
       next: list => {
@@ -239,24 +314,22 @@ export class ContactInboxComponent implements OnInit {
         const open = this.active();
         if (open) this.active.set(list.find(s => s.id === open.id) ?? null);
       },
-      error: () => { this.loading.set(false); this.error.set('Could not load the inbox.'); },
+      error: () => {
+        this.loading.set(false);
+        this.loadFailed.set(true);
+        this.error.set(this.t('admin.contact.err.load'));
+      },
     });
   }
 
-  /** Back to the list — on a phone the list and the open message share one pane. */
-  closeDetail(): void {
-    this.active.set(null);
-    this.draft = '';
-  }
-
   open(s: ContactSubmission): void {
-    this.error.set(null);
     this.draft = '';
+    this.error.set(null);
     this.active.set(s);
     // Fetching marks it read server-side, so refresh the list to drop the unread styling.
     this.api.open(s.id).subscribe({
       next: full => { this.active.set(full); if (s.status === 'new') this.load(); },
-      error: () => this.error.set('Could not open that message.'),
+      error: () => this.error.set(this.t('admin.contact.err.open')),
     });
   }
 
@@ -266,10 +339,16 @@ export class ContactInboxComponent implements OnInit {
     this.error.set(null);
     this.busy.set(true);
     this.api.reply(s.id, body).subscribe({
-      next: updated => { this.draft = ''; this.active.set(updated); this.busy.set(false); this.load(); },
+      next: updated => {
+        this.draft = '';
+        this.active.set(updated);
+        this.busy.set(false);
+        this.liveStatus.set(this.t('admin.contact.replySaved'));
+        this.load();
+      },
       error: (e: HttpErrorResponse) => {
         this.busy.set(false);
-        this.error.set(e.error?.error ?? 'Could not save the reply.');
+        this.error.set(e.error?.error ?? this.t('admin.contact.err.reply'));
       },
     });
   }
@@ -278,24 +357,35 @@ export class ContactInboxComponent implements OnInit {
     this.error.set(null);
     this.api.markReplySent(s.id, index).subscribe({
       next: updated => this.active.set(updated),
-      error: () => this.error.set('Could not update that reply.'),
+      error: () => this.error.set(this.t('admin.contact.err.markSent')),
     });
   }
 
   setStatus(s: ContactSubmission, status: ContactStatus): void {
     this.error.set(null);
+    this.busy.set(true);
     this.api.setStatus(s.id, status).subscribe({
-      next: () => this.load(),
-      error: () => this.error.set('Could not update the message.'),
+      next: () => {
+        this.busy.set(false);
+        this.liveStatus.set(this.t('admin.contact.movedTo', { status: this.statusLabel(status) }));
+        this.load();
+      },
+      error: () => { this.busy.set(false); this.error.set(this.t('admin.contact.err.status')); },
     });
   }
 
   remove(s: ContactSubmission): void {
-    if (!confirm(`Delete the message from ${s.name}? This cannot be undone.`)) return;
+    if (!confirm(this.t('admin.contact.confirmDelete', { name: s.name }))) return;
     this.error.set(null);
+    this.busy.set(true);
     this.api.remove(s.id).subscribe({
-      next: () => { this.active.set(null); this.load(); },
-      error: () => this.error.set('Could not delete the message.'),
+      next: () => {
+        this.busy.set(false);
+        this.active.set(null);
+        this.liveStatus.set(this.t('admin.contact.deleted'));
+        this.load();
+      },
+      error: () => { this.busy.set(false); this.error.set(this.t('admin.contact.err.delete')); },
     });
   }
 
@@ -303,9 +393,9 @@ export class ContactInboxComponent implements OnInit {
   mailtoFor(s: ContactSubmission): string {
     const latest = s.replies.length ? s.replies[s.replies.length - 1].body : '';
     const quoted = s.message.split('\n').map(line => `> ${line}`).join('\n');
-    const body = `${latest}\n\n---\nYou wrote:\n${quoted}`;
+    const body = `${latest}\n\n---\n${this.t('admin.contact.mailYouWrote')}\n${quoted}`;
     return `mailto:${encodeURIComponent(s.email)}`
-      + `?subject=${encodeURIComponent('Re: your message')}`
+      + `?subject=${encodeURIComponent(this.t('admin.contact.mailSubject'))}`
       + `&body=${encodeURIComponent(body)}`;
   }
 

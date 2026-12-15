@@ -1,38 +1,39 @@
-/* Painted entirely with the theme tokens from styles.css, so the page follows light/dark/brand. */
+/* Public page (no shell). Every colour comes from the theme tokens in styles.css, so it reads in
+   light, dark and brand themes alike instead of being a fixed dark island. */
 .page-container {
+  min-height: 100vh;
   display: flex;
+  align-items: center;
   justify-content: center;
-  padding: 24px;
+  background: var(--bg);
+  padding: var(--space-5);
   box-sizing: border-box;
 }
 
 .card {
   max-width: 600px;
   width: 100%;
-  padding: 32px;
+  padding: var(--space-6);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
 }
 
 .header {
   text-align: center;
-  margin-bottom: 24px;
+  margin-bottom: var(--space-5);
 }
 
 .logo-badge {
   font-size: 40px;
-  margin-bottom: 12px;
+  margin-bottom: var(--space-3);
 }
 
 h1 {
-  font-size: 1.5rem;
-  font-weight: 700;
-  margin: 0 0 8px 0;
+  font-size: var(--text-xl);
+  margin: 0 0 var(--space-2);
 }
 
 .subtitle {
-  color: var(--muted);
-  font-size: 0.9rem;
   margin: 0;
 }
 
@@ -40,16 +41,16 @@ h1 {
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 16px;
-  margin-bottom: 24px;
-  font-size: 0.85rem;
+  padding: var(--space-4);
+  margin-bottom: var(--space-5);
+  font-size: var(--text-sm);
   color: var(--text);
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
-.policy-box h3 {
-  margin-top: 0;
-  font-size: 0.95rem;
+.policy-box h2 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-md);
   color: var(--brand);
 }
 
@@ -64,41 +65,104 @@ h1 {
 
 .retention-note {
   margin-bottom: 0;
-  font-size: 0.8rem;
   color: var(--muted);
 }
 
+.form-title {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-md);
+}
+
 .form-group {
-  margin-bottom: 16px;
+  margin-bottom: var(--space-4);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1);
 }
 
 label {
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--text);
 }
 
-.submit-btn {
-  width: 100%;
-  padding: 12px;
-  margin-top: 8px;
+.req {
+  color: var(--danger);
 }
 
-.banner {
-  margin-bottom: 16px;
+.optional {
+  color: var(--faint);
+  font-weight: 400;
+}
+
+.help {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.field-error {
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+
+.submit-btn {
+  width: 100%;
+  background: var(--danger);
+  color: var(--on-accent);
+  border: none;
+  border-radius: var(--radius-md);
+  padding: 0.8rem;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter var(--transition-fast);
+  margin-top: var(--space-2);
+}
+
+.submit-btn:hover:not(:disabled) {
+  filter: brightness(0.94);
+}
+
+.submit-btn:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+.submit-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.alert {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  font-size: var(--text-base);
+  margin-bottom: var(--space-4);
+}
+
+.alert-success {
+  background: var(--success-soft);
+  border: 1px solid var(--success-border);
+  color: var(--success);
+}
+
+.alert-danger {
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+  color: var(--danger);
 }
 
 .footer-note {
   text-align: center;
-  margin-top: 24px;
-  font-size: 0.8rem;
-  color: var(--faint);
+  margin-top: var(--space-5);
+  font-size: var(--text-xs);
+  color: var(--muted);
 }
 
 .footer-note a {
-  color: var(--brand);
-  text-decoration: none;
+  font-weight: 600;
+}
+
+@media (max-width: 480px) {
+  .page-container { padding: var(--space-3); align-items: flex-start; }
+  .card { padding: var(--space-5) var(--space-4); }
 }

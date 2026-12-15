@@ -9,17 +9,20 @@ import { AuthService } from '../../core/services/auth.service';
 import { ChatService } from '../../core/services/chat.service';
 import { ContactInboxService } from '../../core/services/contact.service';
 import { VisitorChatService } from '../../core/services/visitor-chat.service';
+import { I18nService } from '../../core/services/i18n.service';
 
 /** How often the tab counts refresh while the page is open, in milliseconds. */
 const COUNT_POLL_MS = 20_000;
 
 interface InboxTab {
   path: string;
+  /** Translation key of the tab label. */
   label: string;
   icon: string;
   /** Undefined means everyone signed in; otherwise the role required to see the tab. */
   adminOnly?: boolean;
   count: () => number;
+  /** Translation key of the tab tooltip. */
   hint: string;
 }
 
@@ -42,13 +45,15 @@ interface InboxTab {
   imports: [CommonModule, RouterLink, RouterLinkActive, RouterOutlet],
   template: `
     <div class="inbox">
-      <nav class="sources" aria-label="Message sources">
+      <nav class="sources" [attr.aria-label]="t('admin.inbox.sources')">
         @for (tab of visibleTabs(); track tab.path) {
-          <a class="source" [routerLink]="tab.path" routerLinkActive="on" [title]="tab.hint">
+          <a class="source" [routerLink]="tab.path" routerLinkActive="on" ariaCurrentWhenActive="page"
+             [title]="t(tab.hint)">
             <span class="ico" aria-hidden="true">{{ tab.icon }}</span>
-            <span class="label">{{ tab.label }}</span>
+            <span class="label">{{ t(tab.label) }}</span>
             @if (tab.count() > 0) {
-              <span class="badge" [attr.aria-label]="tab.count() + ' waiting'">{{ tab.count() }}</span>
+              <span class="badge" aria-hidden="true">{{ tab.count() > 99 ? '99+' : tab.count() }}</span>
+              <span class="sr-only">{{ t('admin.inbox.waitingSr', { count: tab.count() }) }}</span>
             }
           </a>
         }
@@ -60,17 +65,22 @@ interface InboxTab {
   styles: [`
     .inbox { display: block; }
     /* A segmented switch, not folder tabs: each tab body is a full page of its own underneath. */
-    .sources { display: flex; gap: .3rem; flex-wrap: wrap; align-items: center;
-      padding: 1.25rem 1.5rem .75rem; border-bottom: 1px solid var(--border); }
-    .source { display: inline-flex; align-items: center; gap: .45rem; text-decoration: none;
-      border: 1px solid var(--border); border-radius: 99px; padding: .35rem .85rem;
-      color: var(--muted); background: var(--bg); font-size: .86rem; }
-    .source:hover { color: var(--text); }
+    .sources { display: flex; gap: var(--space-1); flex-wrap: wrap; align-items: center;
+      padding: var(--space-5) var(--space-5) var(--space-3); border-bottom: 1px solid var(--border); }
+    .source { display: inline-flex; align-items: center; gap: .45rem; text-decoration: none; min-height: 2.25rem;
+      border: 1px solid var(--border); border-radius: var(--radius-pill); padding: .35rem .85rem;
+      color: var(--muted); background: var(--surface); font-size: var(--text-sm); font-weight: 500;
+      white-space: nowrap; transition: background var(--transition-fast), color var(--transition-fast); }
+    .source:hover { color: var(--text); background: var(--surface-2); }
+    .source:focus-visible { outline: none; box-shadow: var(--focus-ring); }
     .source.on { background: var(--brand); color: var(--brand-text); border-color: transparent; font-weight: 600; }
-    .badge { min-width: 1.2rem; text-align: center; background: var(--brand); color: var(--brand-text);
-      border-radius: 99px; padding: 0 .35rem; font-size: .72rem; font-weight: 700; }
+    .badge { min-width: 1.25rem; justify-content: center; background: var(--danger); color: var(--on-accent);
+      padding: 0 .4rem; font-weight: 700; font-variant-numeric: tabular-nums; }
     .source.on .badge { background: var(--brand-text); color: var(--brand); }
-    @media (max-width: 560px) { .sources { padding-inline: .75rem; } }
+    /* On a phone the pills scroll sideways in one row instead of stacking into a wall of buttons. */
+    @media (max-width: 560px) {
+      .sources { flex-wrap: nowrap; overflow-x: auto; padding-inline: var(--space-3); scrollbar-width: none; }
+    }
   `],
 })
 export class InboxComponent implements OnInit {
@@ -79,6 +89,9 @@ export class InboxComponent implements OnInit {
   private contact = inject(ContactInboxService);
   private visitors = inject(VisitorChatService);
   private destroyRef = inject(DestroyRef);
+  private readonly i18n = inject(I18nService);
+  /** Template shorthand; a method call (not a pure pipe) so a language switch re-renders in place. */
+  protected readonly t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
 
   private readonly teamUnread = signal(0);
   private readonly visitorWaiting = signal(0);
@@ -86,24 +99,24 @@ export class InboxComponent implements OnInit {
 
   private readonly tabs: InboxTab[] = [
     {
-      path: 'team', label: 'Team', icon: '💬',
+      path: 'team', label: 'admin.inbox.tab.team', icon: '💬',
       count: () => this.teamUnread(),
-      hint: 'Chat with people who have an account here',
+      hint: 'admin.inbox.tab.team.hint',
     },
     {
-      path: 'visitors', label: 'Visitors', icon: '🙋',
+      path: 'visitors', label: 'admin.inbox.tab.visitors', icon: '🙋',
       count: () => this.visitorWaiting(),
-      hint: 'Live chat from the public sites',
+      hint: 'admin.inbox.tab.visitors.hint',
     },
     {
-      path: 'contact', label: 'Contact form', icon: '✉️', adminOnly: true,
+      path: 'contact', label: 'admin.inbox.tab.contact', icon: '✉️', adminOnly: true,
       count: () => this.contactUnread(),
-      hint: 'Messages sent through the portfolio contact form',
+      hint: 'admin.inbox.tab.contact.hint',
     },
     {
-      path: 'moderation', label: 'Moderation', icon: '🛡️', adminOnly: true,
+      path: 'moderation', label: 'admin.inbox.tab.moderation', icon: '🛡️', adminOnly: true,
       count: () => 0,
-      hint: 'Review flagged messages and manage blocked users',
+      hint: 'admin.inbox.tab.moderation.hint',
     },
   ];
 

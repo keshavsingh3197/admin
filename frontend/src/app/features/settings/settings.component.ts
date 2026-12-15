@@ -1,14 +1,49 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
+import { FormsModule, NgForm } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom, forkJoin } from 'rxjs';
 import { SettingsService } from '../../core/services/settings.service';
 import { ConfigService } from '../../core/services/config.service';
+import { I18nService } from '../../core/services/i18n.service';
 import { PackageInventoryService } from '../../core/services/package-inventory.service';
 import { environment } from '../../../environments/environment';
 import { SettingsView, UpsertWebsiteLinkRequest, WebsiteLinkView } from '../../core/models/settings.models';
 import { LoadingStateComponent } from '../../shared/loading-state.component';
+import { UiMessage, formatDateTime, msgFromError, msgKey } from '../localization/locale-format';
+
+type SettingsTab = 'general' | 'storage' | 'integrations';
+
+/** One bounded number input: the model field, the form-control name, its label key and its range. */
+interface NumberField {
+  key: keyof SettingsView;
+  name: string;
+  label: string;
+  min: number;
+  max: number;
+}
+
+/** Session-lifetime and retention inputs on the General tab. */
+const SESSION_FIELDS: ReadonlyArray<NumberField> = [
+  { key: 'accessTokenMinutes', name: 'atm', label: 'admin.settings.field.accessTokenMinutes', min: 1, max: 240 },
+  { key: 'refreshTokenDays', name: 'rtd', label: 'admin.settings.field.refreshTokenDays', min: 1, max: 90 },
+  { key: 'twoFactorTokenMinutes', name: 'tft', label: 'admin.settings.field.twoFactorTokenMinutes', min: 1, max: 30 },
+  { key: 'refreshTokenRetentionDays', name: 'rtr', label: 'admin.settings.field.refreshTokenRetentionDays', min: 1, max: 365 },
+  { key: 'analyticsRetentionDays', name: 'ar', label: 'admin.settings.field.analyticsRetentionDays', min: 1, max: 3650 },
+  { key: 'loginAuditRetentionDays', name: 'lar', label: 'admin.settings.field.loginAuditRetentionDays', min: 1, max: 3650 },
+  { key: 'adminAuditRetentionDays', name: 'aar', label: 'admin.settings.field.adminAuditRetentionDays', min: 1, max: 3650 },
+];
+
+/** Lockout and second-factor inputs on the General tab. */
+const SECURITY_FIELDS: ReadonlyArray<NumberField> = [
+  { key: 'maxFailedLoginAttempts', name: 'mfa', label: 'admin.settings.field.maxFailedLoginAttempts', min: 1, max: 20 },
+  { key: 'lockoutMinutes', name: 'lm', label: 'admin.settings.field.lockoutMinutes', min: 1, max: 1440 },
+  { key: 'emailOtpMinutes', name: 'eo', label: 'admin.settings.field.emailOtpMinutes', min: 1, max: 60 },
+  { key: 'backupCodeCount', name: 'bc', label: 'admin.settings.field.backupCodeCount', min: 5, max: 20 },
+];
+
+/** Every bounded numeric field — the same bounds the inputs advertise. */
+const NUMBER_FIELDS: ReadonlyArray<NumberField> = [...SESSION_FIELDS, ...SECURITY_FIELDS];
 
 interface SettingsImportPayload {
   settings?: Partial<SettingsView>;
@@ -24,258 +59,249 @@ interface SettingsImportPayload {
   imports: [FormsModule, RouterLink, LoadingStateComponent],
   template: `
     <div class="set-wrap">
-      <div class="head">
-        <h1 class="page-title">Settings</h1>
-      <button class="icon-btn tooltip" type="button" data-tip="Reload settings"
-        aria-label="Reload settings" [class.spin]="loading()" [disabled]="loading() || busy()" (click)="reload()">↻</button>
-      <button class="icon-action tooltip" type="button" data-tip="Export config"
-        aria-label="Export config" [disabled]="loading() || busy()" (click)="exportConfig()">⤓</button>
-      <button class="icon-action tooltip" type="button" data-tip="Import config"
-        aria-label="Import config" [disabled]="loading() || busy()" (click)="importInput.click()">⤒</button>
-        <input #importInput type="file" accept="application/json" class="hidden-input" (change)="importConfig($event)" />
-      </div>
-      @if (message()) { <div class="banner" [class.ok]="ok()">{{ message() }}</div> }
+      <header class="head">
+        <div class="head-copy">
+          <h1 class="page-title">{{ i18n.t('admin.nav.settings') }}</h1>
+          <p class="subtitle">{{ i18n.t('admin.settings.subtitle') }}</p>
+        </div>
+        <div class="head-actions">
+          <button class="icon-btn tooltip" type="button" [attr.data-tip]="i18n.t('admin.settings.reload')"
+            [attr.aria-label]="i18n.t('admin.settings.reload')" [disabled]="loading() || busy()" (click)="reload()"><span aria-hidden="true" [class.spin]="loading()">↻</span></button>
+          <button class="icon-btn tooltip" type="button" [attr.data-tip]="i18n.t('admin.settings.exportTip')"
+            [attr.aria-label]="i18n.t('admin.settings.exportAria')" [disabled]="loading() || busy() || !model()" (click)="exportConfig()"><span aria-hidden="true">⤓</span></button>
+          <button class="icon-btn tooltip" type="button" [attr.data-tip]="i18n.t('admin.settings.importTip')"
+            [attr.aria-label]="i18n.t('admin.settings.importAria')" [disabled]="loading() || busy() || !model()" (click)="importInput.click()"><span aria-hidden="true">⤒</span></button>
+          <input #importInput type="file" accept="application/json" class="hidden-input" tabindex="-1" aria-hidden="true" (change)="importConfig($event)" />
+        </div>
+      </header>
+      @if (message(); as msg) {
+        <div class="banner" [class.ok]="ok()" [attr.role]="ok() ? 'status' : 'alert'">
+          <span class="grow">{{ say(msg) }}</span>
+          <button type="button" class="icon-btn dismiss" [attr.aria-label]="i18n.t('admin.common.dismissMessage')" (click)="message.set(null)">×</button>
+        </div>
+      }
 
       @if (loading()) {
-        <app-loading-state mode="list" [count]="5" title="Loading settings…" />
+        <app-loading-state mode="list" [count]="5" [title]="i18n.t('admin.settings.loading')" />
       } @else if (model(); as m) {
-        <div class="tabs" role="tablist" aria-label="Settings sections">
-          <button type="button" role="tab" class="tab" [class.active]="activeTab() === 'general'"
-            [attr.aria-selected]="activeTab() === 'general'" (click)="setTab('general')">General &amp; Security</button>
-          <button type="button" role="tab" class="tab" [class.active]="activeTab() === 'storage'"
-            [attr.aria-selected]="activeTab() === 'storage'" (click)="setTab('storage')">Storage, Auth &amp; GitHub</button>
-          <button type="button" role="tab" class="tab" [class.active]="activeTab() === 'integrations'"
-            [attr.aria-selected]="activeTab() === 'integrations'" (click)="setTab('integrations')">
-            Third-Party Integrations
-            <span class="tab-count">{{ configuredIntegrationCount(m) }}</span>
-          </button>
+        <div class="tabs" role="tablist" [attr.aria-label]="i18n.t('admin.settings.sections')" (keydown)="onTabKey($event)">
+          @for (t of tabs; track t.id) {
+            <button type="button" role="tab" class="tab" [id]="'set-tab-' + t.id" aria-controls="set-panel"
+              [class.active]="activeTab() === t.id" [attr.aria-selected]="activeTab() === t.id"
+              [attr.tabindex]="activeTab() === t.id ? 0 : -1" (click)="setTab(t.id)">
+              {{ i18n.t(t.label) }}
+              @if (t.id === 'integrations') {
+                <span class="tab-count" [attr.aria-label]="i18n.t('admin.settings.configuredCount', { n: configuredIntegrationCount(m) })">{{ configuredIntegrationCount(m) }}</span>
+              }
+            </button>
+          }
         </div>
 
-        <form class="card" (ngSubmit)="save()">
+        <form class="card" #f="ngForm" (ngSubmit)="save(f)" novalidate id="set-panel" role="tabpanel"
+              [attr.aria-labelledby]="'set-tab-' + activeTab()" [attr.aria-busy]="busy()">
           @if (activeTab() === 'general') {
-            <h2>General</h2>
-            <label class="field"><span>Site title</span>
+            <h2>{{ i18n.t('admin.settings.general') }}</h2>
+            <label class="field"><span>{{ i18n.t('admin.settings.siteTitle') }}</span>
               <input class="input" type="text" name="title" [(ngModel)]="m.siteTitle" /></label>
 
-            <h2>Launcher links</h2>
-            <p class="hint">Shared with every keshavsingh.in app via the public config endpoint —
-               no need to set these per app. Must be https keshavsingh.in addresses.</p>
+            <h2>{{ i18n.t('admin.settings.launcherLinks') }}</h2>
+            <p class="hint">{{ i18n.t('admin.settings.launcherHint') }}</p>
             <div class="grid">
-              <label class="field"><span>Blog URL</span>
+              <label class="field"><span>{{ i18n.t('admin.settings.blogUrl') }}</span>
                 <input class="input" type="url" name="blog" [(ngModel)]="m.blogUrl" /></label>
-              <label class="field"><span>Blog admin URL</span>
+              <label class="field"><span>{{ i18n.t('admin.settings.blogAdminUrl') }}</span>
                 <input class="input" type="url" name="blogadmin" [(ngModel)]="m.blogAdminUrl" /></label>
             </div>
 
-            <h2>Applications</h2>
-            <p class="hint">Application registry, access counts, and website content are managed together on the <a routerLink="/website">Websites</a> page.</p>
+            <h2>{{ i18n.t('admin.settings.applications') }}</h2>
+            <p class="hint">{{ i18n.t('admin.settings.applicationsHint.before') }} <a routerLink="/website">{{ i18n.t('admin.nav.websites') }}</a> {{ i18n.t('admin.settings.applicationsHint.after') }}</p>
 
-            <h2>Session lifetime</h2>
-            <p class="hint">These values are stored in Mongo and affect newly issued tokens. Existing tokens keep their current expiry.</p>
+            <h2>{{ i18n.t('admin.settings.sessionLifetime') }}</h2>
+            <p class="hint">{{ i18n.t('admin.settings.sessionHint') }}</p>
             <div class="grid">
-              <label class="field"><span>Access token lifetime (minutes)</span>
-                <input class="input" type="number" min="1" max="240" name="atm" [(ngModel)]="m.accessTokenMinutes" /></label>
-              <label class="field"><span>Refresh token lifetime (days)</span>
-                <input class="input" type="number" min="1" max="90" name="rtd" [(ngModel)]="m.refreshTokenDays" /></label>
-              <label class="field"><span>2FA step token lifetime (minutes)</span>
-                <input class="input" type="number" min="1" max="30" name="tft" [(ngModel)]="m.twoFactorTokenMinutes" /></label>
-              <label class="field"><span>Refresh token retention (days)</span>
-                <input class="input" type="number" min="1" max="365" name="rtr" [(ngModel)]="m.refreshTokenRetentionDays" /></label>
-              <label class="field"><span>Analytics retention (days)</span>
-                <input class="input" type="number" min="1" max="3650" name="ar" [(ngModel)]="m.analyticsRetentionDays" /></label>
-              <label class="field"><span>Login audit log retention (days)</span>
-                <input class="input" type="number" min="1" max="3650" name="lar" [(ngModel)]="m.loginAuditRetentionDays" /></label>
-              <label class="field"><span>Administrative audit retention (days)</span>
-                <input class="input" type="number" min="1" max="3650" name="aar" [(ngModel)]="m.adminAuditRetentionDays" /></label>
+              @for (n of sessionFields; track n.key) {
+                <label class="field"><span>{{ i18n.t(n.label) }} <small class="faint">({{ n.min }}–{{ n.max }})</small></span>
+                  <input class="input" type="number" [min]="n.min" [max]="n.max" step="1" [name]="n.name" [(ngModel)]="$any(m)[n.key]"
+                    [attr.aria-invalid]="outOfRange(m[n.key], n.min, n.max)" [attr.aria-describedby]="outOfRange(m[n.key], n.min, n.max) ? 'set-' + n.name + '-err' : null" />
+                  @if (outOfRange(m[n.key], n.min, n.max)) { <small [id]="'set-' + n.name + '-err'" class="err">{{ i18n.t('admin.settings.err.range', { min: n.min, max: n.max }) }}</small> }</label>
+              }
             </div>
-            <p class="hint">Administrative events (role grants, settings changes, console writes) are kept
-              on their own clock, and deliberately far longer than sign-in traffic: they are low-volume and
-              are what an incident review actually needs. See the <a routerLink="/audit">Audit log</a>.</p>
-            <p class="hint">These retention windows are enforced automatically every 30 minutes. Use <a routerLink="/data-retention">Data retention</a> to clear a specific date range on demand.</p>
-            <label class="chk"><input type="checkbox" name="singleSession" [(ngModel)]="m.enforceSingleSessionPerUser" /> Enforce single active session per user (new login closes others)</label>
+            <p class="hint">{{ i18n.t('admin.settings.auditHint.before') }} <a routerLink="/audit">{{ i18n.t('admin.nav.audit') }}</a>{{ i18n.t('admin.settings.auditHint.after') }}</p>
+            <p class="hint">{{ i18n.t('admin.settings.retentionHint.before') }} <a routerLink="/data-retention">{{ i18n.t('admin.nav.dataRetention') }}</a> {{ i18n.t('admin.settings.retentionHint.after') }}</p>
+            <label class="chk"><input type="checkbox" name="singleSession" [(ngModel)]="m.enforceSingleSessionPerUser" /> {{ i18n.t('admin.settings.singleSession') }}</label>
 
-            <h2>Sign-in security</h2>
+            <h2>{{ i18n.t('admin.settings.signInSecurity') }}</h2>
             <div class="grid">
-              <label class="field"><span>Max failed attempts before lockout</span>
-                <input class="input" type="number" min="1" max="20" name="mfa" [(ngModel)]="m.maxFailedLoginAttempts" /></label>
-              <label class="field"><span>Lockout duration (minutes)</span>
-                <input class="input" type="number" min="1" max="1440" name="lm" [(ngModel)]="m.lockoutMinutes" /></label>
-              <label class="field"><span>Email OTP validity (minutes)</span>
-                <input class="input" type="number" min="1" max="60" name="eo" [(ngModel)]="m.emailOtpMinutes" /></label>
-              <label class="field"><span>Backup codes generated on enrol</span>
-                <input class="input" type="number" min="5" max="20" name="bc" [(ngModel)]="m.backupCodeCount" /></label>
+              @for (n of securityFields; track n.key) {
+                <label class="field"><span>{{ i18n.t(n.label) }} <small class="faint">({{ n.min }}–{{ n.max }})</small></span>
+                  <input class="input" type="number" [min]="n.min" [max]="n.max" step="1" [name]="n.name" [(ngModel)]="$any(m)[n.key]"
+                    [attr.aria-invalid]="outOfRange(m[n.key], n.min, n.max)" [attr.aria-describedby]="outOfRange(m[n.key], n.min, n.max) ? 'set-' + n.name + '-err' : null" />
+                  @if (outOfRange(m[n.key], n.min, n.max)) { <small [id]="'set-' + n.name + '-err'" class="err">{{ i18n.t('admin.settings.err.range', { min: n.min, max: n.max }) }}</small> }</label>
+              }
             </div>
 
-            <h2>Two-factor fallback</h2>
-            <p class="hint">Authenticator (TOTP) 2FA always works. Email/SMS fallback only delivers once real
-               email/SMS senders are configured for this service.</p>
-            <label class="chk"><input type="checkbox" name="e2fa" [(ngModel)]="m.emailTwoFactorEnabled" /> Allow email code fallback</label>
-            <label class="chk"><input type="checkbox" name="s2fa" [(ngModel)]="m.smsTwoFactorEnabled" /> Allow SMS code fallback</label>
+            <h2>{{ i18n.t('admin.settings.twoFactorFallback') }}</h2>
+            <p class="hint">{{ i18n.t('admin.settings.twoFactorHint') }}</p>
+            <label class="chk"><input type="checkbox" name="e2fa" [(ngModel)]="m.emailTwoFactorEnabled" /> {{ i18n.t('admin.settings.allowEmailFallback') }}</label>
+            <label class="chk"><input type="checkbox" name="s2fa" [(ngModel)]="m.smsTwoFactorEnabled" /> {{ i18n.t('admin.settings.allowSmsFallback') }}</label>
 
-            <h2>Passkey sign-in (WebAuthn)</h2>
-            <p class="hint">Only exact browser origins listed here can complete a passkey sign-in. Each origin must use HTTPS and belong to the relying-party domain or one of its subdomains. Enter one origin per line. The relying-party ID is <code>{{ m.webAuthnRelyingPartyId }}</code>;
-              changing it can make existing passkeys unusable.</p>
-            <label class="field"><span>Allowed WebAuthn origins</span>
+            <h2>{{ i18n.t('admin.settings.passkeys') }}</h2>
+            <p class="hint">{{ i18n.t('admin.settings.passkeyHint.before') }} <code>{{ m.webAuthnRelyingPartyId }}</code>{{ i18n.t('admin.settings.passkeyHint.after') }}</p>
+            <label class="field"><span>{{ i18n.t('admin.settings.webAuthnOrigins') }}</span>
               <textarea class="input" rows="5" name="webAuthnOrigins" [(ngModel)]="webAuthnOriginsInput"
                 placeholder="https://app.example.com"></textarea>
             </label>
+            @if (invalidOrigins().length) {
+              <p class="hint warn" role="status">{{ i18n.t('admin.settings.invalidOrigins') }} <code>{{ invalidOrigins().join(', ') }}</code></p>
+            }
             @if (!webAuthnOriginsInput.trim()) {
-              <p class="hint warn" role="alert">No passkey origins are configured. Add the exact origin for every app that offers passkey sign-in; an unlisted app's passkey verification will be rejected.</p>
+              <p class="hint warn" role="alert">{{ i18n.t('admin.settings.noOrigins') }}</p>
             }
             @if (m.webAuthnOriginsPendingRestart) {
-              <p class="hint warn" role="status">Saved WebAuthn origin changes are not active yet. Restart the identity-provider service to apply them.</p>
+              <p class="hint warn" role="status">{{ i18n.t('admin.settings.originsPendingRestart') }}</p>
             }
 
-            <h2>First-run checklist</h2>
-            <p class="hint">For a fresh deployment, keep bootstrap secrets in env or Key Vault and manage non-secret runtime settings here after sign-in.</p>
+            <h2>{{ i18n.t('admin.settings.checklistTitle') }}</h2>
+            <p class="hint">{{ i18n.t('admin.settings.checklistHint') }}</p>
             <ul class="checklist">
-              <li>Set the Mongo connection and confirm the database is reachable.</li>
-              <li>Provide the JWT signing key and encryption data key outside source control.</li>
-              <li>Confirm launcher URLs, token lifetimes, and lockout settings on this screen.</li>
-              <li>Configure SMTP or SMS only if you want those fallback channels enabled.</li>
-              <li>Verify WebAuthn origins and relying-party domain for passkeys.</li>
+              <li>{{ i18n.t('admin.settings.checklist.mongo') }}</li>
+              <li>{{ i18n.t('admin.settings.checklist.keys') }}</li>
+              <li>{{ i18n.t('admin.settings.checklist.review') }}</li>
+              <li>{{ i18n.t('admin.settings.checklist.smtp') }}</li>
+              <li>{{ i18n.t('admin.settings.checklist.webauthn') }}</li>
             </ul>
           }
 
           @if (activeTab() === 'storage') {
-            <h2>File storage</h2>
-            <p class="hint">Where private user files are stored. <strong>Local</strong> keeps them on the server's
-               disk (fine for dev; wiped on redeploy of an ephemeral host). <strong>Cloudflare R2</strong>
-               stores them in a private, S3-compatible bucket (encrypted at rest). The secret key is stored
-               encrypted and is never shown again — leave it blank to keep the current one.</p>
+            <h2>{{ i18n.t('admin.settings.fileStorage') }}</h2>
+            <p class="hint">{{ i18n.t('admin.settings.storageHint') }}</p>
             <div class="grid">
-              <label class="field"><span>Provider</span>
+              <label class="field"><span>{{ i18n.t('admin.settings.provider') }}</span>
                 <select class="input" name="storageProvider" [(ngModel)]="m.storageProvider">
-                  <option value="Local">Local disk</option>
+                  <option value="Local">{{ i18n.t('admin.settings.providerLocal') }}</option>
                   <option value="S3">Cloudflare R2 (S3)</option>
                 </select></label>
             </div>
             @if (m.storageProvider === 'S3') {
               <div class="grid">
-                <label class="field"><span>Endpoint URL (https://&lt;account-id&gt;.r2.cloudflarestorage.com)</span>
+                <label class="field"><span>{{ i18n.t('admin.settings.endpointUrl') }} (https://&lt;account-id&gt;.r2.cloudflarestorage.com)</span>
                   <input class="input" type="text" name="s3Url" placeholder="https://….r2.cloudflarestorage.com"
                     [(ngModel)]="m.storageS3ServiceUrl" /></label>
-                <label class="field"><span>Bucket name</span>
+                <label class="field"><span>{{ i18n.t('admin.settings.bucket') }}</span>
                   <input class="input" type="text" name="s3Bucket" [(ngModel)]="m.storageS3Bucket" /></label>
                 <label class="field"><span>Access Key ID</span>
                   <input class="input" type="text" name="s3KeyId" autocomplete="off"
                     [(ngModel)]="m.storageS3AccessKeyId" /></label>
-                <label class="field"><span>Secret Access Key {{ m.storageS3SecretAccessKeySet ? '(already set — leave blank to keep)' : '' }}</span>
+                <label class="field"><span>Secret Access Key {{ m.storageS3SecretAccessKeySet ? i18n.t('admin.settings.alreadySet') : '' }}</span>
                   <input class="input" type="password" name="s3Secret" autocomplete="new-password"
-                    placeholder="{{ m.storageS3SecretAccessKeySet ? '••••••••' : 'R2 secret access key' }}"
+                    [placeholder]="m.storageS3SecretAccessKeySet ? '••••••••' : i18n.t('admin.settings.r2SecretPlaceholder')"
                     [(ngModel)]="storageS3SecretInput" /></label>
               </div>
             }
 
-            <h2>OAuth &amp; social sign-in</h2>
-            <p class="hint">Every OAuth flow — social sign-in and the GitHub connection below — comes back to
-               <strong>one</strong> redirect URI. Register exactly this as the authorization callback URL with
-               each provider: <code>{{ oauthCallbackUrl() }}</code>. Providers only accept a redirect_uri they
-               already know, so reaching this API on a second hostname is what causes
-               <em>"The redirect_uri is not associated with this application"</em>. Which site a person returns
-               to after signing in is carried in signed state, not registered per app.</p>
-            <label class="field"><span>Callback base URL (blank = the host this API was reached on)</span>
+            <h2>{{ i18n.t('admin.settings.oauth') }}</h2>
+            <p class="hint">{{ i18n.t('admin.settings.oauthHint.register') }} <code>{{ oauthCallbackUrl() }}</code>.
+               {{ i18n.t('admin.settings.oauthHint.before') }} <em>"The redirect_uri is not associated with this application"</em>{{ i18n.t('admin.settings.oauthHint.after') }}</p>
+            <label class="field"><span>{{ i18n.t('admin.settings.callbackBase') }}</span>
               <input class="input" type="url" name="oauthBase" placeholder="https://admin.keshavsingh.in"
                 [(ngModel)]="m.oAuthCallbackBaseUrl" /></label>
 
             <div class="grid">
               <label class="field"><span>GitHub Client ID</span>
                 <input class="input" type="text" name="ghClientId" autocomplete="off" [(ngModel)]="m.gitHubOAuthClientId" /></label>
-              <label class="field"><span>GitHub Client Secret {{ m.gitHubOAuthClientSecretSet ? '(already set — leave blank to keep)' : '' }}</span>
+              <label class="field"><span>GitHub Client Secret {{ m.gitHubOAuthClientSecretSet ? i18n.t('admin.settings.alreadySet') : '' }}</span>
                 <input class="input" type="password" name="ghClientSecret" autocomplete="new-password"
-                  placeholder="{{ m.gitHubOAuthClientSecretSet ? '••••••••' : 'Client secret' }}"
+                  [placeholder]="m.gitHubOAuthClientSecretSet ? '••••••••' : i18n.t('admin.settings.clientSecretPlaceholder')"
                   [(ngModel)]="gitHubOAuthClientSecretInput" /></label>
             </div>
-            <label class="chk"><input type="checkbox" name="ghSocial" [(ngModel)]="m.gitHubSocialLoginEnabled" /> Offer "Sign in with GitHub" on the login screen</label>
+            <label class="chk"><input type="checkbox" name="ghSocial" [(ngModel)]="m.gitHubSocialLoginEnabled" /> {{ i18n.t('admin.settings.offerSocial', { provider: 'GitHub' }) }}</label>
 
             <div class="grid">
               <label class="field"><span>LinkedIn Client ID</span>
                 <input class="input" type="text" name="liClientId" autocomplete="off" [(ngModel)]="m.linkedInOAuthClientId" /></label>
-              <label class="field"><span>LinkedIn Client Secret {{ m.linkedInOAuthClientSecretSet ? '(already set — leave blank to keep)' : '' }}</span>
+              <label class="field"><span>LinkedIn Client Secret {{ m.linkedInOAuthClientSecretSet ? i18n.t('admin.settings.alreadySet') : '' }}</span>
                 <input class="input" type="password" name="liClientSecret" autocomplete="new-password"
-                  placeholder="{{ m.linkedInOAuthClientSecretSet ? '••••••••' : 'Client secret' }}"
+                  [placeholder]="m.linkedInOAuthClientSecretSet ? '••••••••' : i18n.t('admin.settings.clientSecretPlaceholder')"
                   [(ngModel)]="linkedInOAuthClientSecretInput" /></label>
             </div>
-            <label class="chk"><input type="checkbox" name="liSocial" [(ngModel)]="m.linkedInSocialLoginEnabled" /> Offer "Sign in with LinkedIn" on the login screen</label>
-            <p class="hint">Create the LinkedIn app at
-               <a href="https://www.linkedin.com/developers/apps" target="_blank" rel="noopener">linkedin.com/developers/apps</a>
-               and request the <code>Sign In with LinkedIn using OpenID Connect</code> product — sign-in needs the
-               <code>openid profile email</code> scopes. A provider with no Client ID/Secret stays hidden on the
-               login screen even when its checkbox is ticked.</p>
-            <p class="hint">Social sign-in never creates an account: it signs in an existing user whose email
-               matches the provider's <em>verified</em> address, and always still asks for the second factor.</p>
+            <label class="chk"><input type="checkbox" name="liSocial" [(ngModel)]="m.linkedInSocialLoginEnabled" /> {{ i18n.t('admin.settings.offerSocial', { provider: 'LinkedIn' }) }}</label>
+            <p class="hint">{{ i18n.t('admin.settings.linkedInHint.app') }}
+               <a href="https://www.linkedin.com/developers/apps" target="_blank" rel="noopener noreferrer">linkedin.com/developers/apps<span class="sr-only"> {{ i18n.t('common.label.opensNewTab') }}</span></a>
+               {{ i18n.t('admin.settings.linkedInHint.product') }} <code>Sign In with LinkedIn using OpenID Connect</code>
+               {{ i18n.t('admin.settings.linkedInHint.scopes') }} <code>openid profile email</code>{{ i18n.t('admin.settings.linkedInHint.after') }}</p>
+            <p class="hint">{{ i18n.t('admin.settings.socialNote') }}</p>
 
-            <h2>Package inventory (GitHub)</h2>
-            <p class="hint">Powers the <a routerLink="/packages">Packages</a> screen: a token with
-               <code>read:packages</code> (and <code>repo</code> if any workspace repo is private) lets it
-               read manifests and published versions straight from GitHub — works the same in production
-               as it does locally, no server-side checkout required.</p>
-            <label class="field"><span>GitHub token {{ m.gitHubPackagesTokenSet ? '(already set — leave blank to keep)' : '' }}</span>
+            <h2>{{ i18n.t('admin.settings.packageInventory') }}</h2>
+            <p class="hint">{{ i18n.t('admin.settings.packagesHint.before') }} <a routerLink="/packages">{{ i18n.t('admin.nav.packages') }}</a> {{ i18n.t('admin.settings.packagesHint.after') }}</p>
+            <label class="field"><span>{{ i18n.t('admin.settings.githubToken') }} {{ m.gitHubPackagesTokenSet ? i18n.t('admin.settings.alreadySet') : '' }}</span>
               <input class="input" type="password" name="ghToken" autocomplete="new-password"
-                placeholder="{{ m.gitHubPackagesTokenSet ? '••••••••' : 'ghp_… / github_pat_…' }}"
+                [placeholder]="m.gitHubPackagesTokenSet ? '••••••••' : 'ghp_… / github_pat_…'"
                 [(ngModel)]="gitHubPackagesTokenInput" /></label>
-            <p class="hint">Or connect the GitHub OAuth App configured above instead of pasting a token —
-               save first, then Connect.</p>
+            <p class="hint">{{ i18n.t('admin.settings.connectHint') }}</p>
             <button class="btn-secondary" type="button" [disabled]="!m.gitHubOAuthClientId || connectingGitHub()" (click)="connectGitHub()">
-              {{ connectingGitHub() ? 'Connecting…' : 'Connect to GitHub' }}
+              {{ i18n.t(connectingGitHub() ? 'admin.settings.connecting' : 'admin.settings.connectGitHub') }}
             </button>
 
-            <h3 class="sub">Repositories to scan</h3>
-            <p class="hint">Only the repositories ticked here are scanned — the choice is stored server-side, so
-               it is made once and survives restarts. Search to add or remove one at any time.</p>
+            <h3 class="sub">{{ i18n.t('admin.settings.reposToScan') }}</h3>
+            <p class="hint">{{ i18n.t('admin.settings.reposHint') }}</p>
             @if (selectedRepos().length) {
               <div class="chips">
                 @for (repo of selectedRepos(); track repo) {
-                  <span class="chip">{{ repo }}<button type="button" aria-label="Remove repository" (click)="toggleRepo(repo)">×</button></span>
+                  <span class="chip">{{ repo }}<button type="button" [attr.aria-label]="i18n.t('admin.settings.removeRepo', { repo: repo })" (click)="toggleRepo(repo)">×</button></span>
                 }
               </div>
             } @else {
-              <p class="hint warn">No repositories selected — the Packages screen has nothing to scan.</p>
+              <p class="hint warn">{{ i18n.t('admin.settings.noReposSelected') }}</p>
             }
             <div class="repo-search">
-              <input class="input" type="search" name="repoQuery" placeholder="Search repositories…"
+              <label class="sr-only" for="set-repo-q">{{ i18n.t('admin.settings.searchRepos') }}</label>
+              <input class="input" id="set-repo-q" type="search" name="repoQuery" [placeholder]="i18n.t('admin.settings.searchReposPlaceholder')"
                 [(ngModel)]="repoQuery" (ngModelChange)="searchRepos()" />
-              <button class="btn-secondary" type="button" [disabled]="reposLoading()" (click)="searchRepos()">
-                {{ reposLoading() ? 'Loading…' : 'Reload' }}
+              <button class="btn-secondary" type="button" [class.btn-spin]="reposLoading()" [disabled]="reposLoading()" (click)="searchRepos()">
+                {{ reposLoading() ? i18n.t('common.state.loading') : i18n.t('admin.settings.reloadRepos') }}
               </button>
             </div>
             @if (repoResults().length) {
-              <div class="repo-list">
+              <p class="hint" aria-live="polite">{{ i18n.t('admin.settings.reposCount', { n: repoResults().length, selected: selectedRepos().length }) }}</p>
+              <div class="repo-list" role="group" [attr.aria-label]="i18n.t('admin.settings.repositories')">
                 @for (repo of repoResults(); track repo) {
                   <label class="chk"><input type="checkbox" [checked]="isRepoSelected(repo)" (change)="toggleRepo(repo)" /> {{ repo }}</label>
                 }
               </div>
+            } @else if (reposFailed()) {
+              <p class="hint warn" role="alert">{{ i18n.t('admin.settings.reposFailed') }}
+                <button type="button" class="btn-link" (click)="searchRepos()">{{ i18n.t('common.actions.retry') }}</button></p>
             } @else if (!reposLoading()) {
-              <p class="hint">No repositories to show. Save a GitHub token or connect the OAuth App first, then Reload.</p>
+              <p class="hint">{{ i18n.t('admin.settings.noRepos') }}</p>
             }
           }
 
           @if (activeTab() === 'integrations') {
             <div class="security-note">
-              <strong>Centralized Vault Architecture (Zero Network Secret Exposure)</strong>
-              <p>All shared third-party credentials saved here are encrypted with AES-256-GCM using <code>Encryption:DataKey</code> inside <code>AdminDb</code>. Ecosystem APIs (<code>AnimStudio</code>, <code>Social Analytics</code>, <code>Hindu Panchang</code>, <code>Pratiyogita</code>) read their credentials server-side directly from <code>AdminDb</code> and never expose raw keys over HTTP or <code>/api/config</code>.</p>
+              <strong>{{ i18n.t('admin.settings.vaultTitle') }}</strong>
+              <p>{{ i18n.t('admin.settings.vaultBody') }}</p>
             </div>
 
             <div class="int-section">
               <div class="int-head">
                 <div>
                   <h2>YouTube Data API v3</h2>
-                  <p class="hint">Shared across Social Analytics (channel discovery &amp; metrics), Hindu Panchang (live devotional video feeds), and AnimStudio (live channel overlays).</p>
+                  <p class="hint">{{ i18n.t('admin.settings.youtubeHint') }}</p>
                 </div>
                 <span class="status-pill" [class.ok]="m.youTubeApiKeySet">
-                  {{ m.youTubeApiKeySet ? 'Configured (' + (m.youTubeApiKeyMasked || '••••') + ')' : 'Not set' }}
+                  {{ m.youTubeApiKeySet ? i18n.t('admin.settings.configuredMask', { mask: m.youTubeApiKeyMasked || '••••' }) : i18n.t('admin.settings.notSet') }}
                 </span>
               </div>
               <div class="grid">
                 <label class="field">
-                  <span>API Key (leave blank to keep stored value)</span>
+                  <span>{{ i18n.t('admin.settings.apiKeyKeep') }}</span>
                   <input class="input" type="password" name="ytApiKey" autocomplete="new-password"
                     [placeholder]="m.youTubeApiKeySet ? (m.youTubeApiKeyMasked || '••••••••') : 'AIzaSy…'"
                     [(ngModel)]="youTubeApiKeyInput" />
                 </label>
               </div>
               @if (m.youTubeApiKeySet) {
-                <label class="chk danger-chk"><input type="checkbox" name="clearYtKey" [(ngModel)]="clearYouTubeApiKey" /> Remove stored YouTube API Key on save</label>
+                <label class="chk danger-chk"><input type="checkbox" name="clearYtKey" [(ngModel)]="clearYouTubeApiKey" /> {{ i18n.t('admin.settings.removeOnSave', { name: 'YouTube API Key' }) }}</label>
               }
             </div>
 
@@ -283,12 +309,12 @@ interface SettingsImportPayload {
               <div class="int-head">
                 <div>
                   <h2>Google / YouTube OAuth App</h2>
-                  <p class="hint">Shared Client ID &amp; Secret used by AnimStudio (video publishing &amp; Drive handoff) and Social Analytics (creator analytics opt-in). Per-app callback Redirect URIs remain configured in each app.</p>
+                  <p class="hint">{{ i18n.t('admin.settings.googleHint') }}</p>
                 </div>
                 <span class="status-pill" [class.ok]="m.googleOAuthClientId && m.googleOAuthClientSecretSet">
                   {{ m.googleOAuthClientId && m.googleOAuthClientSecretSet
-                    ? 'Configured (' + (m.googleOAuthClientSecretMasked || '••••') + ')'
-                    : (m.googleOAuthClientId ? 'Partial (secret missing)' : 'Not set') }}
+                    ? i18n.t('admin.settings.configuredMask', { mask: m.googleOAuthClientSecretMasked || '••••' })
+                    : (m.googleOAuthClientId ? i18n.t('admin.settings.partialSecret') : i18n.t('admin.settings.notSet')) }}
                 </span>
               </div>
               <div class="grid">
@@ -299,25 +325,25 @@ interface SettingsImportPayload {
                     [(ngModel)]="m.googleOAuthClientId" />
                 </label>
                 <label class="field">
-                  <span>Google OAuth Client Secret (leave blank to keep)</span>
+                  <span>Google OAuth Client Secret {{ i18n.t('admin.settings.leaveBlankKeep') }}</span>
                   <input class="input" type="password" name="googleClientSecret" autocomplete="new-password"
                     [placeholder]="m.googleOAuthClientSecretSet ? (m.googleOAuthClientSecretMasked || '••••••••') : 'GOCSPX-…'"
                     [(ngModel)]="googleOAuthClientSecretInput" />
                 </label>
               </div>
               @if (m.googleOAuthClientSecretSet) {
-                <label class="chk danger-chk"><input type="checkbox" name="clearGoogleSecret" [(ngModel)]="clearGoogleOAuthClientSecret" /> Remove stored Google OAuth Client Secret on save</label>
+                <label class="chk danger-chk"><input type="checkbox" name="clearGoogleSecret" [(ngModel)]="clearGoogleOAuthClientSecret" /> {{ i18n.t('admin.settings.removeOnSave', { name: 'Google OAuth Client Secret' }) }}</label>
               }
             </div>
 
             <div class="int-section">
               <div class="int-head">
                 <div>
-                  <h2>Google AdSense &amp; Music Catalog</h2>
-                  <p class="hint">AdSense Publisher ID applies across Social Analytics, Hindu Panchang, and Pratiyogita (each app keeps its own Ad Slot IDs and placement toggles). Jamendo Client ID powers background music search in AnimStudio.</p>
+                  <h2>{{ i18n.t('admin.settings.adsenseTitle') }}</h2>
+                  <p class="hint">{{ i18n.t('admin.settings.adsenseHint') }}</p>
                 </div>
                 <span class="status-pill" [class.ok]="!!m.adSenseClientId || m.jamendoClientIdSet">
-                  {{ m.adSenseClientId ? m.adSenseClientId : (m.jamendoClientIdSet ? 'Jamendo set' : 'Not set') }}
+                  {{ m.adSenseClientId ? m.adSenseClientId : (m.jamendoClientIdSet ? i18n.t('admin.settings.jamendoSet') : i18n.t('admin.settings.notSet')) }}
                 </span>
               </div>
               <div class="grid">
@@ -328,34 +354,35 @@ interface SettingsImportPayload {
                     [(ngModel)]="m.adSenseClientId" />
                 </label>
                 <label class="field">
-                  <span>Jamendo Client ID {{ m.jamendoClientIdSet ? '(' + (m.jamendoClientIdMasked || 'set') + ')' : '' }}</span>
+                  <span>Jamendo Client ID {{ m.jamendoClientIdSet ? '(' + (m.jamendoClientIdMasked || i18n.t('admin.settings.set')) + ')' : '' }}</span>
                   <input class="input" type="password" name="jamendoId" autocomplete="new-password"
-                    [placeholder]="m.jamendoClientIdSet ? (m.jamendoClientIdMasked || '••••••••') : 'Jamendo app client_id'"
+                    [placeholder]="m.jamendoClientIdSet ? (m.jamendoClientIdMasked || '••••••••') : 'Jamendo client_id'"
                     [(ngModel)]="jamendoClientIdInput" />
                 </label>
               </div>
               @if (m.jamendoClientIdSet) {
-                <label class="chk danger-chk"><input type="checkbox" name="clearJamendo" [(ngModel)]="clearJamendoClientId" /> Remove stored Jamendo Client ID on save</label>
+                <label class="chk danger-chk"><input type="checkbox" name="clearJamendo" [(ngModel)]="clearJamendoClientId" /> {{ i18n.t('admin.settings.removeOnSave', { name: 'Jamendo Client ID' }) }}</label>
               }
             </div>
 
             <div class="int-section">
               <div class="int-head">
                 <div>
-                  <h2>Shared AI Provider Keys</h2>
-                  <p class="hint">Hosted AI keys stored encrypted once here and resolved server-side by AnimStudio (or future AI-enabled ecosystem apps). Per-app provider keys in AnimStudio can still override these if set locally.</p>
+                  <h2>{{ i18n.t('admin.settings.aiTitle') }}</h2>
+                  <p class="hint">{{ i18n.t('admin.settings.aiHint') }}</p>
                 </div>
-                <span class="status-pill ok">{{ countSetAiKeys(m) }} / {{ m.aiProviderKeys.length }} configured</span>
+                <span class="status-pill" [class.ok]="countSetAiKeys(m) > 0">{{ i18n.t('admin.settings.aiConfigured', { n: countSetAiKeys(m), total: m.aiProviderKeys.length }) }}</span>
               </div>
               <div class="table-wrap">
                 <table class="tbl">
+                  <caption class="sr-only">{{ i18n.t('admin.settings.aiTitle') }}</caption>
                   <thead>
                     <tr>
-                      <th>Provider</th>
-                      <th>Capability</th>
-                      <th>Status</th>
-                      <th>Set New Key (write-only)</th>
-                      <th>Clear</th>
+                      <th scope="col">{{ i18n.t('admin.settings.provider') }}</th>
+                      <th scope="col">{{ i18n.t('admin.settings.col.capability') }}</th>
+                      <th scope="col">{{ i18n.t('admin.settings.col.status') }}</th>
+                      <th scope="col">{{ i18n.t('admin.settings.col.newKey') }}</th>
+                      <th scope="col">{{ i18n.t('admin.settings.col.clear') }}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -365,19 +392,20 @@ interface SettingsImportPayload {
                           <strong>{{ p.label }}</strong>
                           <div class="sub-hint">{{ p.hint }}
                             @if (p.keyUrl) {
-                              <a [href]="p.keyUrl" target="_blank" rel="noopener">Get key ↗</a>
+                              <a [href]="p.keyUrl" target="_blank" rel="noopener noreferrer">{{ i18n.t('admin.settings.getKey') }} <span aria-hidden="true">↗</span><span class="sr-only">{{ i18n.t('admin.settings.getKeyFor', { name: p.label }) }}</span></a>
                             }
                           </div>
                         </td>
                         <td><span class="cap-badge">{{ p.capability }}</span></td>
                         <td>
                           <span class="status-pill" [class.ok]="p.keySet">
-                            {{ p.keySet ? (p.maskedKey || 'Set') : 'Not set' }}
+                            {{ p.keySet ? (p.maskedKey || i18n.t('admin.settings.set')) : i18n.t('admin.settings.notSet') }}
                           </span>
                         </td>
                         <td>
                           <input class="input" type="password" [name]="'aiKey_' + p.providerId" autocomplete="new-password"
-                            [placeholder]="p.keySet ? (p.maskedKey || '••••••••') : 'Paste API key…'"
+                            [attr.aria-label]="i18n.t('admin.settings.newKeyFor', { name: p.label })"
+                            [placeholder]="p.keySet ? (p.maskedKey || '••••••••') : i18n.t('admin.settings.pasteKey')"
                             [ngModel]="aiKeyInputs[p.providerId] || ''"
                             (ngModelChange)="aiKeyInputs[p.providerId] = $event" />
                         </td>
@@ -386,11 +414,11 @@ interface SettingsImportPayload {
                             <label class="chk compact-chk">
                               <input type="checkbox" [name]="'clearAi_' + p.providerId"
                                 [checked]="clearAiIds.has(p.providerId)"
-                                (change)="toggleClearAiKey(p.providerId)" />
-                              Remove
+                                (change)="toggleClearAiKey(p.providerId)" [attr.aria-label]="i18n.t('admin.settings.removeKeyFor', { name: p.label })" />
+                              <span aria-hidden="true">{{ i18n.t('admin.settings.remove') }}</span>
                             </label>
                           } @else {
-                            <span class="muted-dash">—</span>
+                            <span class="muted-dash" [attr.aria-label]="i18n.t('admin.settings.nothingToClear')">—</span>
                           }
                         </td>
                       </tr>
@@ -402,96 +430,98 @@ interface SettingsImportPayload {
           }
 
           <div class="foot">
-            <button class="btn-primary" type="submit" [disabled]="busy()">{{ busy() ? 'Saving…' : 'Save settings' }}</button>
-            <span class="updated">Last updated {{ m.updatedAt }}</span>
+            <button class="btn-primary" type="submit" [class.btn-spin]="busy()" [disabled]="busy()">{{ i18n.t(busy() ? 'admin.common.saving' : 'admin.settings.save') }}</button>
+            @if (f.dirty && !busy()) { <span class="dirty" role="status">{{ i18n.t('admin.common.unsavedChanges') }}</span> }
+            <span class="grow"></span>
+            <span class="updated">{{ i18n.t('admin.settings.lastUpdated', { time: dt(m.updatedAt) }) }}</span>
           </div>
         </form>
+      } @else {
+        <div class="card load-fail" role="alert">
+          <strong>{{ i18n.t('admin.settings.loadFailed') }}</strong>
+          <button type="button" class="btn-secondary" (click)="reload()">{{ i18n.t('common.actions.retry') }}</button>
+        </div>
       }
     </div>
   `,
   styles: [`
-    .set-wrap { width: min(980px, 92vw); margin: 0 auto; padding: 1rem; }
-    .head { display: flex; align-items: center; gap: 0.6rem; margin: 0 0 1rem; }
-    .page-title { font-size: 1.5rem; margin: 0; }
-    .icon-btn, .icon-action { width: 2.1rem; height: 2.1rem; border: 1px solid var(--border); background: var(--surface);
-      border-radius: 7px; color: var(--text); cursor: pointer; font-size: 1.04rem; line-height: 1; box-shadow: var(--shadow-sm); }
-    .icon-btn:hover:not(:disabled), .icon-btn:focus-visible:not(:disabled),
-    .icon-action:hover:not(:disabled), .icon-action:focus-visible:not(:disabled) {
-      background: var(--brand-soft); border-color: var(--brand); color: var(--brand); outline: none; }
-    .icon-btn:disabled, .icon-action:disabled { opacity: 0.6; cursor: default; }
-    .icon-btn.spin { animation: spin 0.8s linear infinite; }
+    .set-wrap { width: min(980px, 100%); margin: 0 auto; padding: var(--space-4); display: grid; gap: var(--space-4); }
+    .head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+    .head-copy { display: grid; gap: var(--space-1); }
+    .subtitle { margin: 0; }
+    .head-actions { display: flex; gap: var(--space-2); }
+    .icon-btn { font-size: 1.05rem; line-height: 1; }
+    .icon-btn:hover:not(:disabled) { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
+    .spin { display: inline-block; animation: spin 0.8s linear infinite; }
+    .dismiss { width: 1.75rem; height: 1.75rem; border-color: transparent; background: transparent; color: inherit; }
     .tooltip { position: relative; }
     .tooltip::after { content: attr(data-tip); position: absolute; left: 50%; top: calc(100% + 7px);
-      transform: translateX(-50%) translateY(-4px); background: var(--brand); color: var(--brand-text);
-      border-radius: 6px; padding: 0.32rem 0.55rem; font-size: 0.74rem; line-height: 1; white-space: nowrap;
-      opacity: 0; pointer-events: none; box-shadow: var(--shadow-sm); transition: opacity 120ms ease, transform 120ms ease; z-index: 8; }
-    .tooltip:hover::after, .tooltip:focus-visible::after { opacity: 1; transform: translateX(-50%) translateY(0); }
-
+      transform: translateX(-50%); background: var(--text-strong); color: var(--surface); border-radius: var(--radius-sm);
+      padding: 0.3rem 0.55rem; font-size: var(--text-xs); white-space: nowrap; opacity: 0; pointer-events: none;
+      transition: opacity var(--transition-fast); z-index: 8; }
+    .tooltip:hover::after, .tooltip:focus-visible::after { opacity: 1; }
     @keyframes spin { to { transform: rotate(360deg); } }
-    .tabs { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 0.9rem; }
-    .tab { display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.5rem 0.9rem; border: 1px solid var(--border); border-radius: 8px;
-      background: var(--surface); color: var(--muted); font-size: 0.88rem; font-weight: 600; cursor: pointer; }
+    .tabs { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+    .tab { display: inline-flex; align-items: center; gap: var(--space-2); padding: 0.5rem 0.9rem; border: 1px solid var(--border);
+      border-radius: var(--radius-md); background: var(--surface); color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; }
     .tab:hover { color: var(--text); border-color: var(--brand-border); }
     .tab.active { background: var(--brand); color: var(--brand-text); border-color: var(--brand); }
-    .tab-count { font-size: 0.72rem; padding: 0.1rem 0.42rem; border-radius: 999px; background: color-mix(in srgb, currentColor 18%, transparent); }
-    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1.5rem; box-shadow: var(--shadow-sm); }
-    .card h2 { font-size: 1.05rem; margin: 1.25rem 0 0.75rem; color: var(--text); }
-    .card h2:first-of-type { margin-top: 0; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem; }
-    .field { display: block; margin-bottom: 0.55rem; }
-    .field span { display: block; margin-bottom: 0.3rem; font-size: 0.82rem; font-weight: 600; color: var(--text); }
-    .input { width: 100%; box-sizing: border-box; padding: 0.55rem 0.7rem; border: 1px solid var(--border); border-radius: 6px;
-      font-size: 0.92rem; background: var(--surface-2, var(--surface)); color: var(--text); }
-    .input:focus { outline: none; border-color: var(--brand-border); box-shadow: 0 0 0 2px var(--brand-soft); }
-    .hint { color: var(--muted); font-size: 0.84rem; margin: 0 0 0.6rem; line-height: 1.45; }
+    .tab-count { font-size: var(--text-xs); padding: 0.05rem 0.42rem; border-radius: var(--radius-pill); background: color-mix(in srgb, currentColor 18%, transparent); }
+    .card { padding: var(--space-5); }
+    .card h2 { font-size: var(--text-md); margin: var(--space-5) 0 var(--space-3); padding-top: var(--space-4); border-top: 1px solid var(--border); }
+    .card h2:first-of-type, .int-head h2 { margin-top: 0; padding-top: 0; border-top: 0; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-3); }
+    .field { margin-bottom: var(--space-2); }
+    .err { display: block; margin-top: var(--space-1); color: var(--danger); font-size: var(--text-sm); }
+    .input[aria-invalid='true'] { border-color: var(--danger); }
+    .hint { margin: 0 0 var(--space-2); line-height: 1.45; }
     .hint.warn { color: var(--warning); }
-    .sub-hint { color: var(--muted); font-size: 0.76rem; margin-top: 0.15rem; }
-    .sub-hint a { color: var(--brand); text-decoration: none; margin-left: 0.35rem; }
-    .security-note { border: 1px solid var(--brand-border); background: var(--brand-soft); color: var(--text);
-      border-radius: 8px; padding: 0.85rem 1rem; margin-bottom: 1.15rem; font-size: 0.85rem; }
-    .security-note p { margin: 0.35rem 0 0; color: var(--muted); line-height: 1.45; }
-    .int-section { border: 1px solid var(--border); border-radius: 8px; padding: 1rem; margin-bottom: 1rem; background: var(--surface-2, var(--surface)); }
-    .int-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.65rem; }
-    .int-head h2 { margin: 0 0 0.25rem; }
-    .status-pill { display: inline-flex; align-items: center; padding: 0.22rem 0.6rem; border-radius: 999px; font-size: 0.75rem; font-weight: 600;
+    .sub-hint { color: var(--muted); font-size: var(--text-xs); margin-top: 0.15rem; }
+    .sub-hint a { margin-left: 0.35rem; }
+    .security-note { border: 1px solid var(--brand-border); background: var(--brand-soft); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); margin-bottom: var(--space-4); }
+    .security-note p { margin: 0.35rem 0 0; color: var(--muted); }
+    .int-section { border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-4); margin-bottom: var(--space-4); background: var(--surface-2); }
+    .int-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-3); }
+    .int-head h2 { margin-bottom: var(--space-1); }
+    .status-pill { display: inline-flex; padding: 0.2rem 0.6rem; border-radius: var(--radius-pill); font-size: var(--text-xs); font-weight: 600;
       border: 1px solid var(--border); background: var(--surface); color: var(--muted); white-space: nowrap; }
     .status-pill.ok { border-color: var(--success-border); background: var(--success-soft); color: var(--success); }
-    .cap-badge { display: inline-block; padding: 0.16rem 0.45rem; border-radius: 5px; font-size: 0.74rem; font-weight: 600;
-      border: 1px solid var(--border); background: var(--surface-2, var(--surface)); color: var(--text); }
-    .muted-dash { color: var(--faint); font-size: 0.85rem; }
-    .card h3.sub { font-size: 0.95rem; margin: 1.1rem 0 0.5rem; }
-    .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.6rem; }
-    .chip { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.2rem 0.5rem; border-radius: 12px;
-      background: var(--brand-soft); color: var(--brand); font-size: 0.8rem; }
-    .chip button { border: none; background: none; color: inherit; cursor: pointer; font-size: 0.95rem; line-height: 1; padding: 0; }
-    .repo-search { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.6rem; }
-    .repo-list { max-height: 220px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; padding: 0.6rem; }
-    .repo-list .chk { font-size: 0.85rem; }
-    .checklist { margin: 0 0 0.8rem 1.2rem; color: var(--text); font-size: 0.9rem; }
-    .chk { display: flex; align-items: center; gap: 0.5rem; margin: 0.55rem 0; font-size: 0.9rem; color: var(--text); cursor: pointer; }
-    .chk.compact-chk { margin: 0; font-size: 0.8rem; }
-    .chk.danger-chk { color: var(--danger); font-size: 0.84rem; }
-    .website-editor { border: 1px solid var(--border); border-radius: 8px; padding: 0.8rem; margin-bottom: 0.9rem; }
-    .table-wrap { overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
-    .tbl { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
-    .tbl th, .tbl td { padding: 0.55rem; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; color: var(--text); }
-    .tbl th { background: var(--surface-2); font-weight: 600; color: var(--text); }
-    .tbl td a { color: var(--brand); text-decoration: none; }
-    .row-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
-    .btn-secondary { padding: 0.45rem 0.8rem; border: 1px solid var(--border-strong, var(--border)); border-radius: 6px;
-      background: var(--surface-2, var(--surface)); color: var(--text); cursor: pointer; }
+    .cap-badge { display: inline-block; padding: 0.15rem 0.45rem; border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: 600; border: 1px solid var(--border); background: var(--surface-2); }
+    .muted-dash { color: var(--faint); }
+    .card h3.sub { font-size: var(--text-md); margin: var(--space-4) 0 var(--space-2); }
+    .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: var(--space-2); }
+    .chip { background: var(--brand-soft); color: var(--brand); }
+    .chip button { border: none; background: none; color: inherit; cursor: pointer; font-size: 0.95rem; line-height: 1; padding: 0 0.15rem; }
+    .repo-search { display: flex; gap: var(--space-2); align-items: center; margin-bottom: var(--space-2); }
+    .repo-list { max-height: 220px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-2); }
+    .table-wrap { padding: 0; box-shadow: none; }
+    .tbl .input { min-width: 180px; }
+    .checklist { margin: 0 0 var(--space-3) 1.2rem; }
+    .chk { display: flex; margin: var(--space-2) 0; cursor: pointer; }
+    .chk.compact-chk { margin: 0; font-size: var(--text-sm); }
+    .chk.danger-chk { color: var(--danger); font-size: var(--text-sm); }
     .hidden-input { display: none; }
-    .foot { display: flex; align-items: center; gap: 1rem; margin-top: 1.5rem; }
-    .foot .btn-primary { padding: 0.6rem 1.2rem; }
-    .updated { color: var(--faint); font-size: 0.8rem; }
-    .banner { margin-bottom: 1rem; }
-  `]
+    .foot { position: sticky; bottom: 0; z-index: 3; display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap;
+      margin: var(--space-5) calc(-1 * var(--space-5)) calc(-1 * var(--space-5)); padding: var(--space-3) var(--space-5);
+      border-top: 1px solid var(--border); background: var(--surface); border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+    .dirty { color: var(--warning); font-size: var(--text-sm); font-weight: 600; }
+    .updated { color: var(--faint); font-size: var(--text-sm); }
+    .load-fail { display: grid; justify-items: center; gap: var(--space-3); text-align: center; }
+    @media (max-width: 600px) {
+      .set-wrap { padding: var(--space-2); }
+      .card { padding: var(--space-4); }
+      .foot { margin: var(--space-4) calc(-1 * var(--space-4)) calc(-1 * var(--space-4)); padding: var(--space-3) var(--space-4); }
+    }
+`]
 })
 export class SettingsComponent implements OnInit {
   private api = inject(SettingsService);
   private config = inject(ConfigService);
   private packages = inject(PackageInventoryService);
   private route = inject(ActivatedRoute);
+  protected readonly i18n = inject(I18nService);
+  protected readonly sessionFields = SESSION_FIELDS;
+  protected readonly securityFields = SECURITY_FIELDS;
 
   readonly model = signal<SettingsView | null>(null);
   readonly websites = signal<WebsiteLinkView[]>([]);
@@ -513,7 +543,14 @@ export class SettingsComponent implements OnInit {
   aiKeyInputs: Record<string, string> = {};
   clearAiIds = new Set<string>();
   webAuthnOriginsInput = '';
-  readonly activeTab = signal<'general' | 'storage' | 'integrations'>('general');
+  readonly activeTab = signal<SettingsTab>('general');
+  /** `label` is a translation key, resolved in the template so it follows a language switch. */
+  readonly tabs: ReadonlyArray<{ id: SettingsTab; label: string }> = [
+    { id: 'general', label: 'admin.settings.tab.general' },
+    { id: 'storage', label: 'admin.settings.tab.storage' },
+    { id: 'integrations', label: 'admin.settings.tab.integrations' },
+  ];
+  readonly reposFailed = signal(false);
   readonly connectingGitHub = signal(false);
 
   /** Repository picker for the Packages scan. `selectedRepos` is what gets saved; `repoResults` is
@@ -524,7 +561,7 @@ export class SettingsComponent implements OnInit {
   repoQuery = '';
   readonly loading = signal(true);
   readonly busy = signal(false);
-  readonly message = signal<string | null>(null);
+  readonly message = signal<UiMessage | null>(null);
   readonly ok = signal(false);
 
   ngOnInit(): void {
@@ -536,12 +573,49 @@ export class SettingsComponent implements OnInit {
     this.reload();
 
     const githubResult = this.route.snapshot.queryParamMap.get('github');
-    if (githubResult === 'connected') { this.ok.set(true); this.message.set('Connected to GitHub.'); }
-    else if (githubResult === 'error') { this.ok.set(false); this.message.set('Could not connect to GitHub. Check the Client ID/Secret and try again.'); }
+    if (githubResult === 'connected') { this.ok.set(true); this.message.set(msgKey('admin.settings.msg.githubConnected')); }
+    else if (githubResult === 'error') { this.ok.set(false); this.message.set(msgKey('admin.settings.msg.githubFailed')); }
   }
 
-  setTab(tab: 'general' | 'storage' | 'integrations'): void {
+  setTab(tab: SettingsTab): void {
     this.activeTab.set(tab);
+  }
+
+  /** WAI-ARIA tabs pattern: arrows/Home/End move between tabs and move focus with the selection. */
+  onTabKey(event: KeyboardEvent): void {
+    const ids = this.tabs.map(t => t.id);
+    const i = ids.indexOf(this.activeTab());
+    let next = -1;
+    if (event.key === 'ArrowRight') next = (i + 1) % ids.length;
+    else if (event.key === 'ArrowLeft') next = (i - 1 + ids.length) % ids.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = ids.length - 1;
+    if (next < 0) return;
+    event.preventDefault();
+    this.setTab(ids[next]);
+    document.getElementById('set-tab-' + ids[next])?.focus();
+  }
+
+  /** A message in the active language: a translation key, or the API's own text as sent. */
+  say(m: UiMessage | null): string {
+    if (!m) return '';
+    return m.text ?? this.i18n.t(m.key ?? '', m.params);
+  }
+
+  /** Date/time in the active language. */
+  dt(value: string | Date | null | undefined): string {
+    return formatDateTime(value, this.i18n.locale(), 'medium');
+  }
+
+  outOfRange(value: unknown, min: number, max: number): boolean {
+    const n = Number(value);
+    return value === null || value === '' || !Number.isInteger(n) || n < min || n > max;
+  }
+
+  /** Origins that aren't a bare `https://host[:port]` — flagged, not blocked; the server has the final say. */
+  invalidOrigins(): string[] {
+    return this.webAuthnOriginsInput.split(/\r?\n/).map(o => o.trim()).filter(Boolean)
+      .filter(o => !/^https:\/\/[^\s/?#]+$/i.test(o));
   }
 
   toggleClearAiKey(providerId: string): void {
@@ -583,9 +657,10 @@ export class SettingsComponent implements OnInit {
 
   searchRepos(): void {
     this.reposLoading.set(true);
+    this.reposFailed.set(false);
     this.packages.repositories(this.repoQuery.trim()).subscribe({
       next: repos => { this.repoResults.set(repos); this.reposLoading.set(false); },
-      error: () => { this.repoResults.set([]); this.reposLoading.set(false); },
+      error: () => { this.repoResults.set([]); this.reposLoading.set(false); this.reposFailed.set(true); },
     });
   }
 
@@ -593,7 +668,7 @@ export class SettingsComponent implements OnInit {
     this.connectingGitHub.set(true);
     this.api.startGitHubOAuth().subscribe({
       next: res => { window.location.href = res.authorizeUrl; },
-      error: (err: HttpErrorResponse) => { this.connectingGitHub.set(false); this.fail(err, 'Could not start the GitHub connection.'); },
+      error: (err: HttpErrorResponse) => { this.connectingGitHub.set(false); this.fail(err, 'admin.settings.err.githubStart'); },
     });
   }
 
@@ -613,14 +688,22 @@ export class SettingsComponent implements OnInit {
       },
       error: (err: HttpErrorResponse) => {
         this.loading.set(false);
-        this.fail(err, 'Could not load settings.');
+        this.fail(err, 'admin.settings.err.load');
       },
     });
   }
 
-  save(): void {
+  save(form?: NgForm): void {
     const m = this.model();
     if (!m) return;
+    const bad = NUMBER_FIELDS.some(f => this.outOfRange(m[f.key], f.min, f.max));
+    if (bad) {
+      this.ok.set(false);
+      // The offending field may be on another tab; jump there so its inline message is visible.
+      if (this.activeTab() !== 'general') this.setTab('general');
+      this.message.set(msgKey('admin.settings.err.outOfRange'));
+      return;
+    }
     this.busy.set(true);
     this.message.set(null);
     this.api.update(this.toUpdateRequest(m)).subscribe({
@@ -631,12 +714,13 @@ export class SettingsComponent implements OnInit {
         this.webAuthnOriginsInput = s.webAuthnOrigins.join('\n');
         this.clearSecretDrafts();
         this.config.refresh(); // Propagate launcher/branding changes to the cached central config.
+        form?.form.markAsPristine();
         this.ok.set(true);
-        this.message.set(s.webAuthnOriginsPendingRestart
-          ? 'Settings saved. Restart the identity provider for passkey origin changes to take effect.'
-          : 'Settings saved.');
+        this.message.set(msgKey(s.webAuthnOriginsPendingRestart
+          ? 'admin.settings.msg.savedRestart'
+          : 'admin.settings.msg.saved'));
       },
-      error: (err: HttpErrorResponse) => { this.busy.set(false); this.fail(err, 'Could not save settings.'); },
+      error: (err: HttpErrorResponse) => { this.busy.set(false); this.fail(err, 'admin.settings.err.save'); },
     });
   }
 
@@ -665,7 +749,7 @@ export class SettingsComponent implements OnInit {
     URL.revokeObjectURL(link.href);
 
     this.ok.set(true);
-    this.message.set('Config exported.');
+    this.message.set(msgKey('admin.settings.msg.exported'));
   }
 
   async importConfig(event: Event): Promise<void> {
@@ -680,7 +764,7 @@ export class SettingsComponent implements OnInit {
       const raw = JSON.parse(text) as SettingsImportPayload;
 
       const current = this.model();
-      if (!current) throw new Error('Settings are not loaded yet.');
+      if (!current) throw new Error(this.i18n.t('admin.settings.err.notLoaded'));
 
       const merged: SettingsView = {
         ...current,
@@ -701,10 +785,15 @@ export class SettingsComponent implements OnInit {
       this.config.refresh();
 
       this.ok.set(true);
-      this.message.set('Config imported.');
+      this.message.set(msgKey('admin.settings.msg.imported'));
     } catch (err) {
       this.ok.set(false);
-      this.message.set(err instanceof Error ? err.message : 'Could not import config.');
+      // A JSON syntax error's message is the engine's English, so name the failure in our own words.
+      this.message.set(err instanceof HttpErrorResponse
+        ? msgFromError(err.error?.error, 'admin.settings.err.import')
+        : err instanceof SyntaxError
+          ? msgKey('admin.settings.err.importJson')
+          : err instanceof Error ? { text: err.message } : msgKey('admin.settings.err.import'));
     } finally {
       this.busy.set(false);
       input.value = '';
@@ -818,8 +907,9 @@ export class SettingsComponent implements OnInit {
     this.clearAiIds.clear();
   }
 
-  private fail(err: HttpErrorResponse, fallback: string): void {
+  /** Shows the API's own message when it sent one, otherwise the fallback key. */
+  private fail(err: HttpErrorResponse, fallbackKey: string): void {
     this.ok.set(false);
-    this.message.set(typeof err.error?.error === 'string' ? err.error.error : fallback);
+    this.message.set(msgFromError(err.error?.error, fallbackKey));
   }
 }
