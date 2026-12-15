@@ -9,15 +9,18 @@ import { Subject, interval, switchMap, throttleTime } from 'rxjs';
 import { AuthService } from '../../core/services/auth.service';
 import { VisitorChatService } from '../../core/services/visitor-chat.service';
 import { LoadingStateComponent } from '../../shared/loading-state.component';
+import { I18nService } from '../../core/services/i18n.service';
+import { LocaleFormat } from '../inbox/locale-format';
 import {
   VisitorChatMessageView, VisitorChatSessionView, VisitorChatStatus, VisitorChatThread,
 } from '../../core/models/visitor-chat.models';
 
+/** `label` is a translation key. */
 const FILTERS: { key: VisitorChatStatus | 'all'; label: string }[] = [
-  { key: 'open', label: 'Open' },
-  { key: 'all', label: 'All' },
-  { key: 'closed', label: 'Closed' },
-  { key: 'blocked', label: 'Blocked' },
+  { key: 'open', label: 'admin.visitorChat.status.open' },
+  { key: 'all', label: 'admin.common.all' },
+  { key: 'closed', label: 'admin.visitorChat.status.closed' },
+  { key: 'blocked', label: 'admin.visitorChat.status.blocked' },
 ];
 
 /** How often the queue and the open conversation refresh, in milliseconds. */
@@ -41,18 +44,18 @@ const THREAD_POLL_MS = 3_000;
     <div class="page">
       <header class="head">
         <div>
-          <h1 class="page-title">Visitor chat</h1>
+          <h1 class="page-title">{{ t('admin.visitorChat.title') }}</h1>
           <p class="subtitle">
-            People chatting from the public sites.
-            @if (waiting() > 0) { <strong class="waiting">{{ waiting() }} waiting</strong> · }
-            {{ onlineCount() }} online now
-            @if (stale()) { · <span class="stale" role="status">Reconnecting…</span> }
+            {{ t('admin.visitorChat.subtitle') }}
+            @if (waiting() > 0) { <strong class="waiting">{{ t('admin.visitorChat.waiting', { count: fmt.number(waiting()) }) }}</strong> · }
+            {{ t('admin.visitorChat.onlineNow', { count: fmt.number(onlineCount()) }) }}
+            @if (stale()) { · <span class="stale" role="status">{{ t('admin.common.reconnecting') }}</span> }
           </p>
         </div>
-        <div class="tabs" role="group" aria-label="Filter conversations">
+        <div class="tabs" role="group" [attr.aria-label]="t('admin.visitorChat.filter')">
           @for (f of filters; track f.key) {
             <button type="button" class="tab" [class.on]="filter() === f.key" [attr.aria-pressed]="filter() === f.key"
-                    (click)="setFilter(f.key)">{{ f.label }}</button>
+                    (click)="setFilter(f.key)">{{ t(f.label) }}</button>
           }
         </div>
       </header>
@@ -60,111 +63,111 @@ const THREAD_POLL_MS = 3_000;
       @if (error(); as msg) {
         <div class="banner" role="alert">
           <span class="grow">⚠️ {{ msg }}</span>
-          @if (loadFailed()) { <button type="button" class="btn-sm btn-secondary" (click)="load()">Retry</button> }
-          <button type="button" class="icon-btn" aria-label="Dismiss message" (click)="error.set(null)">✕</button>
+          @if (loadFailed()) { <button type="button" class="btn-sm btn-secondary" (click)="load()">{{ t('common.actions.retry') }}</button> }
+          <button type="button" class="icon-btn" [attr.aria-label]="t('admin.common.dismissMessage')" (click)="error.set(null)">✕</button>
         </div>
       }
 
       <div class="grid" [class.reading]="!!active()">
-        <section class="col list" aria-label="Conversations" [attr.aria-busy]="loading()">
+        <section class="col list" [attr.aria-label]="t('admin.visitorChat.conversations')" [attr.aria-busy]="loading()">
           @for (s of sessions(); track s.id) {
             <button type="button" class="row" [class.on]="s.id === active()?.id" [class.unread]="s.unreadForStaff > 0"
                     [attr.aria-current]="s.id === active()?.id ? 'true' : null" (click)="open(s)">
               <span class="row-top">
                 <span class="who">
                   <span class="dot" [class.live]="s.visitorOnline" aria-hidden="true"></span>
-                  <span class="truncate">{{ s.displayName || 'Visitor' }}</span>
-                  <span class="sr-only">{{ s.visitorOnline ? '(online)' : '(offline)' }}</span>
+                  <span class="truncate">{{ s.displayName || t('admin.visitorChat.visitor') }}</span>
+                  <span class="sr-only">({{ t(s.visitorOnline ? 'admin.common.online' : 'admin.common.offline') }})</span>
                 </span>
-                <span class="when">{{ s.lastMessageAt | date:'d MMM, HH:mm' }}</span>
+                <span class="when">{{ fmt.date(s.lastMessageAt, 'dayMonthTime') }}</span>
               </span>
               <span class="preview">
-                @if (s.visitorTyping) { <em>typing…</em> } @else { {{ s.lastMessagePreview }} }
+                @if (s.visitorTyping) { <em>{{ t('admin.common.typing') }}</em> } @else { {{ s.lastMessagePreview }} }
               </span>
               <span class="row-tags">
                 <span class="badge neutral">{{ s.source }}</span>
-                @if (s.status !== 'open') { <span class="badge" [class.danger]="s.status === 'blocked'" [class.warn]="s.status !== 'blocked'">{{ s.status }}</span> }
-                @if (s.unreadForStaff > 0) { <span class="badge count">{{ s.unreadForStaff }} new</span> }
+                @if (s.status !== 'open') { <span class="badge" [class.danger]="s.status === 'blocked'" [class.warn]="s.status !== 'blocked'">{{ statusLabel(s.status) }}</span> }
+                @if (s.unreadForStaff > 0) { <span class="badge count">{{ t('admin.visitorChat.newCount', { count: fmt.number(s.unreadForStaff) }) }}</span> }
               </span>
             </button>
           }
           @if (!sessions().length && !loading() && !loadFailed()) {
             <div class="empty">
               <span class="empty-icon" aria-hidden="true">🙋</span>
-              <span>{{ filter() === 'open' ? 'No open conversations. New chats show up here automatically.' : 'No conversations here.' }}</span>
+              <span>{{ t(filter() === 'open' ? 'admin.visitorChat.emptyOpen' : 'admin.visitorChat.empty') }}</span>
             </div>
           }
           @if (loading() && !sessions().length) {
             <div class="pad">
-              <app-loading-state mode="list" [count]="4" [compact]="true" title="Loading visitor queue…" />
+              <app-loading-state mode="list" [count]="4" [compact]="true" [title]="t('admin.visitorChat.loading')" />
             </div>
           }
         </section>
 
-        <section class="col detail" aria-label="Conversation">
+        <section class="col detail" [attr.aria-label]="t('admin.visitorChat.conversation')">
           @if (active(); as s) {
             <header class="d-head">
-              <button type="button" class="btn-ghost btn-sm back" (click)="closeDetail()">← All conversations</button>
+              <button type="button" class="btn-ghost btn-sm back" (click)="closeDetail()">← {{ t('admin.visitorChat.allConversations') }}</button>
               <div class="d-who">
                 <h2>
                   <span class="dot" [class.live]="s.visitorOnline" aria-hidden="true"></span>
-                  {{ s.displayName || 'Visitor' }}
-                  <span class="sr-only">{{ s.visitorOnline ? '(online)' : '(offline)' }}</span>
+                  {{ s.displayName || t('admin.visitorChat.visitor') }}
+                  <span class="sr-only">({{ t(s.visitorOnline ? 'admin.common.online' : 'admin.common.offline') }})</span>
                 </h2>
                 @if (s.email) { <a class="email" [href]="'mailto:' + s.email">{{ s.email }}</a> }
-                <span class="muted small">from {{ s.source }} · started {{ s.createdAt | date:'d MMM, HH:mm' }}</span>
+                <span class="muted small">{{ t('admin.visitorChat.fromStarted', { source: s.source, date: fmt.date(s.createdAt, 'dayMonthTime') }) }}</span>
               </div>
               @if (isAdmin()) {
                 <div class="d-ops">
                   @if (s.status === 'open') {
-                    <button type="button" class="btn secondary xs" [disabled]="busy()" (click)="setStatus(s, 'closed')">Close</button>
+                    <button type="button" class="btn secondary xs" [disabled]="busy()" (click)="setStatus(s, 'closed')">{{ t('common.actions.close') }}</button>
                   } @else {
-                    <button type="button" class="btn secondary xs" [disabled]="busy()" (click)="setStatus(s, 'open')">Reopen</button>
+                    <button type="button" class="btn secondary xs" [disabled]="busy()" (click)="setStatus(s, 'open')">{{ t('admin.visitorChat.reopen') }}</button>
                   }
                   @if (s.status !== 'blocked') {
-                    <button type="button" class="btn secondary xs" [disabled]="busy()" (click)="setStatus(s, 'blocked')">Block</button>
+                    <button type="button" class="btn secondary xs" [disabled]="busy()" (click)="setStatus(s, 'blocked')">{{ t('admin.visitorChat.block') }}</button>
                   }
-                  <button type="button" class="btn danger xs" [disabled]="busy()" (click)="remove(s)">Delete</button>
+                  <button type="button" class="btn danger xs" [disabled]="busy()" (click)="remove(s)">{{ t('common.actions.delete') }}</button>
                 </div>
               }
             </header>
 
-            <div class="thread" #thread role="log" aria-live="polite" aria-label="Messages">
+            <div class="thread" #thread role="log" aria-live="polite" [attr.aria-label]="t('admin.contact.messages')">
               @for (m of messages(); track m.id) {
                 <div class="bubble" [class.out]="m.author === 'staff'">
-                  <span class="sr-only">{{ m.author === 'staff' ? (m.staffName || 'Staff') : (s.displayName || 'Visitor') }}:</span>
+                  <span class="sr-only">{{ m.author === 'staff' ? (m.staffName || t('admin.visitorChat.staff')) : (s.displayName || t('admin.visitorChat.visitor')) }}:</span>
                   <span class="body">{{ m.body }}</span>
                   <span class="time">
                     @if (m.author === 'staff' && m.staffName) { {{ m.staffName }} · }
-                    {{ m.sentAt | date:'d MMM, HH:mm' }}
+                    {{ fmt.date(m.sentAt, 'dayMonthTime') }}
                   </span>
                 </div>
               } @empty {
-                <p class="muted small center">{{ threadLoading() ? 'Loading conversation…' : 'No messages yet.' }}</p>
+                <p class="muted small center">{{ t(threadLoading() ? 'admin.visitorChat.loadingConversation' : 'admin.contact.emptyAll') }}</p>
               }
               @if (s.visitorTyping) {
                 <div class="bubble typing">
-                  <span class="body"><em>{{ s.displayName || 'Visitor' }} is typing…</em></span>
+                  <span class="body"><em>{{ t('admin.common.isTyping', { name: s.displayName || t('admin.visitorChat.visitor') }) }}</em></span>
                 </div>
               }
             </div>
 
             @if (s.status === 'blocked') {
-              <p class="note">This visitor is blocked — they can't send anything, and replies won't reach them.</p>
+              <p class="note">{{ t('admin.visitorChat.blockedNote') }}</p>
             } @else {
               <form class="composer" (ngSubmit)="send(s)">
-                <label for="vc-draft" class="sr-only">Reply to {{ s.displayName || 'visitor' }}</label>
+                <label for="vc-draft" class="sr-only">{{ t('admin.contact.replyTo', { name: s.displayName || t('admin.visitorChat.visitor') }) }}</label>
                 <textarea id="vc-draft" class="input" rows="2" [(ngModel)]="draft" name="draft"
                           (ngModelChange)="onTyping(s)" (keydown.enter)="onEnter($any($event), s)"
-                          placeholder="Reply — they see it in the chat bubble on the site…"></textarea>
-                <button class="btn primary sm" type="submit" [class.btn-spin]="busy()" [disabled]="!draft.trim() || busy()">Send</button>
+                          [placeholder]="t('admin.visitorChat.replyPlaceholder')"></textarea>
+                <button class="btn primary sm" type="submit" [class.btn-spin]="busy()" [disabled]="!draft.trim() || busy()">{{ t('common.actions.send') }}</button>
               </form>
-              <p class="hint keys"><kbd>Enter</kbd> sends · <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line</p>
+              <p class="hint keys"><kbd>Enter</kbd> {{ t('admin.common.keys.enterSends') }} · <kbd>Shift</kbd>+<kbd>Enter</kbd> {{ t('admin.common.keys.newLine') }}</p>
             }
           } @else {
             <div class="empty">
               <span class="empty-icon" aria-hidden="true">💬</span>
-              <span>Pick a conversation to read and answer it.</span>
+              <span>{{ t('admin.visitorChat.selectHint') }}</span>
             </div>
           }
         </section>
@@ -247,6 +250,10 @@ const THREAD_POLL_MS = 3_000;
 })
 export class VisitorChatComponent implements OnInit {
   private api = inject(VisitorChatService);
+  private readonly i18n = inject(I18nService);
+  /** Template shorthand; a method call (not a pure pipe) so a language switch re-renders in place. */
+  protected readonly t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
+  protected readonly fmt = new LocaleFormat(this.i18n);
   private auth = inject(AuthService);
   private destroyRef = inject(DestroyRef);
 
@@ -276,6 +283,10 @@ export class VisitorChatComponent implements OnInit {
   private readonly typing$ = new Subject<string>();
 
   isAdmin(): boolean { return this.auth.hasRole('Admin'); }
+
+  statusLabel(status: string): string {
+    return ['open', 'closed', 'blocked'].includes(status) ? this.t('admin.visitorChat.status.' + status) : status;
+  }
 
   ngOnInit(): void {
     this.load();
@@ -340,7 +351,7 @@ export class VisitorChatComponent implements OnInit {
         done?.();
         if (silent) { this.stale.set(true); return; }
         this.loadFailed.set(true);
-        this.error.set('Could not load the visitor queue.');
+        this.error.set(this.t('admin.visitorChat.err.load'));
       },
     });
   }
@@ -353,7 +364,7 @@ export class VisitorChatComponent implements OnInit {
     this.threadLoading.set(true);
     this.api.open(session.id).subscribe({
       next: thread => { this.threadLoading.set(false); this.apply(thread, true); },
-      error: () => { this.threadLoading.set(false); this.error.set('Could not open that conversation.'); },
+      error: () => { this.threadLoading.set(false); this.error.set(this.t('admin.visitorChat.err.open')); },
     });
   }
 
@@ -397,7 +408,7 @@ export class VisitorChatComponent implements OnInit {
       },
       error: (e: HttpErrorResponse) => {
         this.busy.set(false);
-        this.error.set(e.error?.error ?? 'Could not send that reply.');
+        this.error.set(e.error?.error ?? this.t('admin.visitorChat.err.send'));
       },
     });
   }
@@ -407,20 +418,20 @@ export class VisitorChatComponent implements OnInit {
   }
 
   setStatus(session: VisitorChatSessionView, status: VisitorChatStatus): void {
-    if (status === 'blocked' && !confirm('Block this visitor? They will not be able to send anything else.')) return;
+    if (status === 'blocked' && !confirm(this.t('admin.visitorChat.confirmBlock'))) return;
     this.busy.set(true);
     this.api.setStatus(session.id, status).subscribe({
       next: () => { this.busy.set(false); this.load(); },
-      error: () => { this.busy.set(false); this.error.set('Could not update that conversation.'); },
+      error: () => { this.busy.set(false); this.error.set(this.t('admin.visitorChat.err.status')); },
     });
   }
 
   remove(session: VisitorChatSessionView): void {
-    if (!confirm('Delete this conversation and everything in it? This cannot be undone.')) return;
+    if (!confirm(this.t('admin.visitorChat.confirmDelete'))) return;
     this.busy.set(true);
     this.api.remove(session.id).subscribe({
       next: () => { this.busy.set(false); this.closeDetail(); this.load(); },
-      error: () => { this.busy.set(false); this.error.set('Could not delete that conversation.'); },
+      error: () => { this.busy.set(false); this.error.set(this.t('admin.visitorChat.err.delete')); },
     });
   }
 }

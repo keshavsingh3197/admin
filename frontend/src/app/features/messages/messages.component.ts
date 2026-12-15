@@ -14,6 +14,8 @@ import {
   Attachment, ChatVisibility, Conversation, ConversationMember, DirectoryUser, Message, PresenceState,
 } from '../../core/models/chat.models';
 import { CallMedia, CallSummary } from '../../core/models/call.models';
+import { I18nService } from '../../core/services/i18n.service';
+import { LocaleFormat } from '../inbox/locale-format';
 
 @Component({
   selector: 'app-messages',
@@ -23,32 +25,32 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
   template: `
     <div class="chat" [class.reading]="!!active()">
       <!-- Left: conversation list -->
-      <aside class="side" aria-label="Conversations">
+      <aside class="side" [attr.aria-label]="t('admin.visitorChat.conversations')">
         <div class="side-head">
-          <h1>Messages</h1>
-          <div class="vis-toggle" role="group" aria-label="Who can find you in the chat directory"
-               title="Who can find you when searching the chat directory">
+          <h1>{{ t('admin.contact.messages') }}</h1>
+          <div class="vis-toggle" role="group" [attr.aria-label]="t('admin.messages.visibilityAria')"
+               [title]="t('admin.messages.visibilityTitle')">
             <button type="button" class="vis-btn" [class.active]="visibility() === 'everyone'" [attr.aria-pressed]="visibility() === 'everyone'"
-                    (click)="setVisibility('everyone')"><span aria-hidden="true">🌐</span> Everyone</button>
+                    (click)="setVisibility('everyone')"><span aria-hidden="true">🌐</span> {{ t('admin.messages.everyone') }}</button>
             <button type="button" class="vis-btn" [class.active]="visibility() === 'family'" [attr.aria-pressed]="visibility() === 'family'"
-                    (click)="setVisibility('family')"><span aria-hidden="true">👪</span> Family</button>
+                    (click)="setVisibility('family')"><span aria-hidden="true">👪</span> {{ t('admin.notes.category.family') }}</button>
           </div>
           <div class="side-actions">
-            <button type="button" class="btn primary sm" (click)="openDirectory($event)">＋ New chat</button>
-            <button type="button" class="btn secondary sm" (click)="openGroupBuilder($event)" title="Create a group"><span aria-hidden="true">👪</span> Group</button>
+            <button type="button" class="btn primary sm" (click)="openDirectory($event)">＋ {{ t('admin.messages.newChat') }}</button>
+            <button type="button" class="btn secondary sm" (click)="openGroupBuilder($event)" [title]="t('admin.messages.createGroup')"><span aria-hidden="true">👪</span> {{ t('admin.messages.group') }}</button>
           </div>
         </div>
 
         @if (requests().length) {
           <div class="reqs">
-            <div class="reqs-title">Chat requests</div>
+            <div class="reqs-title">{{ t('admin.messages.requests') }}</div>
             @for (c of requests(); track c.id) {
               <div class="chat-req">
                 <span class="who"><span class="dot" [class]="presenceOf(c)" aria-hidden="true"></span>{{ c.partnerName }}</span>
                 <div class="req-actions">
-                  <button type="button" class="btn primary xs" (click)="accept(c)" [attr.aria-label]="'Accept chat from ' + c.partnerName">Accept</button>
-                  <button type="button" class="btn secondary xs" (click)="decline(c)" [attr.aria-label]="'Decline chat from ' + c.partnerName">Decline</button>
-                  <button type="button" class="btn danger xs" (click)="block(c)" [attr.aria-label]="'Block ' + c.partnerName">Block</button>
+                  <button type="button" class="btn primary xs" (click)="accept(c)" [attr.aria-label]="t('admin.messages.acceptFrom', { name: c.partnerName })">{{ t('admin.messages.accept') }}</button>
+                  <button type="button" class="btn secondary xs" (click)="decline(c)" [attr.aria-label]="t('admin.messages.declineFrom', { name: c.partnerName })">{{ t('admin.call.decline') }}</button>
+                  <button type="button" class="btn danger xs" (click)="block(c)" [attr.aria-label]="t('admin.messages.blockNamed', { name: c.partnerName })">{{ t('admin.visitorChat.block') }}</button>
                 </div>
               </div>
             }
@@ -62,53 +64,53 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
               <span class="dot" [class]="presenceOf(c)" aria-hidden="true"></span>
               <span class="conv-main">
                 <span class="conv-top"><span class="conv-name">{{ c.isGroup ? '👪 ' : '' }}{{ c.partnerName }}</span>
-                  @if (!c.isGroup) { <span class="sr-only">({{ presenceOf(c) }})</span> }
-                  @if (c.unreadCount) { <span class="unread" aria-hidden="true">{{ c.unreadCount }}</span><span class="sr-only">, {{ c.unreadCount }} unread</span> }</span>
-                <span class="conv-prev">{{ c.status === 'pending' && c.isInitiator ? 'Request sent…' : (c.lastMessagePreview || 'No messages yet') }}</span>
+                  @if (!c.isGroup) { <span class="sr-only">({{ presenceLabel(presenceOf(c)) }})</span> }
+                  @if (c.unreadCount) { <span class="unread" aria-hidden="true">{{ c.unreadCount }}</span><span class="sr-only">, {{ t('admin.contact.unreadCount', { count: fmt.number(c.unreadCount) }) }}</span> }</span>
+                <span class="conv-prev">{{ c.status === 'pending' && c.isInitiator ? t('admin.messages.requestSent') : (c.lastMessagePreview || t('admin.messages.noMessagesYet')) }}</span>
               </span>
             </button>
           }
           @if (listLoading() && !conversations().length) {
-            <div class="pad sk-list" role="status"><span class="sr-only">Loading conversations…</span>
+            <div class="pad sk-list" role="status"><span class="sr-only">{{ t('admin.moderation.loadingConversations') }}</span>
               @for (i of [1, 2, 3, 4]; track i) { <div class="skeleton sk"></div> }
             </div>
           } @else if (!threads().length && !requests().length) {
             <div class="empty"><span class="empty-ico" aria-hidden="true">💬</span>
-              <span>No conversations yet.</span>
-              <button type="button" class="btn primary sm" (click)="openDirectory($event)">Start a chat</button>
+              <span>{{ t('admin.messages.noConversations') }}</span>
+              <button type="button" class="btn primary sm" (click)="openDirectory($event)">{{ t('admin.messages.startChat') }}</button>
             </div>
           }
         </div>
       </aside>
 
       <!-- Right: active thread -->
-      <section class="thread-pane" aria-label="Conversation">
+      <section class="thread-pane" [attr.aria-label]="t('admin.visitorChat.conversation')">
         @if (active(); as a) {
           <header class="t-head">
-            <button type="button" class="icon-btn back" (click)="closeConversation()" aria-label="Back to conversations">←</button>
+            <button type="button" class="icon-btn back" (click)="closeConversation()" [attr.aria-label]="t('admin.messages.backToConversations')">←</button>
             <span class="who"><span class="dot" [class]="presenceOf(a)" aria-hidden="true"></span>
               <h2 class="t-name">{{ a.isGroup ? '👪 ' : '' }}{{ a.partnerName }}</h2>
               @if (a.isGroup) {
                 <button class="pstate link" type="button" (click)="membersOpen.set(!membersOpen())"
-                        [attr.aria-expanded]="membersOpen()" title="Group members">{{ a.participants?.length ?? 0 }} members</button>
+                        [attr.aria-expanded]="membersOpen()" [title]="t('admin.messages.groupMembers')">{{ t('admin.messages.membersCount', { count: fmt.number(a.participants?.length ?? 0) }) }}</button>
               } @else {
-                <span class="pstate">{{ presenceOf(a) }}</span>
+                <span class="pstate">{{ presenceLabel(presenceOf(a)) }}</span>
               }</span>
             <span class="t-tools">
               @if (a.status === 'accepted') {
                 <button type="button" class="btn primary xs" [disabled]="calls.busy()" (click)="startCall(a)"
-                        [attr.aria-label]="'Start an audio call with ' + a.partnerName" title="Start an audio call"><span aria-hidden="true">📞</span> Call</button>
+                        [attr.aria-label]="t('admin.messages.audioCallWith', { name: a.partnerName })" [title]="t('admin.messages.audioCall')"><span aria-hidden="true">📞</span> {{ t('admin.moderation.call') }}</button>
                 <button type="button" class="btn primary xs" [disabled]="calls.busy()" (click)="startCall(a, 'video')"
-                        [attr.aria-label]="'Start a video call with ' + a.partnerName" title="Start a video call"><span aria-hidden="true">📹</span> Video</button>
+                        [attr.aria-label]="t('admin.messages.videoCallWith', { name: a.partnerName })" [title]="t('admin.messages.videoCall')"><span aria-hidden="true">📹</span> {{ t('admin.meetings.video') }}</button>
               }
               @if (a.isGroup) {
                 @if (isOwner(a)) {
-                  <button type="button" class="btn secondary xs" (click)="renameGroup(a)">Rename</button>
+                  <button type="button" class="btn secondary xs" (click)="renameGroup(a)">{{ t('admin.messages.rename') }}</button>
                 }
-                <button type="button" class="btn danger xs" (click)="leaveGroup(a)">Leave</button>
+                <button type="button" class="btn danger xs" (click)="leaveGroup(a)">{{ t('admin.call.leave') }}</button>
               } @else {
-                <button type="button" class="btn secondary xs" (click)="block(a)">Block</button>
-                <button type="button" class="btn danger xs" (click)="reportSpam(a)">Report spam</button>
+                <button type="button" class="btn secondary xs" (click)="block(a)">{{ t('admin.visitorChat.block') }}</button>
+                <button type="button" class="btn danger xs" (click)="reportSpam(a)">{{ t('admin.messages.reportSpam') }}</button>
               }
             </span>
           </header>
@@ -118,20 +120,20 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
               @for (m of a.participants ?? []; track m.id) {
                 <span class="member">
                   <span class="dot" [class]="chat.presence()[m.id] ?? m.presence" aria-hidden="true"></span>{{ m.displayName }}
-                  @if (m.isOwner) { <em class="tag">host</em> }
+                  @if (m.isOwner) { <em class="tag">{{ t('admin.call.host') }}</em> }
                   @if (isOwner(a) && !m.isOwner) {
-                    <button class="mini-btn" type="button" (click)="removeMember(a, m)" title="Remove"
-                            [attr.aria-label]="'Remove ' + m.displayName + ' from the group'">✕</button>
+                    <button class="mini-btn" type="button" (click)="removeMember(a, m)" [title]="t('admin.messages.remove')"
+                            [attr.aria-label]="t('admin.messages.removeFromGroup', { name: m.displayName })">✕</button>
                   }
                 </span>
               }
-              <button type="button" class="btn secondary xs" (click)="openAddMembers(a, $event)">＋ Add people</button>
+              <button type="button" class="btn secondary xs" (click)="openAddMembers(a, $event)">＋ {{ t('admin.messages.addPeople') }}</button>
             </div>
           }
 
-          <div class="thread" #thread role="log" aria-label="Messages" [attr.aria-busy]="threadLoading()">
-            @if (threadLoading() && !messages().length) { <p class="muted center" role="status">Loading messages…</p> }
-            @else if (!messages().length) { <p class="muted center">No messages yet — say hello.</p> }
+          <div class="thread" #thread role="log" [attr.aria-label]="t('admin.contact.messages')" [attr.aria-busy]="threadLoading()">
+            @if (threadLoading() && !messages().length) { <p class="muted center" role="status">{{ t('admin.moderation.loadingMessages') }}</p> }
+            @else if (!messages().length) { <p class="muted center">{{ t('admin.messages.sayHello') }}</p> }
             @for (m of messages(); track m.id) {
               @if (m.systemKind) {
                 <div class="system-row"><span class="system">{{ m.body }}</span></div>
@@ -141,7 +143,7 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
                   @if (a.isGroup && !isMine(m) && m.senderName) {
                     <span class="sender">{{ m.senderName }}</span>
                   }
-                  @if (m.deleted) { <em class="deleted">message removed</em> }
+                  @if (m.deleted) { <em class="deleted">{{ t('admin.messages.messageRemoved') }}</em> }
                   @else if (m.call; as c) {
                     <span class="call-line">{{ callIcon(c) }} {{ callText(m, c) }}</span>
                     @if (c.participants?.length) {
@@ -153,11 +155,11 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
                     }
                   }
                   @else {
-                    @if (m.forwarded) { <span class="fwd-tag">↪ Forwarded</span> }
+                    @if (m.forwarded) { <span class="fwd-tag">↪ {{ t('admin.messages.forwarded') }}</span> }
                     @if (m.body) { <span class="body">{{ m.body }}</span> }
                     @if (m.attachment; as att) {
                       @if (isImage(att)) {
-                        <button type="button" class="att-img-btn" (click)="downloadAttachment(m)" [attr.aria-label]="'Download ' + att.fileName">
+                        <button type="button" class="att-img-btn" (click)="downloadAttachment(m)" [attr.aria-label]="t('admin.messages.downloadNamed', { name: att.fileName })">
                           <img class="att-img" [src]="mediaUrl(m)" alt="{{ att.fileName }}" loading="lazy" decoding="async" /></button>
                       } @else if (isAudio(att)) {
                         <audio class="att-audio" [src]="mediaUrl(m)" preload="metadata" controls></audio>
@@ -167,16 +169,16 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
                         <button type="button" class="attach" (click)="downloadAttachment(m)"><span aria-hidden="true">📎</span> {{ att.fileName }}</button>
                       }
                       <div class="msg-tools">
-                        <button class="mini-btn" type="button" (click)="openForward(m, $event)" title="Forward" aria-label="Forward this message">↪</button>
-                        <button class="mini-btn" type="button" (click)="shareAttachment(m)" title="Copy share link" aria-label="Copy a share link for this attachment">🔗</button>
+                        <button class="mini-btn" type="button" (click)="openForward(m, $event)" [title]="t('admin.messages.forward')" [attr.aria-label]="t('admin.messages.forwardAria')">↪</button>
+                        <button class="mini-btn" type="button" (click)="shareAttachment(m)" [title]="t('admin.messages.copyShareLink')" [attr.aria-label]="t('admin.messages.copyShareLinkAria')">🔗</button>
                       </div>
                     } @else {
                       <div class="msg-tools">
-                        <button class="mini-btn" type="button" (click)="openForward(m, $event)" title="Forward" aria-label="Forward this message">↪</button>
+                        <button class="mini-btn" type="button" (click)="openForward(m, $event)" [title]="t('admin.messages.forward')" [attr.aria-label]="t('admin.messages.forwardAria')">↪</button>
                       </div>
                     }
                   }
-                  <span class="time">{{ m.sentAt | date:'shortTime' }}@if (isMine(m)) { <span class="rcpt" [attr.aria-label]="m.readAt ? 'Read' : 'Sent'">{{ m.readAt ? '✓✓' : '✓' }}</span> }</span>
+                  <span class="time">{{ fmt.date(m.sentAt, 'time') }}@if (isMine(m)) { <span class="rcpt" [attr.aria-label]="t(m.readAt ? 'admin.messages.read' : 'admin.messages.sent')">{{ m.readAt ? '✓✓' : '✓' }}</span> }</span>
                 </div>
               </div>
               }
@@ -187,34 +189,34 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
           </div>
 
           @if (a.status === 'declined') {
-            <div class="closed" role="status">This conversation is closed.</div>
+            <div class="closed" role="status">{{ t('admin.messages.closed') }}</div>
           } @else if (a.status === 'pending' && !a.isInitiator) {
             <div class="accept-bar">
-              <span>{{ a.partnerName }} wants to chat.</span>
-              <button type="button" class="btn primary xs" (click)="accept(a)">Accept</button>
-              <button type="button" class="btn secondary xs" (click)="decline(a)">Decline</button>
-              <button type="button" class="btn danger xs" (click)="block(a)">Block</button>
+              <span>{{ t('admin.messages.wantsToChat', { name: a.partnerName }) }}</span>
+              <button type="button" class="btn primary xs" (click)="accept(a)">{{ t('admin.messages.accept') }}</button>
+              <button type="button" class="btn secondary xs" (click)="decline(a)">{{ t('admin.call.decline') }}</button>
+              <button type="button" class="btn danger xs" (click)="block(a)">{{ t('admin.visitorChat.block') }}</button>
             </div>
           } @else {
             <form class="composer" (ngSubmit)="sendMessage()">
               @if (file()) { <span class="file-chip"><span aria-hidden="true">📎</span> {{ file()!.name }}
-                <button type="button" (click)="clearFile()" [attr.aria-label]="'Remove attachment ' + file()!.name">✕</button></span> }
-              <button type="button" class="icon-btn" (click)="attach.click()" title="Attach a file or video" aria-label="Attach a file or video">📎</button>
+                <button type="button" (click)="clearFile()" [attr.aria-label]="t('admin.messages.removeAttachment', { name: file()!.name })">✕</button></span> }
+              <button type="button" class="icon-btn" (click)="attach.click()" [title]="t('admin.messages.attach')" [attr.aria-label]="t('admin.messages.attach')">📎</button>
               <input #attach type="file" hidden (change)="onFile($event)">
               <button type="button" class="icon-btn" [class.recording]="recording()" (click)="toggleVoice()"
-                      [attr.aria-pressed]="recording()" [attr.aria-label]="recording() ? 'Stop recording and send' : 'Record a voice message'"
-                      [title]="recording() ? 'Stop recording and send' : 'Record a voice message'">{{ recording() ? '⏹️' : '🎙️' }}</button>
-              @if (recording()) { <span class="rec-label" role="status">Recording…</span> }
-              <input class="input" placeholder="Type a message…" [(ngModel)]="draft" name="draft"
-                     [attr.aria-label]="'Message ' + a.partnerName" autocomplete="off" (ngModelChange)="onDraftChanged()" />
-              <button class="btn primary" type="submit" [class.btn-spin]="sending()" [disabled]="(!draft.trim() && !file()) || sending()">Send</button>
+                      [attr.aria-pressed]="recording()" [attr.aria-label]="t(recording() ? 'admin.messages.stopRecording' : 'admin.messages.recordVoice')"
+                      [title]="t(recording() ? 'admin.messages.stopRecording' : 'admin.messages.recordVoice')">{{ recording() ? '⏹️' : '🎙️' }}</button>
+              @if (recording()) { <span class="rec-label" role="status">{{ t('admin.messages.recording') }}</span> }
+              <input class="input" [placeholder]="t('admin.messages.typePlaceholder')" [(ngModel)]="draft" name="draft"
+                     [attr.aria-label]="t('admin.messages.messageTo', { name: a.partnerName })" autocomplete="off" (ngModelChange)="onDraftChanged()" />
+              <button class="btn primary" type="submit" [class.btn-spin]="sending()" [disabled]="(!draft.trim() && !file()) || sending()">{{ t('common.actions.send') }}</button>
             </form>
           }
         } @else {
           <div class="placeholder">
             <span class="empty-ico" aria-hidden="true">💬</span>
-            <p>Select a conversation, or start a new one.</p>
-            @if (!chat.connected()) { <p class="muted sm" role="status">Connecting…</p> }
+            <p>{{ t('admin.messages.selectHint') }}</p>
+            @if (!chat.connected()) { <p class="muted sm" role="status">{{ t('admin.call.connecting') }}</p> }
           </div>
         }
       </section>
@@ -222,8 +224,8 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
 
     @if (error(); as msg) {
       <div class="toast" role="alert"><span>{{ msg }}</span>
-        @if (listFailed()) { <button type="button" class="toast-btn" (click)="retryList()">Retry</button> }
-        <button type="button" class="toast-btn" aria-label="Dismiss message" (click)="error.set(null)">✕</button></div>
+        @if (listFailed()) { <button type="button" class="toast-btn" (click)="retryList()">{{ t('common.actions.retry') }}</button> }
+        <button type="button" class="toast-btn" [attr.aria-label]="t('admin.common.dismissMessage')" (click)="error.set(null)">✕</button></div>
     }
     @if (notice()) { <div class="toast info" role="status">{{ notice() }}</div> }
 
@@ -231,17 +233,17 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
     @if (directoryOpen()) {
       <div class="overlay" (click)="closeDirectory()">
         <div class="panel" role="dialog" aria-modal="true" aria-labelledby="dir-title" (click)="$event.stopPropagation()">
-          <header class="p-head"><h2 class="p-title" id="dir-title">Start a chat</h2>
-            <button #dialogClose type="button" class="icon-btn" (click)="closeDirectory()" aria-label="Close">✕</button></header>
+          <header class="p-head"><h2 class="p-title" id="dir-title">{{ t('admin.messages.startChat') }}</h2>
+            <button #dialogClose type="button" class="icon-btn" (click)="closeDirectory()" [attr.aria-label]="t('common.actions.close')">✕</button></header>
           <div class="p-body">
             @for (u of directory(); track u.id) {
               <button type="button" class="dir-row" (click)="startChat(u)">
                 <span class="dot" [class]="u.presence" aria-hidden="true"></span>{{ u.displayName }}
-                <span class="sr-only">({{ u.presence }})</span>
+                <span class="sr-only">({{ presenceLabel(u.presence) }})</span>
               </button>
             }
-            @if (directoryLoading()) { <p class="muted pad" role="status">Loading people…</p> }
-            @else if (!directory().length) { <p class="muted pad">No one else to chat with.</p> }
+            @if (directoryLoading()) { <p class="muted pad" role="status">{{ t('admin.messages.loadingPeople') }}</p> }
+            @else if (!directory().length) { <p class="muted pad">{{ t('admin.messages.noOneToChat') }}</p> }
           </div>
         </div>
       </div>
@@ -252,17 +254,17 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
       <div class="overlay" (click)="closeGroupBuilder()">
         <div class="panel" role="dialog" aria-modal="true" aria-labelledby="grp-title" (click)="$event.stopPropagation()">
           <header class="p-head">
-            <h2 class="p-title" id="grp-title">{{ mode === 'create' ? 'New group' : 'Add people' }}</h2>
-            <button #dialogClose type="button" class="icon-btn" (click)="closeGroupBuilder()" aria-label="Close">✕</button>
+            <h2 class="p-title" id="grp-title">{{ t(mode === 'create' ? 'admin.messages.newGroup' : 'admin.messages.addPeople') }}</h2>
+            <button #dialogClose type="button" class="icon-btn" (click)="closeGroupBuilder()" [attr.aria-label]="t('common.actions.close')">✕</button>
           </header>
           <div class="p-body">
             @if (mode === 'create') {
               <div class="pad">
-                <label class="f-label" for="grp-name">Group name <span class="req" aria-hidden="true">*</span></label>
-                <input id="grp-name" class="input wide" placeholder="e.g. Family" [(ngModel)]="groupTitle" name="groupTitle" maxlength="80" required />
+                <label class="f-label" for="grp-name">{{ t('admin.messages.groupName') }} <span class="req" aria-hidden="true">*</span></label>
+                <input id="grp-name" class="input wide" [placeholder]="t('admin.messages.groupNamePlaceholder')" [(ngModel)]="groupTitle" name="groupTitle" maxlength="80" required />
               </div>
             }
-            <div role="group" [attr.aria-label]="mode === 'create' ? 'Members' : 'People to add'">
+            <div role="group" [attr.aria-label]="t(mode === 'create' ? 'admin.messages.members' : 'admin.messages.peopleToAdd')">
               @for (u of directory(); track u.id) {
                 <button type="button" class="dir-row" (click)="togglePick(u)" [attr.aria-pressed]="picked().includes(u.id)">
                   <span class="pick" [class.on]="picked().includes(u.id)" aria-hidden="true">{{ picked().includes(u.id) ? '☑' : '☐' }}</span>
@@ -270,14 +272,14 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
                 </button>
               }
             </div>
-            @if (directoryLoading()) { <p class="muted pad" role="status">Loading people…</p> }
-            @else if (!directory().length) { <p class="muted pad">Nobody else to add.</p> }
+            @if (directoryLoading()) { <p class="muted pad" role="status">{{ t('admin.messages.loadingPeople') }}</p> }
+            @else if (!directory().length) { <p class="muted pad">{{ t('admin.messages.nobodyToAdd') }}</p> }
           </div>
           <footer class="p-foot">
-            <span class="muted sm" aria-live="polite">{{ picked().length }} selected</span>
+            <span class="muted sm" aria-live="polite">{{ t('admin.common.selectedCount', { count: fmt.number(picked().length) }) }}</span>
             <button type="button" class="btn primary sm" [class.btn-spin]="groupBusy()"
                     [disabled]="!picked().length || (mode === 'create' && !groupTitle.trim()) || groupBusy()"
-                    (click)="submitGroup()">{{ mode === 'create' ? 'Create group' : 'Add' }}</button>
+                    (click)="submitGroup()">{{ t(mode === 'create' ? 'admin.messages.createGroupBtn' : 'common.actions.add') }}</button>
           </footer>
         </div>
       </div>
@@ -286,15 +288,15 @@ import { CallMedia, CallSummary } from '../../core/models/call.models';
     @if (forwardTarget(); as fm) {
       <div class="overlay" (click)="closeForward()">
         <div class="panel" role="dialog" aria-modal="true" aria-labelledby="fwd-title" (click)="$event.stopPropagation()">
-          <header class="p-head"><h2 class="p-title" id="fwd-title">Forward to…</h2>
-            <button #dialogClose type="button" class="icon-btn" (click)="closeForward()" aria-label="Close">✕</button></header>
+          <header class="p-head"><h2 class="p-title" id="fwd-title">{{ t('admin.messages.forwardTo') }}</h2>
+            <button #dialogClose type="button" class="icon-btn" (click)="closeForward()" [attr.aria-label]="t('common.actions.close')">✕</button></header>
           <div class="p-body">
             @for (c of threads(); track c.id) {
               <button type="button" class="dir-row" (click)="forwardTo(c)">
                 <span class="dot" [class]="presenceOf(c)" aria-hidden="true"></span>{{ c.partnerName }}
               </button>
             }
-            @if (!threads().length) { <p class="muted pad">No other conversations to forward to.</p> }
+            @if (!threads().length) { <p class="muted pad">{{ t('admin.messages.noForwardTargets') }}</p> }
           </div>
         </div>
       </div>
@@ -421,6 +423,10 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
   calls = inject(CallService);
   private auth = inject(AuthService);
   private usersApi = inject(UsersService);
+  private readonly i18n = inject(I18nService);
+  /** Template shorthand; a method call (not a pure pipe) so a language switch re-renders in place. */
+  protected readonly t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
+  protected readonly fmt = new LocaleFormat(this.i18n);
   @ViewChild('thread') threadEl?: ElementRef<HTMLElement>;
 
   conversations = signal<Conversation[]>([]);
@@ -491,6 +497,10 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
   }
 
   isMine(m: Message): boolean { return m.senderUserId === this.myId(); }
+
+  presenceLabel(state: string): string {
+    return ['online', 'idle', 'offline'].includes(state) ? this.t('admin.messages.presence.' + state) : state;
+  }
 
   /**
    * Starts a call in this conversation — the other person for a 1:1 thread, everyone for a group. Group
@@ -575,7 +585,7 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
       this.groupBusy.set(true);
       this.chat.createGroup(title, members).subscribe({
         next: c => { this.groupBusy.set(false); this.closeGroupBuilder(); this.loadConversations(); this.activeId.set(c.id); this.messages.set([]); },
-        error: (e: HttpErrorResponse) => { this.groupBusy.set(false); this.error.set(e.error?.error ?? 'Could not create the group.'); },
+        error: (e: HttpErrorResponse) => { this.groupBusy.set(false); this.error.set(e.error?.error ?? this.t('admin.messages.err.createGroup')); },
       });
       return;
     }
@@ -585,32 +595,32 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
     this.groupBusy.set(true);
     this.chat.addMembers(active.id, members).subscribe({
       next: () => { this.groupBusy.set(false); this.closeGroupBuilder(); this.loadConversations(); },
-      error: (e: HttpErrorResponse) => { this.groupBusy.set(false); this.error.set(e.error?.error ?? 'Could not add them.'); },
+      error: (e: HttpErrorResponse) => { this.groupBusy.set(false); this.error.set(e.error?.error ?? this.t('admin.meetings.err.add')); },
     });
   }
 
   removeMember(c: Conversation, m: ConversationMember): void {
-    if (!confirm(`Remove ${m.displayName} from ${c.partnerName}?`)) return;
+    if (!confirm(this.t('admin.messages.confirmRemove', { name: m.displayName, group: c.partnerName }))) return;
     this.chat.removeMember(c.id, m.id).subscribe({
       next: () => this.loadConversations(),
-      error: (e: HttpErrorResponse) => this.error.set(e.error?.error ?? 'Could not remove them.'),
+      error: (e: HttpErrorResponse) => this.error.set(e.error?.error ?? this.t('admin.messages.err.remove')),
     });
   }
 
   leaveGroup(c: Conversation): void {
-    if (!confirm(`Leave ${c.partnerName}?`)) return;
+    if (!confirm(this.t('admin.messages.confirmLeave', { group: c.partnerName }))) return;
     this.chat.removeMember(c.id, this.myId()).subscribe({
       next: () => { this.activeId.set(null); this.messages.set([]); this.loadConversations(); },
-      error: (e: HttpErrorResponse) => this.error.set(e.error?.error ?? 'Could not leave the group.'),
+      error: (e: HttpErrorResponse) => this.error.set(e.error?.error ?? this.t('admin.messages.err.leave')),
     });
   }
 
   renameGroup(c: Conversation): void {
-    const title = prompt('Group name', c.partnerName)?.trim();
+    const title = prompt(this.t('admin.messages.groupName'), c.partnerName)?.trim();
     if (!title || title === c.partnerName) return;
     this.chat.renameGroup(c.id, title).subscribe({
       next: () => this.loadConversations(),
-      error: (e: HttpErrorResponse) => this.error.set(e.error?.error ?? 'Could not rename the group.'),
+      error: (e: HttpErrorResponse) => this.error.set(e.error?.error ?? this.t('admin.messages.err.rename')),
     });
   }
 
@@ -618,7 +628,7 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
     this.directoryLoading.set(true);
     this.chat.directory().subscribe({
       next: d => { this.directoryLoading.set(false); this.directory.set(exclude ? d.filter(u => !exclude.has(u.id)) : d); },
-      error: () => { this.directoryLoading.set(false); this.error.set('Could not load the directory.'); },
+      error: () => { this.directoryLoading.set(false); this.error.set(this.t('admin.messages.err.directory')); },
     });
   }
 
@@ -633,12 +643,12 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
 
   callText(m: Message, c: CallSummary): string {
     const outgoing = this.isMine(m);
-    const kind = c.media === 'video' ? 'Video' : 'Audio';
+    const video = c.media === 'video';
     switch (c.outcome) {
-      case 'completed': return `${kind} call · ${formatDuration(c.durationSeconds)}`;
-      case 'declined': return outgoing ? 'Call declined' : 'You declined the call';
-      case 'failed': return 'Call failed to connect';
-      default: return outgoing ? 'No answer' : `Missed ${kind.toLowerCase()} call`;
+      case 'completed': return `${this.t(video ? 'admin.messages.videoCallShort' : 'admin.messages.audioCallShort')} · ${formatDuration(c.durationSeconds)}`;
+      case 'declined': return this.t(outgoing ? 'admin.messages.callDeclined' : 'admin.messages.youDeclined');
+      case 'failed': return this.t('admin.messages.callFailed');
+      default: return outgoing ? this.t('admin.messages.noAnswer') : this.t(video ? 'admin.messages.missedVideo' : 'admin.messages.missedAudio');
     }
   }
 
@@ -646,7 +656,7 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
     this.listFailed.set(false);
     this.chat.conversations().subscribe({
       next: cs => { this.conversations.set(cs); this.listLoading.set(false); },
-      error: () => { this.listLoading.set(false); this.listFailed.set(true); this.error.set('Could not load conversations.'); },
+      error: () => { this.listLoading.set(false); this.listFailed.set(true); this.error.set(this.t('admin.moderation.err.conversations')); },
     });
   }
 
@@ -656,7 +666,7 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
     this.threadLoading.set(true);
     this.chat.messages(c.id).subscribe({
       next: ms => { this.threadLoading.set(false); this.messages.set(ms); this.shouldScroll = true; this.ensureMediaUrls(ms); },
-      error: () => { this.threadLoading.set(false); this.error.set('Could not load this conversation.'); },
+      error: () => { this.threadLoading.set(false); this.error.set(this.t('admin.messages.err.conversation')); },
     });
     if (c.unreadCount) this.chat.markRead(c.id).subscribe({ next: () => this.loadConversations(), error: () => {} });
   }
@@ -688,9 +698,9 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
         : conversation.partnerName)
       .filter((name): name is string => !!name);
 
-    if (names.length === 0) return 'Someone is typing…';
-    if (names.length === 1) return `${names[0]} is typing…`;
-    return `${names.length} people are typing…`;
+    if (names.length === 0) return this.t('admin.messages.someoneTyping');
+    if (names.length === 1) return this.t('admin.common.isTyping', { name: names[0] });
+    return this.t('admin.messages.peopleTyping', { count: this.fmt.number(names.length) });
   }
 
   /**
@@ -729,7 +739,7 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
         this.shouldScroll = true;
         this.ensureMediaUrls([m]);
       },
-      error: (e: HttpErrorResponse) => { this.sending.set(false); this.error.set(e.error?.error ?? 'Could not send the message.'); },
+      error: (e: HttpErrorResponse) => { this.sending.set(false); this.error.set(e.error?.error ?? this.t('admin.messages.err.send')); },
     });
   }
 
@@ -739,18 +749,18 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
   accept(c: Conversation): void { this.act(this.chat.accept(c.id), c.id); }
   decline(c: Conversation): void { this.act(this.chat.decline(c.id)); }
   block(c: Conversation): void {
-    if (!confirm(`Block ${c.partnerName}? They won't be able to message you.`)) return;
+    if (!confirm(this.t('admin.messages.confirmBlock', { name: c.partnerName }))) return;
     this.act(this.chat.block(c.id));
   }
   reportSpam(c: Conversation): void {
-    if (!confirm(`Report ${c.partnerName} for spam and block them?`)) return;
+    if (!confirm(this.t('admin.messages.confirmSpam', { name: c.partnerName }))) return;
     this.act(this.chat.reportSpam(c.id));
   }
 
   private act(obs: Observable<void>, openAfter: string | null = null): void {
     obs.subscribe({
       next: () => { this.loadConversations(); if (openAfter) this.activeId.set(openAfter); },
-      error: (e: HttpErrorResponse) => this.error.set(e.error?.error ?? 'Action failed.'),
+      error: (e: HttpErrorResponse) => this.error.set(e.error?.error ?? this.t('admin.messages.err.action')),
     });
   }
 
@@ -765,7 +775,7 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
     this.returnFocus = null;
     this.chat.start(u.id).subscribe({
       next: c => { this.loadConversations(); this.activeId.set(c.id); this.messages.set([]); },
-      error: (e: HttpErrorResponse) => this.error.set(e.error?.error ?? 'Could not start the chat.'),
+      error: (e: HttpErrorResponse) => this.error.set(e.error?.error ?? this.t('admin.messages.err.start')),
     });
   }
 
@@ -778,7 +788,7 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
         a.href = url; a.download = m.attachment!.fileName; a.click();
         URL.revokeObjectURL(url);
       },
-      error: () => this.error.set('Could not download the attachment.'),
+      error: () => this.error.set(this.t('admin.messages.err.download')),
     });
   }
 
@@ -786,7 +796,7 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
     if (this.visibility() === v) return;
     this.usersApi.updateChatVisibility(v).subscribe({
       next: () => this.visibility.set(v),
-      error: () => this.error.set('Could not update your visibility.'),
+      error: () => this.error.set(this.t('admin.messages.err.visibility')),
     });
   }
 
@@ -831,7 +841,7 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
       recorder.start();
       this.recording.set(true);
     } catch {
-      this.error.set('Microphone access was denied or is unavailable.');
+      this.error.set(this.t('admin.messages.err.mic'));
     }
   }
 
@@ -844,7 +854,7 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
         this.shouldScroll = true;
         this.ensureMediaUrls([m]);
       },
-      error: (e: HttpErrorResponse) => this.error.set(e.error?.error ?? 'Could not send the voice message.'),
+      error: (e: HttpErrorResponse) => this.error.set(e.error?.error ?? this.t('admin.messages.err.voice')),
     });
   }
 
@@ -859,11 +869,11 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
     this.closeForward();
     this.chat.forward(m.id, c.id).subscribe({
       next: () => {
-        this.notice.set(`Forwarded to ${c.partnerName}.`);
+        this.notice.set(this.t('admin.messages.forwardedTo', { name: c.partnerName }));
         setTimeout(() => this.notice.set(null), 3000);
         if (c.id === this.activeId()) this.openConversation(c);
       },
-      error: (e: HttpErrorResponse) => this.error.set(e.error?.error ?? 'Could not forward the message.'),
+      error: (e: HttpErrorResponse) => this.error.set(e.error?.error ?? this.t('admin.messages.err.forward')),
     });
   }
 
@@ -872,10 +882,10 @@ export class MessagesComponent implements AfterViewChecked, OnDestroy {
       next: link => {
         const url = this.chat.shareLinkUrl(link.token);
         navigator.clipboard?.writeText(url).catch(() => {});
-        this.notice.set('Share link copied — expires ' + new Date(link.expiresAt).toLocaleDateString());
+        this.notice.set(this.t('admin.messages.shareCopied', { date: this.fmt.date(link.expiresAt, 'date') }));
         setTimeout(() => this.notice.set(null), 4000);
       },
-      error: (e: HttpErrorResponse) => this.error.set(e.error?.error ?? 'Could not create a share link.'),
+      error: (e: HttpErrorResponse) => this.error.set(e.error?.error ?? this.t('admin.messages.err.share')),
     });
   }
 }

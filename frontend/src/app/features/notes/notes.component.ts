@@ -1,8 +1,10 @@
-import { ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService, Note } from '../../core/services/api.service';
 import { LoadingStateComponent } from '../../shared/loading-state.component';
+import { I18nService } from '../../core/services/i18n.service';
+import { LocaleFormat } from '../inbox/locale-format';
 
 type Category = 'general' | 'family' | 'finance' | 'work';
 
@@ -16,27 +18,27 @@ const CATEGORIES: Category[] = ['general', 'family', 'finance', 'work'];
     <div class="notes">
       <header class="notes-header">
         <div>
-          <h1 class="page-title"><span aria-hidden="true">📝</span> Notes</h1>
-          <p class="subtitle">{{ notes().length }} note{{ notes().length === 1 ? '' : 's' }} in your workspace</p>
+          <h1 class="page-title"><span aria-hidden="true">📝</span> {{ t('admin.nav.notes') }}</h1>
+          <p class="subtitle">{{ t(notes().length === 1 ? 'admin.notes.countOne' : 'admin.notes.countMany', { count: fmt.number(notes().length) }) }}</p>
         </div>
-        <button class="btn-primary" type="button" (click)="openForm($event)">+ New note</button>
+        <button class="btn-primary" type="button" (click)="openForm($event)">+ {{ t('admin.notes.new') }}</button>
       </header>
 
       @if (notes().length > 0) {
         <div class="toolbar">
-          <label class="sr-only" for="notes-search">Search notes</label>
-          <input id="notes-search" class="input search" type="search" placeholder="🔍 Search notes…"
+          <label class="sr-only" for="notes-search">{{ t('admin.notes.search') }}</label>
+          <input id="notes-search" class="input search" type="search" [placeholder]="'🔍 ' + t('admin.notes.searchPlaceholder')"
                  [(ngModel)]="search" (ngModelChange)="page.set(1)" />
-          <div class="chips" role="group" aria-label="Filter by category">
+          <div class="chips" role="group" [attr.aria-label]="t('admin.notes.filterCategory')">
             <button class="chip" type="button" [class.active]="categoryFilter() === 'all'" [attr.aria-pressed]="categoryFilter() === 'all'"
-                    (click)="selectCategory('all')">All <span class="n">{{ notes().length }}</span></button>
+                    (click)="selectCategory('all')">{{ t('admin.common.all') }} <span class="n">{{ notes().length }}</span></button>
             @for (c of categories; track c) {
               <button class="chip" type="button" [class.active]="categoryFilter() === c" [attr.aria-pressed]="categoryFilter() === c"
-                      (click)="selectCategory(c)">{{ c }} <span class="n">{{ categoryCount(c) }}</span></button>
+                      (click)="selectCategory(c)">{{ categoryLabel(c) }} <span class="n">{{ categoryCount(c) }}</span></button>
             }
           </div>
-          <select class="input sort" [(ngModel)]="sortOrder" (ngModelChange)="page.set(1)" aria-label="Sort notes">
-            <option value="updated">Recently updated</option><option value="created">Recently created</option><option value="title">Title A–Z</option>
+          <select class="input sort" [(ngModel)]="sortOrder" (ngModelChange)="page.set(1)" [attr.aria-label]="t('admin.notes.sort')">
+            <option value="updated">{{ t('admin.notes.sort.updated') }}</option><option value="created">{{ t('admin.notes.sort.created') }}</option><option value="title">{{ t('admin.notes.sort.title') }}</option>
           </select>
         </div>
       }
@@ -44,54 +46,54 @@ const CATEGORIES: Category[] = ['general', 'family', 'finance', 'work'];
       @if (errorMessage()) {
         <div class="banner" role="alert">
           <span class="grow">⚠️ {{ errorMessage() }}</span>
-          <button class="btn-sm btn-secondary" type="button" (click)="loadNotes()">Retry</button>
+          <button class="btn-sm btn-secondary" type="button" (click)="loadNotes()">{{ t('common.actions.retry') }}</button>
         </div>
       }
       <p class="sr-only" aria-live="polite">{{ liveStatus() }}</p>
 
       @if (loading()) {
-        <app-loading-state mode="cards" [count]="4" title="Loading notes…" />
+        <app-loading-state mode="cards" [count]="4" [title]="t('admin.notes.loading')" />
       } @else if (notes().length === 0 && !errorMessage()) {
         <div class="empty card">
           <span class="empty-icon" aria-hidden="true">🗒️</span>
-          <strong>No notes yet</strong>
-          <p>Jot down anything you want to keep — family plans, finance reminders, work to-dos.</p>
-          <button class="btn-primary" type="button" (click)="openForm($event)">+ New note</button>
+          <strong>{{ t('admin.notes.empty') }}</strong>
+          <p>{{ t('admin.notes.emptyHint') }}</p>
+          <button class="btn-primary" type="button" (click)="openForm($event)">+ {{ t('admin.notes.new') }}</button>
         </div>
       } @else if (notes().length > 0 && filteredNotes().length === 0) {
         <div class="empty">
-          <span>No notes match your search or filter.</span>
-          <button class="btn-sm btn-secondary" type="button" (click)="clearFilters()">Clear filters</button>
+          <span>{{ t('admin.notes.noMatch') }}</span>
+          <button class="btn-sm btn-secondary" type="button" (click)="clearFilters()">{{ t('admin.common.clearFilters') }}</button>
         </div>
       } @else if (notes().length > 0) {
-        <p class="sr-only" aria-live="polite">{{ filteredNotes().length }} notes shown</p>
+        <p class="sr-only" aria-live="polite">{{ t('admin.notes.shown', { count: filteredNotes().length }) }}</p>
         <div class="notes-grid">
           @for (note of pagedNotes(); track note.id) {
             <article class="note-card" [attr.aria-labelledby]="'note-' + note.id">
               <div class="note-meta">
-                <span class="badge" [ngClass]="tone(note.category)">{{ note.category }}</span>
-                <small class="updated" [title]="'Updated ' + (note.updatedAt | date:'medium')">{{ note.updatedAt | date:'d MMM y, HH:mm' }}</small>
+                <span class="badge" [ngClass]="tone(note.category)">{{ categoryLabel(note.category) }}</span>
+                <small class="updated" [title]="t('admin.notes.updatedAt', { date: fmt.date(note.updatedAt, 'medium') })">{{ fmt.date(note.updatedAt, 'dateTime') }}</small>
               </div>
               <h2 class="note-title" [id]="'note-' + note.id">{{ note.title }}</h2>
               <p class="content" [class.expanded]="expandedId() === note.id" [id]="'note-body-' + note.id">{{ note.content }}</p>
               <div class="note-actions">
                 <button class="text-btn" type="button" (click)="toggleExpanded(note.id!)"
                         [attr.aria-expanded]="expandedId() === note.id" [attr.aria-controls]="'note-body-' + note.id">
-                  {{ expandedId() === note.id ? 'Show less' : 'Read note' }}
+                  {{ t(expandedId() === note.id ? 'admin.notes.showLess' : 'admin.notes.read') }}
                 </button>
-                <button class="icon-btn" type="button" (click)="edit(note, $event)" title="Edit"
-                        [attr.aria-label]="'Edit ' + note.title">✏️</button>
-                <button class="icon-btn danger" type="button" (click)="delete(note)" title="Delete"
-                        [disabled]="deletingId() === note.id" [attr.aria-label]="'Delete ' + note.title">🗑️</button>
+                <button class="icon-btn" type="button" (click)="edit(note, $event)" [title]="t('common.actions.edit')"
+                        [attr.aria-label]="t('admin.common.editItem', { name: note.title })">✏️</button>
+                <button class="icon-btn danger" type="button" (click)="delete(note)" [title]="t('common.actions.delete')"
+                        [disabled]="deletingId() === note.id" [attr.aria-label]="t('admin.common.deleteItem', { name: note.title })">🗑️</button>
               </div>
             </article>
           }
         </div>
         @if (pageCount() > 1) {
-          <nav class="pagination" aria-label="Notes pages">
-            <button class="btn-secondary btn-sm" type="button" [disabled]="page() === 1" (click)="page.set(page() - 1)">← Previous</button>
-            <span aria-live="polite">Page {{ page() }} of {{ pageCount() }}</span>
-            <button class="btn-secondary btn-sm" type="button" [disabled]="page() === pageCount()" (click)="page.set(page() + 1)">Next →</button>
+          <nav class="pagination" [attr.aria-label]="t('admin.notes.pages')">
+            <button class="btn-secondary btn-sm" type="button" [disabled]="page() === 1" (click)="page.set(page() - 1)">← {{ t('admin.common.previous') }}</button>
+            <span aria-live="polite">{{ t('admin.common.pageOf', { page: fmt.number(page()), total: fmt.number(pageCount()) }) }}</span>
+            <button class="btn-secondary btn-sm" type="button" [disabled]="page() === pageCount()" (click)="page.set(page() + 1)">{{ t('admin.common.next') }} →</button>
           </nav>
         }
       }
@@ -100,36 +102,36 @@ const CATEGORIES: Category[] = ['general', 'family', 'finance', 'work'];
         <div class="scrim" (click)="cancelForm()">
           <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="note-dialog-title"
                (click)="$event.stopPropagation()" (keydown.escape)="cancelForm()">
-            <h2 id="note-dialog-title">{{ editingNote ? 'Edit note' : 'New note' }}</h2>
+            <h2 id="note-dialog-title">{{ t(editingNote ? 'admin.notes.edit' : 'admin.notes.new') }}</h2>
             <form (ngSubmit)="save()" novalidate>
               <div class="field-row">
                 <div class="field grow">
-                  <label class="field-label" for="note-title">Title <span class="req" aria-hidden="true">*</span></label>
+                  <label class="field-label" for="note-title">{{ t('admin.common.title') }} <span class="req" aria-hidden="true">*</span></label>
                   <input #firstField id="note-title" name="title" class="input" required maxlength="200" [(ngModel)]="form.title"
                          [attr.aria-invalid]="submitted() && !form.title.trim()" [attr.aria-describedby]="submitted() && !form.title.trim() ? 'note-title-err' : null" />
-                  @if (submitted() && !form.title.trim()) { <p id="note-title-err" class="field-err">Give the note a title.</p> }
+                  @if (submitted() && !form.title.trim()) { <p id="note-title-err" class="field-err">{{ t('admin.notes.titleRequired') }}</p> }
                 </div>
                 <div class="field">
-                  <label class="field-label" for="note-cat">Category</label>
+                  <label class="field-label" for="note-cat">{{ t('admin.common.category') }}</label>
                   <select id="note-cat" name="category" class="input cat-select" [(ngModel)]="form.category">
-                    @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+                    @for (c of categories; track c) { <option [value]="c">{{ categoryLabel(c) }}</option> }
                   </select>
                 </div>
               </div>
               <div class="field">
-                <label class="field-label" for="note-content">Content <span class="req" aria-hidden="true">*</span></label>
+                <label class="field-label" for="note-content">{{ t('admin.notes.content') }} <span class="req" aria-hidden="true">*</span></label>
                 <textarea id="note-content" name="content" class="input" rows="8" required [(ngModel)]="form.content"
                           (keydown.control.enter)="save()" (keydown.meta.enter)="save()"
                           [attr.aria-invalid]="submitted() && !form.content.trim()" aria-describedby="note-content-hint"></textarea>
                 <p id="note-content-hint" class="hint" [class.field-err]="submitted() && !form.content.trim()">
-                  {{ submitted() && !form.content.trim() ? 'Write something in the note.' : form.content.length + ' characters · Ctrl+Enter saves' }}
+                  {{ submitted() && !form.content.trim() ? t('admin.notes.contentRequired') : t('admin.notes.charsHint', { count: fmt.number(form.content.length) }) }}
                 </p>
               </div>
               @if (formError()) { <p class="banner" role="alert">{{ formError() }}</p> }
               <div class="form-actions">
-                <button class="btn-secondary" type="button" [disabled]="saving()" (click)="cancelForm()">Cancel</button>
+                <button class="btn-secondary" type="button" [disabled]="saving()" (click)="cancelForm()">{{ t('common.actions.cancel') }}</button>
                 <button class="btn-primary" type="submit" [class.btn-spin]="saving()" [disabled]="saving()">
-                  {{ saving() ? 'Saving…' : (editingNote ? 'Save changes' : 'Create note') }}
+                  {{ t(saving() ? 'admin.common.saving' : (editingNote ? 'admin.common.saveChanges' : 'admin.notes.create')) }}
                 </button>
               </div>
             </form>
@@ -207,6 +209,14 @@ const CATEGORIES: Category[] = ['general', 'family', 'finance', 'work'];
 })
 export class NotesComponent implements OnInit {
   readonly categories = CATEGORIES;
+  private readonly i18n = inject(I18nService);
+  /** Template shorthand; a method call (not a pure pipe) so a language switch re-renders in place. */
+  protected readonly t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
+  protected readonly fmt = new LocaleFormat(this.i18n);
+
+  categoryLabel(category: string): string {
+    return (CATEGORIES as string[]).includes(category) ? this.t('admin.notes.category.' + category) : category;
+  }
 
   notes = signal<Note[]>([]);
   loading = signal(false);
@@ -261,7 +271,7 @@ export class NotesComponent implements OnInit {
     this.api.getNotes().subscribe({
       next: (data) => { this.notes.set(data); this.loading.set(false); },
       error: () => {
-        this.errorMessage.set('Failed to load notes. Please try again.');
+        this.errorMessage.set(this.t('admin.notes.err.load'));
         this.loading.set(false);
       }
     });
@@ -334,29 +344,29 @@ export class NotesComponent implements OnInit {
     if (this.editingNote?.id) {
       const id = this.editingNote.id;
       this.api.updateNote(id, this.form).subscribe({
-        next: () => { this.notes.update((notes) => notes.map((note) => note.id === id ? { ...note, ...this.form, updatedAt: new Date().toISOString() } : note)); this.saving.set(false); this.liveStatus.set('Note saved.'); this.closeDialog(); },
-        error: () => { this.saving.set(false); this.formError.set('Failed to update note. Please try again.'); }
+        next: () => { this.notes.update((notes) => notes.map((note) => note.id === id ? { ...note, ...this.form, updatedAt: new Date().toISOString() } : note)); this.saving.set(false); this.liveStatus.set(this.t('admin.notes.saved')); this.closeDialog(); },
+        error: () => { this.saving.set(false); this.formError.set(this.t('admin.notes.err.update')); }
       });
     } else {
       this.api.createNote(this.form).subscribe({
-        next: (created) => { this.notes.update((notes) => [created, ...notes]); this.saving.set(false); this.liveStatus.set('Note created.'); this.closeDialog(); },
-        error: () => { this.saving.set(false); this.formError.set('Failed to create note. Please try again.'); }
+        next: (created) => { this.notes.update((notes) => [created, ...notes]); this.saving.set(false); this.liveStatus.set(this.t('admin.notes.created')); this.closeDialog(); },
+        error: () => { this.saving.set(false); this.formError.set(this.t('admin.notes.err.create')); }
       });
     }
   }
 
   delete(note: Note) {
     const id = note.id;
-    if (!id || !confirm(`Delete the note "${note.title}"? This cannot be undone.`)) return;
+    if (!id || !confirm(this.t('admin.notes.confirmDelete', { title: note.title }))) return;
     this.deletingId.set(id);
     this.api.deleteNote(id).subscribe({
       next: () => {
         this.deletingId.set(null);
         this.notes.update((notes) => notes.filter((n) => n.id !== id));
         if (this.page() > this.pageCount()) this.page.set(this.pageCount());
-        this.liveStatus.set('Note deleted.');
+        this.liveStatus.set(this.t('admin.notes.deleted'));
       },
-      error: () => { this.deletingId.set(null); this.errorMessage.set('Failed to delete note. Please try again.'); }
+      error: () => { this.deletingId.set(null); this.errorMessage.set(this.t('admin.notes.err.delete')); }
     });
   }
 }

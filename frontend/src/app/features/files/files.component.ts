@@ -14,6 +14,8 @@ import {
 import { UserListItem } from '../../core/models/user.models';
 import { GroupView } from '../../core/models/rbac.models';
 import { LoadingStateComponent } from '../../shared/loading-state.component';
+import { I18nService } from '../../core/services/i18n.service';
+import { LocaleFormat } from '../inbox/locale-format';
 
 interface UploadItem { ref: number; name: string; progress: number; error?: string; }
 interface FileKind { label: string; cls: string; }
@@ -28,11 +30,11 @@ type PreviewKind = 'image' | 'pdf' | 'text';
     <div class="docs">
       <header class="head">
         <div class="title-block">
-          <h1 class="page-title">Documents</h1>
-          <nav class="crumbs" aria-label="Folder path">
+          <h1 class="page-title">{{ t('admin.dashboard.documents') }}</h1>
+          <nav class="crumbs" [attr.aria-label]="t('admin.files.folderPath')">
             <ol>
               <li><button type="button" class="crumb" (click)="open(null)"
-                          [attr.aria-current]="!breadcrumb().length ? 'location' : null">🏠 Home</button></li>
+                          [attr.aria-current]="!breadcrumb().length ? 'location' : null">🏠 {{ t('admin.files.home') }}</button></li>
               @for (c of breadcrumb(); track c.id; let last = $last) {
                 <li><span class="sep" aria-hidden="true">›</span>
                   <button type="button" class="crumb" (click)="open(c.id)" [attr.aria-current]="last ? 'location' : null">{{ c.name }}</button></li>
@@ -44,30 +46,30 @@ type PreviewKind = 'image' | 'pdf' | 'text';
           @if (canEdit()) {
             <button type="button" class="btn secondary" (click)="toggleNewFolder()" [attr.aria-expanded]="newFolderOpen()">
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2Zm2 6a1 1 0 0 1 1 1v2h2a1 1 0 1 1 0 2h-2v2a1 1 0 1 1-2 0v-2H9a1 1 0 1 1 0-2h2v-2a1 1 0 0 1 1-1Z"/></svg>
-              New folder
+              {{ t('admin.files.newFolder') }}
             </button>
             <button type="button" class="btn primary" (click)="pickFiles()">
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a1 1 0 0 1 1 1v9.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.4l3.3 3.3V4a1 1 0 0 1 1-1Zm-7 15a1 1 0 0 1 1-1h12a1 1 0 1 1 0 2H6a1 1 0 0 1-1-1Z"/></svg>
-              Upload
+              {{ t('admin.files.upload') }}
             </button>
           }
           @if (folderId() && canManage()) {
             <button type="button" class="btn secondary" (click)="openShare(currentAsFolder(), $event)">
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a3 3 0 1 0-2.8-4H15a3 3 0 0 0 .1 2l-6 3.5a3 3 0 1 0 0 5L15 18a3 3 0 1 0 .8-1.7L9.9 13a3 3 0 0 0 0-2l6-3.5c.5.9 1.4 1.5 2.4 1.5Z"/></svg>
-              Share this folder
+              {{ t('admin.files.shareThisFolder') }}
             </button>
           }
         </div>
       </header>
-      <input #picker type="file" hidden multiple (change)="onPick($event)" aria-label="Choose files to upload">
+      <input #picker type="file" hidden multiple (change)="onPick($event)" [attr.aria-label]="t('admin.files.chooseFiles')">
 
       @if (newFolderOpen()) {
         <form class="newfolder" (ngSubmit)="createFolder()">
-          <label for="nf-name" class="sr-only">New folder name</label>
-          <input #folderInput id="nf-name" class="input" placeholder="Folder name" [(ngModel)]="newFolderName" name="nf"
+          <label for="nf-name" class="sr-only">{{ t('admin.files.newFolderName') }}</label>
+          <input #folderInput id="nf-name" class="input" [placeholder]="t('admin.files.folderName')" [(ngModel)]="newFolderName" name="nf"
                  maxlength="120" required (keydown.escape)="toggleNewFolder()" />
-          <button type="submit" class="btn primary" [class.btn-spin]="creating()" [disabled]="!newFolderName.trim() || creating()">Create</button>
-          <button type="button" class="btn secondary" (click)="toggleNewFolder()">Cancel</button>
+          <button type="submit" class="btn primary" [class.btn-spin]="creating()" [disabled]="!newFolderName.trim() || creating()">{{ t('admin.files.create') }}</button>
+          <button type="button" class="btn secondary" (click)="toggleNewFolder()">{{ t('common.actions.cancel') }}</button>
         </form>
       }
 
@@ -75,21 +77,21 @@ type PreviewKind = 'image' | 'pdf' | 'text';
         <button type="button" class="dropzone" [class.drag]="dragging()" (click)="pickFiles()"
                 (dragover)="onDragOver($event)" (dragleave)="dragging.set(false)" (drop)="onDrop($event)">
           <svg class="ico xl" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a1 1 0 0 1 1 1v9.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.4l3.3 3.3V4a1 1 0 0 1 1-1Z"/></svg>
-          <strong>{{ dragging() ? 'Drop to upload' : 'Drop files here, click to choose, or paste' }}</strong>
-          <small>Into {{ folderName() }} · up to {{ maxMb }} MB each</small>
+          <strong>{{ t(dragging() ? 'admin.files.dropToUpload' : 'admin.files.dropHint') }}</strong>
+          <small>{{ t('admin.files.intoFolder', { folder: folderName(), max: fmt.number(maxMb) }) }}</small>
         </button>
       }
 
       @if (uploads().length) {
-        <ul class="uploads" aria-label="Uploads in progress">
+        <ul class="uploads" [attr.aria-label]="t('admin.files.uploadsInProgress')">
           @for (u of uploads(); track u.ref) {
             <li [class.failed]="u.error">
               <span class="u-name" [title]="u.name">{{ u.name }}</span>
               @if (u.error) { <span class="u-err" role="alert">{{ u.error }}</span> }
               @else {
-                <span class="bar" role="progressbar" [attr.aria-label]="'Uploading ' + u.name"
+                <span class="bar" role="progressbar" [attr.aria-label]="t('admin.files.uploading', { name: u.name })"
                       aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="u.progress"><span class="fill" [style.width.%]="u.progress"></span></span>
-                <span class="pct" aria-hidden="true">{{ u.progress }}%</span>
+                <span class="pct" aria-hidden="true">{{ fmt.percent(u.progress / 100) }}</span>
               }
             </li>
           }
@@ -99,51 +101,51 @@ type PreviewKind = 'image' | 'pdf' | 'text';
       @if (error(); as msg) {
         <div class="banner" role="alert">
           <span class="grow">⚠️ {{ msg }}</span>
-          @if (loadFailed()) { <button type="button" class="btn-sm btn-secondary" (click)="reload()">Retry</button> }
-          <button type="button" class="icon-btn" aria-label="Dismiss message" (click)="error.set(null)">✕</button>
+          @if (loadFailed()) { <button type="button" class="btn-sm btn-secondary" (click)="reload()">{{ t('common.actions.retry') }}</button> }
+          <button type="button" class="icon-btn" [attr.aria-label]="t('admin.common.dismissMessage')" (click)="error.set(null)">✕</button>
         </div>
       }
       <p class="sr-only" aria-live="polite">{{ liveStatus() }}</p>
 
       @if (loading()) {
-        <app-loading-state mode="cards" [count]="6" title="Loading files…" />
+        <app-loading-state mode="cards" [count]="6" [title]="t('admin.files.loading')" />
       } @else if (view(); as v) {
         @if (v.folders.length || v.files.length) {
-          <p class="summary">{{ v.folders.length }} folder{{ v.folders.length === 1 ? '' : 's' }} ·
-            {{ v.files.length }} file{{ v.files.length === 1 ? '' : 's' }}@if (v.files.length) { · {{ size(totalBytes()) }} }</p>
+          <p class="summary">{{ t(v.folders.length === 1 ? 'admin.files.folderOne' : 'admin.files.folderMany', { count: fmt.number(v.folders.length) }) }} ·
+            {{ t(v.files.length === 1 ? 'admin.files.fileOne' : 'admin.files.fileMany', { count: fmt.number(v.files.length) }) }}@if (v.files.length) { · {{ size(totalBytes()) }} }</p>
         }
         @if (!v.folders.length && !v.files.length && !v.sharedWithMe.length) {
           <div class="empty card">
             <svg class="ico xl" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6a2 2 0 0 1 2-2h5l2 3h5a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6Z"/></svg>
-            <strong>This folder is empty</strong>
-            @if (canEdit()) { <span>Upload a file or create a folder to get started.</span> }
-            @else { <span>Nothing has been added here yet.</span> }
+            <strong>{{ t('admin.files.empty') }}</strong>
+            @if (canEdit()) { <span>{{ t('admin.files.emptyHintEdit') }}</span> }
+            @else { <span>{{ t('admin.files.emptyHintView') }}</span> }
           </div>
         }
 
         @if (v.folders.length) {
-          <h2 class="section">Folders</h2>
+          <h2 class="section">{{ t('admin.files.folders') }}</h2>
           <ul class="grid">
             @for (f of v.folders; track f.id) {
               <li class="card folder">
-                <button type="button" class="tile" (click)="open(f.id)" [attr.aria-label]="'Open folder ' + f.name">
+                <button type="button" class="tile" (click)="open(f.id)" [attr.aria-label]="t('admin.files.openFolder', { name: f.name })">
                   <svg class="ico folder-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2Z"/></svg>
-                  @if (f.shareCount) { <span class="shared-tag" [title]="'Shared with ' + f.shareCount">👥 {{ f.shareCount }}</span> }
+                  @if (f.shareCount) { <span class="shared-tag" [title]="t('admin.files.sharedWithCount', { count: fmt.number(f.shareCount) })">👥 {{ f.shareCount }}</span> }
                 </button>
                 <div class="caption">
                   <span class="name" [title]="f.name">{{ f.name }}</span>
                 </div>
                 <div class="actions">
                   @if (canEdit()) {
-                    <button type="button" class="icon-btn" (click)="renameFolder(f)" title="Rename" [attr.aria-label]="'Rename ' + f.name">
+                    <button type="button" class="icon-btn" (click)="renameFolder(f)" [title]="t('admin.messages.rename')" [attr.aria-label]="t('admin.files.renameNamed', { name: f.name })">
                       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16v4Zm14.7-11.3a1 1 0 0 0 0-1.4l-2-2a1 1 0 0 0-1.4 0L14 6.6 17.4 10l1.3-1.3Z"/></svg>
                     </button>
                   }
                   @if (canManage()) {
-                    <button type="button" class="icon-btn" (click)="openShare(f, $event)" title="Share" [attr.aria-label]="'Share ' + f.name">
+                    <button type="button" class="icon-btn" (click)="openShare(f, $event)" [title]="t('admin.files.share')" [attr.aria-label]="t('admin.files.shareNamed', { name: f.name })">
                       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a3 3 0 1 0-2.8-4H15a3 3 0 0 0 .1 2l-6 3.5a3 3 0 1 0 0 5L15 18a3 3 0 1 0 .8-1.7L9.9 13a3 3 0 0 0 0-2l6-3.5c.5.9 1.4 1.5 2.4 1.5Z"/></svg>
                     </button>
-                    <button type="button" class="icon-btn danger" (click)="deleteFolder(f)" title="Delete" [attr.aria-label]="'Delete ' + f.name">
+                    <button type="button" class="icon-btn danger" (click)="deleteFolder(f)" [title]="t('common.actions.delete')" [attr.aria-label]="t('admin.common.deleteItem', { name: f.name })">
                       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6a1 1 0 0 1 1 1v1h4a1 1 0 1 1 0 2h-1v12a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V7H4a1 1 0 0 1 0-2h4V4a1 1 0 0 1 1-1Z"/></svg>
                     </button>
                   }
@@ -154,11 +156,11 @@ type PreviewKind = 'image' | 'pdf' | 'text';
         }
 
         @if (v.sharedWithMe.length) {
-          <h2 class="section">Shared with me</h2>
+          <h2 class="section">{{ t('admin.files.sharedWithMe') }}</h2>
           <ul class="grid">
             @for (f of v.sharedWithMe; track f.id) {
               <li class="card folder">
-                <button type="button" class="tile shared" (click)="open(f.id)" [attr.aria-label]="'Open shared folder ' + f.name">
+                <button type="button" class="tile shared" (click)="open(f.id)" [attr.aria-label]="t('admin.files.openSharedFolder', { name: f.name })">
                   <svg class="ico folder-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2Z"/></svg>
                   <span class="shared-tag" aria-hidden="true">👥</span>
                 </button>
@@ -169,26 +171,26 @@ type PreviewKind = 'image' | 'pdf' | 'text';
         }
 
         @if (v.files.length) {
-          <h2 class="section">Files</h2>
+          <h2 class="section">{{ t('admin.nav.files') }}</h2>
           <ul class="grid">
             @for (d of v.files; track d.id) {
               <li class="card">
                 <button type="button" class="tile doc" [attr.data-kind]="kind(d).cls" (click)="preview(d, $event)"
-                        [disabled]="busy().has(d.id)" [attr.aria-label]="(canPreview(d) ? 'Preview ' : 'Download ') + d.fileName">
+                        [disabled]="busy().has(d.id)" [attr.aria-label]="t(canPreview(d) ? 'admin.files.previewNamed' : 'admin.messages.downloadNamed', { name: d.fileName })">
                   <span class="type">{{ busy().has(d.id) ? '…' : kind(d).label }}</span>
                 </button>
                 <div class="caption">
                   <span class="name" [title]="d.fileName">{{ d.fileName }}</span>
-                  <span class="meta">{{ size(d.size) }} · {{ d.createdAt | date:'mediumDate' }}</span>
+                  <span class="meta">{{ size(d.size) }} · {{ fmt.date(d.createdAt, 'date') }}</span>
                 </div>
                 <div class="actions">
                   <button type="button" class="icon-btn" (click)="downloadFile(d)" [disabled]="busy().has(d.id)"
-                          title="Download" [attr.aria-label]="'Download ' + d.fileName">
+                          [title]="t('common.actions.download')" [attr.aria-label]="t('admin.messages.downloadNamed', { name: d.fileName })">
                     <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a1 1 0 0 1 1 1v9.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.4l3.3 3.3V4a1 1 0 0 1 1-1Zm-7 15a1 1 0 0 1 1-1h12a1 1 0 1 1 0 2H6a1 1 0 0 1-1-1Z"/></svg>
                   </button>
                   @if (canEdit()) {
                     <button type="button" class="icon-btn danger" (click)="deleteFile(d)" [disabled]="busy().has(d.id)"
-                            title="Delete" [attr.aria-label]="'Delete ' + d.fileName">
+                            [title]="t('common.actions.delete')" [attr.aria-label]="t('admin.common.deleteItem', { name: d.fileName })">
                       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6a1 1 0 0 1 1 1v1h4a1 1 0 1 1 0 2h-1v12a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V7H4a1 1 0 0 1 0-2h4V4a1 1 0 0 1 1-1Z"/></svg>
                     </button>
                   }
@@ -208,14 +210,14 @@ type PreviewKind = 'image' | 'pdf' | 'text';
             <h2 class="p-title" id="pv-title" [title]="pf.fileName">{{ pf.fileName }}</h2>
             <span class="p-tools">
               <span class="meta">{{ size(pf.size) }}</span>
-              <button type="button" class="btn secondary" (click)="downloadFile(pf)">Download</button>
-              <button #dialogClose type="button" class="icon-btn" (click)="closePreview()" aria-label="Close preview" title="Close (Esc)">✕</button>
+              <button type="button" class="btn secondary" (click)="downloadFile(pf)">{{ t('common.actions.download') }}</button>
+              <button #dialogClose type="button" class="icon-btn" (click)="closePreview()" [attr.aria-label]="t('admin.files.closePreview')" [title]="t('admin.files.closeEsc')">✕</button>
             </span>
           </header>
           <div class="p-body">
             @switch (previewKind()) {
               @case ('image') { <img [src]="previewUrl()" [alt]="pf.fileName" decoding="async" /> }
-              @case ('pdf') { <iframe [src]="previewSafeUrl()" [title]="'Preview of ' + pf.fileName"></iframe> }
+              @case ('pdf') { <iframe [src]="previewSafeUrl()" [title]="t('admin.files.previewOf', { name: pf.fileName })"></iframe> }
               @case ('text') { <pre tabindex="0">{{ previewText() }}</pre> }
             }
           </div>
@@ -228,23 +230,23 @@ type PreviewKind = 'image' | 'pdf' | 'text';
       <div class="overlay" (click)="closeShare()">
         <div class="panel narrow" role="dialog" aria-modal="true" aria-labelledby="sh-title" (click)="$event.stopPropagation()">
           <header class="p-head">
-            <h2 class="p-title" id="sh-title">Share "{{ sf.name }}"</h2>
-            <button #dialogClose type="button" class="icon-btn" (click)="closeShare()" aria-label="Close sharing" title="Close (Esc)">✕</button>
+            <h2 class="p-title" id="sh-title">{{ t('admin.files.shareTitle', { name: sf.name }) }}</h2>
+            <button #dialogClose type="button" class="icon-btn" (click)="closeShare()" [attr.aria-label]="t('admin.files.closeSharing')" [title]="t('admin.files.closeEsc')">✕</button>
           </header>
           <div class="p-body pad">
-            <p class="muted sm">People and groups you add can access this folder and everything inside it.</p>
+            <p class="muted sm">{{ t('admin.files.shareHint') }}</p>
             <form class="share-add" (ngSubmit)="addShare()">
               <div class="f">
-                <label for="sh-type">Share with</label>
+                <label for="sh-type">{{ t('admin.files.shareWith') }}</label>
                 <select id="sh-type" class="input" [(ngModel)]="addType" name="at" (ngModelChange)="addSubjectId=''">
-                  <option value="user">Person</option>
-                  <option value="group">Group</option>
+                  <option value="user">{{ t('admin.files.person') }}</option>
+                  <option value="group">{{ t('admin.messages.group') }}</option>
                 </select>
               </div>
               <div class="f grow">
-                <label for="sh-subject">{{ addType === 'group' ? 'Group' : 'Person' }}</label>
+                <label for="sh-subject">{{ t(addType === 'group' ? 'admin.messages.group' : 'admin.files.person') }}</label>
                 <select id="sh-subject" class="input" [(ngModel)]="addSubjectId" name="asid">
-                  <option value="">Choose {{ addType === 'group' ? 'a group' : 'a person' }}…</option>
+                  <option value="">{{ t(addType === 'group' ? 'admin.files.chooseGroup' : 'admin.files.choosePerson') }}</option>
                   @if (addType === 'user') {
                     @for (u of availableUsers(); track u.id) { <option [value]="u.id">{{ u.displayName }} ({{ u.email }})</option> }
                   } @else {
@@ -253,32 +255,32 @@ type PreviewKind = 'image' | 'pdf' | 'text';
                 </select>
               </div>
               <div class="f">
-                <label for="sh-level">Access</label>
+                <label for="sh-level">{{ t('admin.files.access') }}</label>
                 <select id="sh-level" class="input" [(ngModel)]="addLevel" name="al">
-                  <option value="viewer">Viewer</option>
-                  <option value="editor">Editor</option>
+                  <option value="viewer">{{ t('admin.files.level.viewer') }}</option>
+                  <option value="editor">{{ t('admin.files.level.editor') }}</option>
                 </select>
               </div>
-              <button type="submit" class="btn primary" [class.btn-spin]="shareBusy()" [disabled]="!addSubjectId || shareBusy()">Add</button>
+              <button type="submit" class="btn primary" [class.btn-spin]="shareBusy()" [disabled]="!addSubjectId || shareBusy()">{{ t('common.actions.add') }}</button>
             </form>
             @if (shareError()) { <p class="banner" role="alert">{{ shareError() }}</p> }
 
-            <h3 class="sub">People with access</h3>
+            <h3 class="sub">{{ t('admin.files.peopleWithAccess') }}</h3>
             @if (sharesLoading()) {
-              <app-loading-state mode="inline" [compact]="true" title="Loading…" />
+              <app-loading-state mode="inline" [compact]="true" [title]="t('common.state.loading')" />
             } @else if (shares().length) {
               <ul class="share-list">
                 @for (s of shares(); track s.subjectType + s.subjectId) {
                   <li>
                     <span class="s-ico" aria-hidden="true">{{ s.subjectType === 'group' ? '👥' : '👤' }}</span>
                     <span class="s-name">{{ s.subjectName }}</span>
-                    <span class="badge" [class.info]="s.level === 'editor'" [class.neutral]="s.level !== 'editor'">{{ s.level }}</span>
+                    <span class="badge" [class.info]="s.level === 'editor'" [class.neutral]="s.level !== 'editor'">{{ levelLabel(s.level) }}</span>
                     <button type="button" class="icon-btn danger" (click)="removeShare(s)" [disabled]="shareBusy()"
-                            [attr.aria-label]="'Remove access for ' + s.subjectName" title="Remove">✕</button>
+                            [attr.aria-label]="t('admin.files.removeAccessFor', { name: s.subjectName })" [title]="t('admin.messages.remove')">✕</button>
                   </li>
                 }
               </ul>
-            } @else { <p class="muted sm">Not shared with anyone yet.</p> }
+            } @else { <p class="muted sm">{{ t('admin.files.notShared') }}</p> }
           </div>
         </div>
       </div>
@@ -392,6 +394,10 @@ export class FilesComponent implements OnInit {
   private usersApi = inject(UsersService);
   private rbac = inject(RbacService);
   private sanitizer = inject(DomSanitizer);
+  private readonly i18n = inject(I18nService);
+  /** Template shorthand; a method call (not a pure pipe) so a language switch re-renders in place. */
+  protected readonly t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
+  protected readonly fmt = new LocaleFormat(this.i18n);
 
   readonly maxMb = 10;
   readonly maxBytes = 10 * 1024 * 1024;
@@ -422,7 +428,7 @@ export class FilesComponent implements OnInit {
   canManage = computed(() => this.myAccess() === 'owner');
   folderName = computed(() => {
     const bc = this.breadcrumb();
-    return bc.length ? bc[bc.length - 1].name : 'My documents';
+    return bc.length ? bc[bc.length - 1].name : this.t('admin.files.myDocuments');
   });
 
   // New-folder inline form
@@ -463,11 +469,11 @@ export class FilesComponent implements OnInit {
         this.loading.set(false);
         if (e.status === 404 && folderId) {
           this.open(null);
-          this.error.set('That folder is no longer available.');
+          this.error.set(this.t('admin.files.err.folderGone'));
           return;
         }
         this.loadFailed.set(true);
-        this.error.set('Could not load documents.');
+        this.error.set(this.t('admin.files.err.load'));
       },
     });
   }
@@ -497,25 +503,25 @@ export class FilesComponent implements OnInit {
       next: () => {
         this.creating.set(false);
         this.newFolderOpen.set(false);
-        this.liveStatus.set(`Folder ${name} created.`);
+        this.liveStatus.set(this.t('admin.files.folderCreated', { name }));
         this.reload();
       },
       error: (e: HttpErrorResponse) => {
         this.creating.set(false);
-        this.error.set(e.error?.error ?? 'Could not create the folder.');
+        this.error.set(e.error?.error ?? this.t('admin.files.err.createFolder'));
       },
     });
   }
 
   renameFolder(f: FolderDto): void {
-    const name = prompt('Rename folder', f.name)?.trim();
+    const name = prompt(this.t('admin.files.renameFolder'), f.name)?.trim();
     if (!name || name === f.name) return;
-    this.api.renameFolder(f.id, name).subscribe({ next: () => this.reload(), error: () => this.error.set('Could not rename.') });
+    this.api.renameFolder(f.id, name).subscribe({ next: () => this.reload(), error: () => this.error.set(this.t('admin.files.err.rename')) });
   }
 
   deleteFolder(f: FolderDto): void {
-    if (!confirm(`Delete "${f.name}" and everything inside it? This cannot be undone.`)) return;
-    this.api.deleteFolder(f.id).subscribe({ next: () => this.reload(), error: () => this.error.set('Could not delete the folder.') });
+    if (!confirm(this.t('admin.files.confirmDeleteFolder', { name: f.name }))) return;
+    this.api.deleteFolder(f.id).subscribe({ next: () => this.reload(), error: () => this.error.set(this.t('admin.files.err.deleteFolder')) });
   }
 
   // ---- Uploads ----
@@ -537,18 +543,18 @@ export class FilesComponent implements OnInit {
   private uploadOne(file: File): void {
     const ref = ++this.uploadSeq;
     this.uploads.update(u => [...u, { ref, name: file.name, progress: 0 }]);
-    if (file.size > this.maxBytes) { this.setUpload(ref, { error: `Exceeds ${this.maxMb} MB.` }); this.dropLater(ref); return; }
+    if (file.size > this.maxBytes) { this.setUpload(ref, { error: this.t('admin.files.err.tooLarge', { max: this.fmt.number(this.maxMb) }) }); this.dropLater(ref); return; }
 
     this.api.upload(file, this.folderId()).subscribe({
       next: ev => {
         if (ev.type === HttpEventType.UploadProgress && ev.total) this.setUpload(ref, { progress: Math.round((ev.loaded / ev.total) * 100) });
         else if (ev.type === HttpEventType.Response) {
           this.uploads.update(u => u.filter(x => x.ref !== ref));
-          this.liveStatus.set(`Uploaded ${file.name}.`);
+          this.liveStatus.set(this.t('admin.files.uploaded', { name: file.name }));
           this.reload();
         }
       },
-      error: (e: HttpErrorResponse) => { this.setUpload(ref, { error: e.error?.error ?? 'Upload failed.' }); this.dropLater(ref); },
+      error: (e: HttpErrorResponse) => { this.setUpload(ref, { error: e.error?.error ?? this.t('admin.files.err.upload') }); this.dropLater(ref); },
     });
   }
 
@@ -560,16 +566,16 @@ export class FilesComponent implements OnInit {
     this.busy.update(s => new Set(s).add(d.id));
     this.api.download(d.id).subscribe({
       next: blob => { this.saveBlob(blob, d.fileName); this.clearBusy(d.id); },
-      error: () => { this.error.set(`Could not download ${d.fileName}.`); this.clearBusy(d.id); },
+      error: () => { this.error.set(this.t('admin.files.err.download', { name: d.fileName })); this.clearBusy(d.id); },
     });
   }
 
   deleteFile(d: UserFile): void {
-    if (!confirm(`Delete ${d.fileName}? This cannot be undone.`)) return;
+    if (!confirm(this.t('admin.files.confirmDeleteFile', { name: d.fileName }))) return;
     this.busy.update(s => new Set(s).add(d.id));
     this.api.delete(d.id).subscribe({
-      next: () => { this.clearBusy(d.id); this.liveStatus.set(`Deleted ${d.fileName}.`); this.reload(); },
-      error: () => { this.clearBusy(d.id); this.error.set(`Could not delete ${d.fileName}.`); },
+      next: () => { this.clearBusy(d.id); this.liveStatus.set(this.t('admin.shortLinks.deleted', { code: d.fileName })); this.reload(); },
+      error: () => { this.clearBusy(d.id); this.error.set(this.t('admin.files.err.delete', { name: d.fileName })); },
     });
   }
 
@@ -597,14 +603,14 @@ export class FilesComponent implements OnInit {
         this.focusDialog();
         this.previewKind.set(pk);
         if (pk === 'text') {
-          blob.text().then(t => this.previewText.set(t.length > 200_000 ? t.slice(0, 200_000) + '\n…(truncated)' : t));
+          blob.text().then(t => this.previewText.set(t.length > 200_000 ? t.slice(0, 200_000) + '\n…(' + this.t('admin.files.truncated') + ')' : t));
         } else {
           const url = URL.createObjectURL(blob);
           this.previewUrl.set(url);
           if (pk === 'pdf') this.previewSafeUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(url));
         }
       },
-      error: () => { this.clearBusy(d.id); this.error.set(`Could not preview ${d.fileName}.`); },
+      error: () => { this.clearBusy(d.id); this.error.set(this.t('admin.files.err.preview', { name: d.fileName })); },
     });
   }
 
@@ -662,7 +668,7 @@ export class FilesComponent implements OnInit {
       error: () => {
         this.shares.set([]);
         this.sharesLoading.set(false);
-        this.shareError.set('Could not load who this folder is shared with.');
+        this.shareError.set(this.t('admin.files.err.loadShares'));
       },
     });
   }
@@ -682,8 +688,8 @@ export class FilesComponent implements OnInit {
     this.shareError.set(null);
     this.shareBusy.set(true);
     this.api.addShare(f.id, { subjectType: this.addType, subjectId: this.addSubjectId, level: this.addLevel }).subscribe({
-      next: () => { this.shareBusy.set(false); this.addSubjectId = ''; this.liveStatus.set('Access added.'); this.loadShares(f.id); },
-      error: (e: HttpErrorResponse) => { this.shareBusy.set(false); this.shareError.set(e.error?.error ?? 'Could not add the share.'); },
+      next: () => { this.shareBusy.set(false); this.addSubjectId = ''; this.liveStatus.set(this.t('admin.files.accessAdded')); this.loadShares(f.id); },
+      error: (e: HttpErrorResponse) => { this.shareBusy.set(false); this.shareError.set(e.error?.error ?? this.t('admin.files.err.addShare')); },
     });
   }
 
@@ -693,8 +699,8 @@ export class FilesComponent implements OnInit {
     this.shareError.set(null);
     this.shareBusy.set(true);
     this.api.removeShare(f.id, s.subjectType, s.subjectId).subscribe({
-      next: () => { this.shareBusy.set(false); this.liveStatus.set(`Removed access for ${s.subjectName}.`); this.loadShares(f.id); },
-      error: () => { this.shareBusy.set(false); this.shareError.set('Could not remove the share.'); },
+      next: () => { this.shareBusy.set(false); this.liveStatus.set(this.t('admin.files.accessRemoved', { name: s.subjectName })); this.loadShares(f.id); },
+      error: () => { this.shareBusy.set(false); this.shareError.set(this.t('admin.files.err.removeShare')); },
     });
   }
 
@@ -706,12 +712,16 @@ export class FilesComponent implements OnInit {
     if (t === 'text/csv' || t.includes('spreadsheet') || t === 'application/vnd.ms-excel') return { label: 'XLS', cls: 'sheet' };
     if (t.includes('word') || t === 'application/msword') return { label: 'DOC', cls: 'doc' };
     if (t.startsWith('text/')) return { label: 'TXT', cls: 'txt' };
-    return { label: 'FILE', cls: 'file' };
+    return { label: this.t('admin.files.kind.file'), cls: 'file' };
   }
 
   size(bytes: number): string {
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-    return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+    if (bytes < 1024) return `${this.fmt.number(bytes)} B`;
+    if (bytes < 1024 * 1024) return `${this.fmt.number(bytes / 1024)} KB`;
+    return `${this.fmt.number(bytes / 1024 / 1024, 1, 1)} MB`;
+  }
+
+  levelLabel(level: string): string {
+    return level === 'viewer' || level === 'editor' ? this.t('admin.files.level.' + level) : level;
   }
 }

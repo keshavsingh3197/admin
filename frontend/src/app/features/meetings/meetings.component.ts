@@ -11,6 +11,8 @@ import { MeetingsService } from '../../core/services/meetings.service';
 import { Meeting, SaveMeeting } from '../../core/models/meeting.models';
 import { CallMedia } from '../../core/models/call.models';
 import { Conversation, DirectoryUser } from '../../core/models/chat.models';
+import { I18nService } from '../../core/services/i18n.service';
+import { LocaleFormat } from '../inbox/locale-format';
 
 type MeetingsView = 'agenda' | 'calendar';
 
@@ -24,7 +26,6 @@ interface MonthCell {
 }
 
 const VIEW_KEY = 'admin.meetings.view';
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 /**
  * The meeting calendar: an agenda of what's coming up or a month grid, a form to schedule one, and a
@@ -40,32 +41,32 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     <div class="page">
       <header class="head">
         <div>
-          <h1 class="page-title">Meetings</h1>
-          <p class="subtitle">Schedule calls with your people and join them from here when they start.</p>
+          <h1 class="page-title">{{ t('admin.nav.meetings') }}</h1>
+          <p class="subtitle">{{ t('admin.meetings.subtitle') }}</p>
         </div>
         <div class="head-tools">
-          <div class="seg" role="group" aria-label="View">
+          <div class="seg" role="group" [attr.aria-label]="t('admin.meetings.view')">
             <button type="button" class="seg-btn" [class.on]="view() === 'agenda'" (click)="setView('agenda')"
-                    [attr.aria-pressed]="view() === 'agenda'"><span aria-hidden="true">☰</span> Agenda</button>
+                    [attr.aria-pressed]="view() === 'agenda'"><span aria-hidden="true">☰</span> {{ t('admin.meetings.agenda') }}</button>
             <button type="button" class="seg-btn" [class.on]="view() === 'calendar'" (click)="setView('calendar')"
-                    [attr.aria-pressed]="view() === 'calendar'"><span aria-hidden="true">▦</span> Calendar</button>
+                    [attr.aria-pressed]="view() === 'calendar'"><span aria-hidden="true">▦</span> {{ t('admin.meetings.calendar') }}</button>
           </div>
           @if (view() === 'agenda') {
-            <label class="chk"><input type="checkbox" [(ngModel)]="includePast" (ngModelChange)="load()" /> Show past</label>
+            <label class="chk"><input type="checkbox" [(ngModel)]="includePast" (ngModelChange)="load()" /> {{ t('admin.meetings.showPast') }}</label>
           }
           @if (canAskForAlerts()) {
-            <button type="button" class="btn secondary sm" (click)="enableAlerts()" title="Show reminders as desktop notifications">
-              <span aria-hidden="true">🔔</span> Alerts</button>
+            <button type="button" class="btn secondary sm" (click)="enableAlerts()" [title]="t('admin.meetings.alertsHint')">
+              <span aria-hidden="true">🔔</span> {{ t('admin.meetings.alerts') }}</button>
           }
-          <button type="button" class="btn primary sm" (click)="openForm(undefined, $event)">＋ Schedule</button>
+          <button type="button" class="btn primary sm" (click)="openForm(undefined, $event)">＋ {{ t('admin.meetings.schedule') }}</button>
         </div>
       </header>
 
       @if (error(); as msg) {
         <div class="banner" role="alert">
           <span class="grow">⚠️ {{ msg }}</span>
-          @if (loadFailed()) { <button type="button" class="btn-sm btn-secondary" (click)="load()">Retry</button> }
-          <button type="button" class="icon-btn" aria-label="Dismiss message" (click)="error.set(null)">✕</button>
+          @if (loadFailed()) { <button type="button" class="btn-sm btn-secondary" (click)="load()">{{ t('common.actions.retry') }}</button> }
+          <button type="button" class="icon-btn" [attr.aria-label]="t('admin.common.dismissMessage')" (click)="error.set(null)">✕</button>
         </div>
       }
       <p class="sr-only" aria-live="polite">{{ liveStatus() }}</p>
@@ -73,13 +74,13 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
       @if (view() === 'calendar') {
         <section class="cal" aria-labelledby="cal-month">
           <header class="cal-head">
-            <button type="button" class="btn secondary xs" (click)="shiftMonth(-1)" aria-label="Previous month">‹</button>
+            <button type="button" class="btn secondary xs" (click)="shiftMonth(-1)" [attr.aria-label]="t('admin.common.previousMonth')">‹</button>
             <h2 id="cal-month" aria-live="polite">{{ monthLabel() }}</h2>
-            <button type="button" class="btn secondary xs" (click)="shiftMonth(1)" aria-label="Next month">›</button>
-            <button type="button" class="btn secondary xs today" (click)="goToday()">Today</button>
+            <button type="button" class="btn secondary xs" (click)="shiftMonth(1)" [attr.aria-label]="t('admin.common.nextMonth')">›</button>
+            <button type="button" class="btn secondary xs today" (click)="goToday()">{{ t('admin.common.today') }}</button>
           </header>
           <div class="cal-grid">
-            @for (d of weekdayNames; track d) { <span class="cal-dow" aria-hidden="true">{{ d }}</span> }
+            @for (d of weekdayNames(); track d) { <span class="cal-dow" aria-hidden="true">{{ d }}</span> }
             @for (cell of monthCells(); track cell.key) {
               <div class="cal-cell"
                    [class.other]="!cell.inMonth" [class.today]="cell.isToday"
@@ -92,10 +93,10 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
                 </button>
                 @for (m of cell.items.slice(0, 3); track m.id) {
                   <button class="chip" type="button" [class.cancelled]="m.status === 'cancelled'"
-                          [title]="m.title" (click)="open(m, $event)">{{ m.startsAt | date:'HH:mm' }} {{ m.title }}</button>
+                          [title]="m.title" (click)="open(m, $event)">{{ fmt.date(m.startsAt, 'time') }} {{ m.title }}</button>
                 }
                 @if (cell.items.length > 3) {
-                  <button class="more" type="button" (click)="selectDay(cell.key)">+{{ cell.items.length - 3 }} more</button>
+                  <button class="more" type="button" (click)="selectDay(cell.key)">{{ t('admin.meetings.more', { count: cell.items.length - 3 }) }}</button>
                 }
               </div>
             }
@@ -103,15 +104,15 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
         </section>
         @if (selectedDay()) {
           <div class="day-filter">
-            <span>Showing {{ selectedDayLabel() }}</span>
-            <button type="button" class="btn-link" (click)="selectedDay.set(null)">Show all</button>
+            <span>{{ t('admin.meetings.showingDay', { day: selectedDayLabel() }) }}</span>
+            <button type="button" class="btn-link" (click)="selectedDay.set(null)">{{ t('admin.meetings.showAll') }}</button>
           </div>
         }
       }
 
       @if (loading() && !meetings().length) {
         <div class="loading-list" role="status" aria-live="polite">
-          <span class="sr-only">Loading meetings…</span>
+          <span class="sr-only">{{ t('admin.meetings.loading') }}</span>
           @for (i of [1, 2, 3]; track i) { <div class="skeleton sk-row"></div> }
         </div>
       }
@@ -123,28 +124,28 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
             <article class="card" [class.cancelled]="m.status === 'cancelled'"
                      [class.sel]="m.id === selected()?.id" (click)="open(m, $event)">
               <div class="when">
-                <strong>{{ m.startsAt | date:'shortTime' }}</strong>
-                <small>{{ m.durationMinutes }} min</small>
+                <strong>{{ fmt.date(m.startsAt, 'time') }}</strong>
+                <small>{{ t('admin.meetings.minutes', { count: fmt.number(m.durationMinutes) }) }}</small>
               </div>
               <div class="what">
                 <h3 class="title"><span aria-hidden="true">{{ m.media === 'video' ? '📹' : '📞' }}</span> {{ m.title }}
-                  @if (m.status === 'cancelled') { <span class="badge neutral">Cancelled</span> }
-                  @else if (m.status === 'started') { <span class="badge ok">In progress</span> }
+                  @if (m.status === 'cancelled') { <span class="badge neutral">{{ t('admin.meetings.status.cancelled') }}</span> }
+                  @else if (m.status === 'started') { <span class="badge ok">{{ t('admin.meetings.inProgress') }}</span> }
                 </h3>
                 @if (m.description) { <span class="desc">{{ m.description }}</span> }
                 <span class="people">
-                  {{ m.isOwner ? 'You' : m.ownerName }} ·
-                  {{ m.invitees.length }} invited@if (m.invitees.length) { : {{ inviteeNames(m) }} }
+                  {{ m.isOwner ? t('admin.common.you') : m.ownerName }} ·
+                  {{ t('admin.meetings.invitedCount', { count: fmt.number(m.invitees.length) }) }}@if (m.invitees.length) { : {{ inviteeNames(m) }} }
                 </span>
               </div>
               <div class="ops">
                 @if (m.canJoin && m.status !== 'cancelled') {
                   <button type="button" class="btn primary xs" [disabled]="calls.busy()"
-                          [attr.aria-label]="'Join ' + m.title"
-                          (click)="join(m); $event.stopPropagation()">Join</button>
+                          [attr.aria-label]="t('admin.meetings.joinNamed', { title: m.title })"
+                          (click)="join(m); $event.stopPropagation()">{{ t('admin.meetings.join') }}</button>
                 }
-                <button type="button" class="btn secondary xs" [attr.aria-label]="'Details for ' + m.title"
-                        (click)="open(m, $event); $event.stopPropagation()">Details</button>
+                <button type="button" class="btn secondary xs" [attr.aria-label]="t('admin.meetings.detailsFor', { title: m.title })"
+                        (click)="open(m, $event); $event.stopPropagation()">{{ t('admin.meetings.details') }}</button>
               </div>
             </article>
           }
@@ -154,12 +155,12 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
         <div class="empty card-empty">
           <span class="empty-icon" aria-hidden="true">📅</span>
           @if (selectedDay()) {
-            <strong>Nothing on {{ selectedDayLabel() }}</strong>
-            <button type="button" class="btn secondary sm" (click)="selectedDay.set(null)">Show all meetings</button>
+            <strong>{{ t('admin.meetings.nothingOn', { day: selectedDayLabel() }) }}</strong>
+            <button type="button" class="btn secondary sm" (click)="selectedDay.set(null)">{{ t('admin.meetings.showAllMeetings') }}</button>
           } @else {
-            <strong>Nothing scheduled</strong>
-            <span>{{ includePast ? 'No meetings yet.' : 'No upcoming meetings.' }} Schedule one to invite people to a call.</span>
-            <button type="button" class="btn primary sm" (click)="openForm(undefined, $event)">＋ Schedule a meeting</button>
+            <strong>{{ t('admin.meetings.nothingScheduled') }}</strong>
+            <span>{{ t(includePast ? 'admin.meetings.noneYet' : 'admin.meetings.noneUpcoming') }} {{ t('admin.meetings.scheduleHint') }}</span>
+            <button type="button" class="btn primary sm" (click)="openForm(undefined, $event)">＋ {{ t('admin.meetings.scheduleTitle') }}</button>
           }
         </div>
       }
@@ -170,56 +171,56 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
           <div class="panel wide" role="dialog" aria-modal="true" aria-labelledby="mt-detail-title" (click)="$event.stopPropagation()">
             <header class="p-head">
               <h2 class="p-title" id="mt-detail-title"><span aria-hidden="true">{{ m.media === 'video' ? '📹' : '📞' }}</span> {{ m.title }}</h2>
-              <button #dialogClose type="button" class="icon-btn" (click)="closeDetails()" aria-label="Close details">✕</button>
+              <button #dialogClose type="button" class="icon-btn" (click)="closeDetails()" [attr.aria-label]="t('admin.meetings.closeDetails')">✕</button>
             </header>
 
             <div class="p-body pad">
               <dl class="facts">
-                <dt>When</dt>
-                <dd>{{ m.startsAt | date:'EEEE d MMM, HH:mm' }} – {{ endOf(m) | date:'HH:mm' }}
-                  <span class="muted">({{ m.durationMinutes }} min)</span></dd>
+                <dt>{{ t('admin.meetings.when') }}</dt>
+                <dd>{{ fmt.date(m.startsAt, 'fullDate') }}, {{ fmt.date(m.startsAt, 'time') }} – {{ fmt.date(endOf(m), 'time') }}
+                  <span class="muted">({{ t('admin.meetings.minutes', { count: fmt.number(m.durationMinutes) }) }})</span></dd>
 
-                <dt>Status</dt>
+                <dt>{{ t('admin.common.status') }}</dt>
                 <dd>
-                  <span class="badge" [ngClass]="statusTone(m.status)">{{ m.status }}</span>
-                  @if (m.canJoin && m.status !== 'cancelled') { <span class="badge ok">Joinable now</span> }
+                  <span class="badge" [ngClass]="statusTone(m.status)">{{ statusLabel(m.status) }}</span>
+                  @if (m.canJoin && m.status !== 'cancelled') { <span class="badge ok">{{ t('admin.meetings.joinableNow') }}</span> }
                 </dd>
 
-                <dt>Organiser</dt>
-                <dd>{{ m.isOwner ? 'You' : m.ownerName }}</dd>
+                <dt>{{ t('admin.meetings.organiser') }}</dt>
+                <dd>{{ m.isOwner ? t('admin.common.you') : m.ownerName }}</dd>
 
-                <dt>Participants</dt>
+                <dt>{{ t('admin.meetings.participants') }}</dt>
                 <dd class="people-list">
                   @for (i of m.invitees; track i.id) { <span class="member">{{ i.displayName }}</span> }
-                  @if (!m.invitees.length) { <span class="muted">Nobody invited yet.</span> }
+                  @if (!m.invitees.length) { <span class="muted">{{ t('admin.meetings.nobodyInvited') }}</span> }
                 </dd>
 
                 @if (m.description) {
-                  <dt>Notes</dt>
+                  <dt>{{ t('admin.nav.notes') }}</dt>
                   <dd class="notes">{{ m.description }}</dd>
                 }
 
-                <dt><label for="mt-link">Meeting link</label></dt>
+                <dt><label for="mt-link">{{ t('admin.meetings.link') }}</label></dt>
                 <dd class="link-row">
                   <input id="mt-link" class="input" readonly [value]="api.linkFor(m.id)" (click)="selectAll($event)" />
-                  <button type="button" class="btn secondary xs" (click)="copyLink(m)">{{ copied() ? '✓ Copied' : 'Copy' }}</button>
+                  <button type="button" class="btn secondary xs" (click)="copyLink(m)">{{ copied() ? '✓ ' + t('admin.common.copiedCap') : t('admin.common.copy') }}</button>
                 </dd>
               </dl>
 
               @if (m.isOwner && addingPeople()) {
                 <div class="add-people" role="group" aria-labelledby="mt-add-lbl">
-                  <span class="lbl" id="mt-add-lbl">Add participants</span>
+                  <span class="lbl" id="mt-add-lbl">{{ t('admin.meetings.addParticipants') }}</span>
                   @for (u of addableFor(m); track u.id) {
                     <button class="dir-row" type="button" (click)="togglePick(u)" [attr.aria-pressed]="picked().includes(u.id)">
                       <span class="pick" aria-hidden="true">{{ picked().includes(u.id) ? '☑' : '☐' }}</span>
                       <span class="dot" [class]="u.presence" aria-hidden="true"></span>{{ u.displayName }}
                     </button>
                   }
-                  @if (!addableFor(m).length) { <p class="muted pad">Everyone available is already invited.</p> }
+                  @if (!addableFor(m).length) { <p class="muted pad">{{ t('admin.meetings.allInvited') }}</p> }
                   <div class="add-ops">
                     <button type="button" class="btn primary xs" [class.btn-spin]="detailBusy()" [disabled]="!picked().length || detailBusy()" (click)="addPeople(m)">
-                      Add{{ picked().length ? ' ' + picked().length : '' }}</button>
-                    <button type="button" class="btn secondary xs" (click)="addingPeople.set(false)">Done</button>
+                      {{ t('common.actions.add') }}{{ picked().length ? ' ' + fmt.number(picked().length) : '' }}</button>
+                    <button type="button" class="btn secondary xs" (click)="addingPeople.set(false)">{{ t('admin.common.done') }}</button>
                   </div>
                 </div>
               }
@@ -229,16 +230,16 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
             <footer class="p-foot wrap">
               @if (m.canJoin && m.status !== 'cancelled') {
-                <button type="button" class="btn primary sm" [disabled]="calls.busy()" (click)="join(m)">Join call</button>
+                <button type="button" class="btn primary sm" [disabled]="calls.busy()" (click)="join(m)">{{ t('admin.meetings.joinCall') }}</button>
               }
               @if (m.isOwner && m.status !== 'cancelled') {
-                <button type="button" class="btn secondary sm" (click)="openForm(m)">Edit</button>
+                <button type="button" class="btn secondary sm" (click)="openForm(m)">{{ t('common.actions.edit') }}</button>
                 <button type="button" class="btn secondary sm" (click)="addingPeople.set(!addingPeople())"
-                        [attr.aria-expanded]="addingPeople()">＋ Participants</button>
-                <button type="button" class="btn secondary sm" [disabled]="detailBusy()" (click)="cancel(m)">Cancel meeting</button>
+                        [attr.aria-expanded]="addingPeople()">＋ {{ t('admin.meetings.participants') }}</button>
+                <button type="button" class="btn secondary sm" [disabled]="detailBusy()" (click)="cancel(m)">{{ t('admin.meetings.cancelMeeting') }}</button>
               }
               @if (m.isOwner) {
-                <button type="button" class="btn danger sm push" [disabled]="detailBusy()" (click)="remove(m)">Delete</button>
+                <button type="button" class="btn danger sm push" [disabled]="detailBusy()" (click)="remove(m)">{{ t('common.actions.delete') }}</button>
               }
             </footer>
           </div>
@@ -250,36 +251,36 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
           <form class="panel" role="dialog" aria-modal="true" aria-labelledby="mt-form-title" novalidate
                 (click)="$event.stopPropagation()" (ngSubmit)="save()">
             <header class="p-head">
-              <h2 class="p-title" id="mt-form-title">{{ editing() ? 'Edit meeting' : 'Schedule a meeting' }}</h2>
-              <button type="button" class="icon-btn" (click)="closeForm()" aria-label="Close form">✕</button>
+              <h2 class="p-title" id="mt-form-title">{{ t(editing() ? 'admin.meetings.editTitle' : 'admin.meetings.scheduleTitle') }}</h2>
+              <button type="button" class="icon-btn" (click)="closeForm()" [attr.aria-label]="t('admin.common.closeForm')">✕</button>
             </header>
             <div class="p-body pad">
-              <label class="f">Title <span class="req" aria-hidden="true">*</span>
-                <input #formFirst class="input" [(ngModel)]="form.title" name="title" placeholder="What's it about?" required maxlength="200" />
+              <label class="f">{{ t('admin.common.title') }} <span class="req" aria-hidden="true">*</span>
+                <input #formFirst class="input" [(ngModel)]="form.title" name="title" [placeholder]="t('admin.meetings.titlePlaceholder')" required maxlength="200" />
               </label>
-              <label class="f">Notes
+              <label class="f">{{ t('admin.nav.notes') }}
                 <textarea class="input" rows="2" [(ngModel)]="form.description" name="description"
-                          placeholder="Agenda, dial-in notes…"></textarea>
+                          [placeholder]="t('admin.meetings.notesPlaceholder')"></textarea>
               </label>
               <div class="row">
-                <label class="f">Starts <span class="req" aria-hidden="true">*</span>
+                <label class="f">{{ t('admin.meetings.starts') }} <span class="req" aria-hidden="true">*</span>
                   <input class="input" type="datetime-local" [(ngModel)]="form.localStart" name="startsAt" required />
                 </label>
-                <label class="f narrow">Minutes
+                <label class="f narrow">{{ t('admin.meetings.minutesLabel') }}
                   <input class="input" type="number" min="5" max="480" step="5"
                          [(ngModel)]="form.durationMinutes" name="duration" />
                 </label>
               </div>
               <div class="row">
-                <label class="f">Kind
+                <label class="f">{{ t('admin.meetings.kind') }}
                   <select class="input" [(ngModel)]="form.media" name="media">
-                    <option value="video">📹 Video</option>
-                    <option value="audio">📞 Audio</option>
+                    <option value="video">📹 {{ t('admin.meetings.video') }}</option>
+                    <option value="audio">📞 {{ t('admin.meetings.audio') }}</option>
                   </select>
                 </label>
-                <label class="f">Post summary to
+                <label class="f">{{ t('admin.meetings.postSummaryTo') }}
                   <select class="input" [(ngModel)]="form.conversationId" name="conversationId">
-                    <option value="">No thread</option>
+                    <option value="">{{ t('admin.meetings.noThread') }}</option>
                     @for (c of threads(); track c.id) {
                       <option [value]="c.id">{{ c.isGroup ? '👪 ' : '' }}{{ c.partnerName }}</option>
                     }
@@ -287,25 +288,25 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
                 </label>
               </div>
               <label class="chk"><input type="checkbox" [(ngModel)]="form.postSummary" name="postSummary" />
-                Print a per-person summary in that thread when the call ends</label>
+                {{ t('admin.meetings.postSummaryHint') }}</label>
 
               <div class="invitees" role="group" aria-labelledby="mt-inv-lbl">
-                <span class="lbl" id="mt-inv-lbl">Invite <span class="req" aria-hidden="true">*</span> ({{ form.inviteeUserIds.length }} selected)</span>
+                <span class="lbl" id="mt-inv-lbl">{{ t('admin.meetings.invite') }} <span class="req" aria-hidden="true">*</span> ({{ t('admin.common.selectedCount', { count: fmt.number(form.inviteeUserIds.length) }) }})</span>
                 @for (u of directory(); track u.id) {
                   <button class="dir-row" type="button" (click)="toggleInvitee(u)" [attr.aria-pressed]="form.inviteeUserIds.includes(u.id)">
                     <span class="pick" aria-hidden="true">{{ form.inviteeUserIds.includes(u.id) ? '☑' : '☐' }}</span>
                     <span class="dot" [class]="u.presence" aria-hidden="true"></span>{{ u.displayName }}
                   </button>
                 }
-                @if (!directory().length) { <p class="muted pad">Nobody to invite yet.</p> }
+                @if (!directory().length) { <p class="muted pad">{{ t('admin.meetings.nobodyToInvite') }}</p> }
               </div>
             </div>
             <footer class="p-foot">
               <span class="err" role="alert">{{ formError() }}</span>
               <span class="foot-btns">
-                <button type="button" class="btn secondary sm" (click)="closeForm()">Cancel</button>
+                <button type="button" class="btn secondary sm" (click)="closeForm()">{{ t('common.actions.cancel') }}</button>
                 <button type="submit" class="btn primary sm" [class.btn-spin]="saving()" [disabled]="saving()">
-                  {{ saving() ? 'Saving…' : (editing() ? 'Save' : 'Schedule') }}</button>
+                  {{ t(saving() ? 'admin.common.saving' : (editing() ? 'common.actions.save' : 'admin.meetings.schedule')) }}</button>
               </span>
             </footer>
           </form>
@@ -427,6 +428,10 @@ export class MeetingsComponent {
   readonly chat = inject(ChatService);
   readonly calls = inject(CallService);
   private route = inject(ActivatedRoute);
+  private readonly i18n = inject(I18nService);
+  /** Template shorthand; a method call (not a pure pipe) so a language switch re-renders in place. */
+  protected readonly t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
+  protected readonly fmt = new LocaleFormat(this.i18n);
 
   meetings = signal<Meeting[]>([]);
   directory = signal<DirectoryUser[]>([]);
@@ -464,7 +469,11 @@ export class MeetingsComponent {
   readonly selectedDay = signal<string | null>(null);
   readonly alertsAsked = signal(false);
 
-  readonly weekdayNames = WEEKDAYS;
+  /** Monday-first short weekday names in the active language (2024-01-01 was a Monday). */
+  readonly weekdayNames = computed(() => {
+    const f = new Intl.DateTimeFormat(this.fmt.locale, { weekday: 'short' });
+    return Array.from({ length: 7 }, (_, i) => f.format(new Date(2024, 0, 1 + i)));
+  });
 
   form: {
     title: string; description: string; localStart: string; durationMinutes: number;
@@ -475,9 +484,10 @@ export class MeetingsComponent {
   readonly grouped = computed(() => {
     const selected = this.selectedDay();
     const source = selected ? this.meetings().filter(m => dayKey(new Date(m.startsAt)) === selected) : this.meetings();
+    const locale = this.fmt.locale;
     const groups = new Map<string, Meeting[]>();
     for (const m of source) {
-      const day = new Date(m.startsAt).toLocaleDateString(undefined,
+      const day = new Date(m.startsAt).toLocaleDateString(locale,
         { weekday: 'short', day: 'numeric', month: 'short' });
       (groups.get(day) ?? groups.set(day, []).get(day)!).push(m);
     }
@@ -488,11 +498,11 @@ export class MeetingsComponent {
     const key = this.selectedDay();
     if (!key) return '';
     const [y, m, d] = key.split('-').map(Number);
-    return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+    return new Date(y, m - 1, d).toLocaleDateString(this.fmt.locale, { weekday: 'long', day: 'numeric', month: 'long' });
   });
 
   readonly monthLabel = computed(() =>
-    this.month().toLocaleDateString(undefined, { month: 'long', year: 'numeric' }));
+    this.month().toLocaleDateString(this.fmt.locale, { month: 'long', year: 'numeric' }));
 
   /**
    * The month grid: six weeks starting on the Monday on or before the 1st, each cell carrying that
@@ -553,9 +563,16 @@ export class MeetingsComponent {
   /** Spoken name of a grid day, e.g. "Tuesday 3 March, 2 meetings". */
   dayLabel(cell: MonthCell): string {
     const [y, m, d] = cell.key.split('-').map(Number);
-    const name = new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+    const name = new Date(y, m - 1, d).toLocaleDateString(this.fmt.locale, { weekday: 'long', day: 'numeric', month: 'long' });
     const n = cell.items.length;
-    return `${name}${cell.isToday ? ' (today)' : ''}, ${n ? n + (n === 1 ? ' meeting' : ' meetings') : 'no meetings'}`;
+    const today = cell.isToday ? ` (${this.t('admin.common.todayLower')})` : '';
+    const count = n === 0 ? this.t('admin.meetings.countNone')
+      : this.t(n === 1 ? 'admin.meetings.countOne' : 'admin.meetings.countMany', { count: this.fmt.number(n) });
+    return `${name}${today}, ${count}`;
+  }
+
+  statusLabel(status: string): string {
+    return ['scheduled', 'started', 'cancelled', 'ended'].includes(status) ? this.t('admin.meetings.status.' + status) : status;
   }
 
   statusTone(status: string): string {
@@ -595,7 +612,7 @@ export class MeetingsComponent {
     if (shared) {
       this.api.get(shared).subscribe({
         next: m => this.open(m),
-        error: () => this.error.set('That meeting is no longer available.'),
+        error: () => this.error.set(this.t('admin.meetings.err.unavailable')),
       });
     }
   }
@@ -649,12 +666,12 @@ export class MeetingsComponent {
     this.api.addInvitees(m.id, ids).subscribe({
       next: updated => {
         this.detailBusy.set(false);
-        this.liveStatus.set(`Added ${ids.length} participant${ids.length === 1 ? '' : 's'}.`);
+        this.liveStatus.set(this.t(ids.length === 1 ? 'admin.meetings.addedOne' : 'admin.meetings.addedMany', { count: this.fmt.number(ids.length) }));
         this.picked.set([]);
         this.selected.set(updated);
         this.load();
       },
-      error: (e: HttpErrorResponse) => { this.detailBusy.set(false); this.detailError.set(e.error?.error ?? 'Could not add them.'); },
+      error: (e: HttpErrorResponse) => { this.detailBusy.set(false); this.detailError.set(e.error?.error ?? this.t('admin.meetings.err.add')); },
     });
   }
 
@@ -662,11 +679,11 @@ export class MeetingsComponent {
     try {
       await navigator.clipboard.writeText(this.api.linkFor(m.id));
       this.copied.set(true);
-      this.liveStatus.set('Meeting link copied.');
+      this.liveStatus.set(this.t('admin.meetings.linkCopied'));
       setTimeout(() => this.copied.set(false), 2500);
     } catch {
       // Clipboard blocked (insecure context or permission) — the field is selectable as a fallback.
-      this.detailError.set('Could not copy — select the link and copy it manually.');
+      this.detailError.set(this.t('admin.meetings.err.copy'));
     }
   }
 
@@ -675,11 +692,11 @@ export class MeetingsComponent {
   }
 
   remove(m: Meeting): void {
-    if (!confirm(`Delete “${m.title}” for everyone? Cancelling instead keeps the record.`)) return;
+    if (!confirm(this.t('admin.meetings.confirmDelete', { title: m.title }))) return;
     this.detailBusy.set(true);
     this.api.delete(m.id).subscribe({
-      next: () => { this.detailBusy.set(false); this.liveStatus.set('Meeting deleted.'); this.closeDetails(); this.load(); },
-      error: () => { this.detailBusy.set(false); this.detailError.set('Could not delete the meeting.'); },
+      next: () => { this.detailBusy.set(false); this.liveStatus.set(this.t('admin.meetings.deleted')); this.closeDetails(); this.load(); },
+      error: () => { this.detailBusy.set(false); this.detailError.set(this.t('admin.meetings.err.delete')); },
     });
   }
 
@@ -691,7 +708,7 @@ export class MeetingsComponent {
       error: () => {
         this.loading.set(false);
         this.loadFailed.set(true);
-        this.error.set('Could not load your meetings.');
+        this.error.set(this.t('admin.meetings.err.load'));
       },
     });
   }
@@ -738,20 +755,20 @@ export class MeetingsComponent {
     request.subscribe({
       next: () => {
         this.saving.set(false);
-        this.liveStatus.set(editing ? 'Meeting updated.' : 'Meeting scheduled.');
+        this.liveStatus.set(this.t(editing ? 'admin.meetings.updated' : 'admin.meetings.scheduled'));
         this.closeForm();
         this.load();
       },
-      error: (e: HttpErrorResponse) => { this.saving.set(false); this.formError.set(e.error?.error ?? 'Could not save the meeting.'); },
+      error: (e: HttpErrorResponse) => { this.saving.set(false); this.formError.set(e.error?.error ?? this.t('admin.meetings.err.save')); },
     });
   }
 
   cancel(m: Meeting): void {
-    if (!confirm(`Cancel “${m.title}”? Invitees will see it as cancelled.`)) return;
+    if (!confirm(this.t('admin.meetings.confirmCancel', { title: m.title }))) return;
     this.detailBusy.set(true);
     this.api.cancel(m.id).subscribe({
-      next: () => { this.detailBusy.set(false); this.liveStatus.set('Meeting cancelled.'); this.closeDetails(); this.load(); },
-      error: () => { this.detailBusy.set(false); this.detailError.set('Could not cancel the meeting.'); },
+      next: () => { this.detailBusy.set(false); this.liveStatus.set(this.t('admin.meetings.cancelled')); this.closeDetails(); this.load(); },
+      error: () => { this.detailBusy.set(false); this.detailError.set(this.t('admin.meetings.err.cancel')); },
     });
   }
 
@@ -786,10 +803,10 @@ export class MeetingsComponent {
 
   private toPayload(): SaveMeeting | null {
     const title = this.form.title.trim();
-    if (!title) { this.formError.set('Give the meeting a title.'); return null; }
+    if (!title) { this.formError.set(this.t('admin.meetings.err.title')); return null; }
     const start = new Date(this.form.localStart);
-    if (Number.isNaN(start.getTime())) { this.formError.set('Pick a valid start time.'); return null; }
-    if (!this.form.inviteeUserIds.length) { this.formError.set('Invite at least one person.'); return null; }
+    if (Number.isNaN(start.getTime())) { this.formError.set(this.t('admin.meetings.err.start')); return null; }
+    if (!this.form.inviteeUserIds.length) { this.formError.set(this.t('admin.meetings.err.invitees')); return null; }
 
     return {
       title,
