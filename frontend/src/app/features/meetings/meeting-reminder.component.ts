@@ -1,9 +1,10 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Router } from '@angular/router';
 import { CallService } from '../../core/services/call.service';
 import { ChatService } from '../../core/services/chat.service';
 import { MeetingsService } from '../../core/services/meetings.service';
 import { Meeting } from '../../core/models/meeting.models';
+import { I18nService } from '../../core/services/i18n.service';
 
 const SNOOZE_MINUTES = 5;
 
@@ -22,13 +23,13 @@ const SNOOZE_MINUTES = 5;
         <span class="ico" aria-hidden="true">⏰</span>
         <span class="text">
           <strong>{{ r.title }}</strong>
-          <small>{{ r.minutesUntil <= 0 ? 'Starting now' : 'Starts in ' + r.minutesUntil + ' min' }}</small>
+          <small>{{ r.minutesUntil <= 0 ? t('admin.meetings.startingNow') : t('admin.meetings.startsIn', { minutes: r.minutesUntil }) }}</small>
         </span>
         <span class="ops">
           <button class="rbtn primary" type="button" [disabled]="calls.busy()" (click)="join(r.meetingId)"
-                  [attr.aria-label]="'Join ' + r.title">Join</button>
-          <button class="rbtn" type="button" (click)="snooze()" [title]="'Remind me in ' + snoozeMinutes + ' minutes'">Snooze</button>
-          <button class="rbtn ghost" type="button" (click)="dismiss()" [attr.aria-label]="'Dismiss reminder for ' + r.title">✕</button>
+                  [attr.aria-label]="t('admin.meetings.joinNamed', { title: r.title })">{{ t('admin.meetings.join') }}</button>
+          <button class="rbtn" type="button" (click)="snooze()" [title]="t('admin.meetings.snoozeHint', { minutes: snoozeMinutes })">{{ t('admin.meetings.snooze') }}</button>
+          <button class="rbtn ghost" type="button" (click)="dismiss()" [attr.aria-label]="t('admin.meetings.dismissReminder', { title: r.title })">✕</button>
         </span>
       </div>
     }
@@ -70,6 +71,9 @@ export class MeetingReminderComponent {
   private api = inject(MeetingsService);
   private router = inject(Router);
   readonly calls = inject(CallService);
+  private readonly i18n = inject(I18nService);
+  /** Template shorthand; a method call (not a pure pipe) so a language switch re-renders in place. */
+  protected readonly t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
 
   readonly snoozeMinutes = SNOOZE_MINUTES;
 
@@ -89,7 +93,10 @@ export class MeetingReminderComponent {
         if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
         if (!document.hidden) return;
         new Notification(r.title, {
-          body: r.minutesUntil <= 0 ? 'Starting now' : `Starts in ${r.minutesUntil} min`,
+          // untracked: a language switch must not re-fire the notification.
+          body: untracked(() => r.minutesUntil <= 0
+            ? this.t('admin.meetings.startingNow')
+            : this.t('admin.meetings.startsIn', { minutes: r.minutesUntil })),
           tag: `ks-meeting-${r.meetingId}`,
         });
       } catch { /* notifications unavailable */ }

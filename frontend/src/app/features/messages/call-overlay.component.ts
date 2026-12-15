@@ -5,6 +5,8 @@ import { CallService, formatDuration } from '../../core/services/call.service';
 import { ChatService } from '../../core/services/chat.service';
 import { DirectoryUser } from '../../core/models/chat.models';
 import { PeerView } from '../../core/models/call.models';
+import { I18nService } from '../../core/services/i18n.service';
+import { LocaleFormat } from '../inbox/locale-format';
 
 /**
  * The call card: ring / answer, the roster (who's on, who's still ringing), video tiles for everyone,
@@ -25,15 +27,15 @@ import { PeerView } from '../../core/models/call.models';
         <div class="who">
           <span class="avatar" aria-hidden="true">{{ initials() }}</span>
           <span class="meta">
-            <strong class="name" id="call-name">{{ call.title() || 'Call' }}</strong>
+            <strong class="name" id="call-name">{{ call.title() || t('admin.moderation.call') }}</strong>
             <span class="status" id="call-status">{{ status() }}</span>
             <!-- The visible status ticks every second while connected; announce only phase changes. -->
             <span class="sr-only" aria-live="polite">{{ announcement() }}</span>
           </span>
           @if (call.onCall()) {
             <button class="cbtn icon" type="button" (click)="rosterOpen.set(!rosterOpen())"
-                    [attr.aria-expanded]="rosterOpen()" [attr.aria-label]="'Participants and add people (' + call.joinedCount() + ' on the call)'"
-                    [title]="'Participants: ' + call.joinedCount()">👥 {{ call.joinedCount() }}</button>
+                    [attr.aria-expanded]="rosterOpen()" [attr.aria-label]="t('admin.call.rosterAria', { count: fmt.number(call.joinedCount()) })"
+                    [title]="t('admin.call.rosterTitle', { count: fmt.number(call.joinedCount()) })">👥 {{ fmt.number(call.joinedCount()) }}</button>
           }
         </div>
 
@@ -43,20 +45,20 @@ import { PeerView } from '../../core/models/call.models';
               <li>
                 <span class="dot" [class.on]="p.state === 'joined'" [class.ring]="p.state === 'invited'" aria-hidden="true"></span>
                 {{ p.displayName }}
-                @if (p.isOwner) { <em class="tag">host</em> }
-                <span class="pstate">{{ p.state === 'invited' ? 'ringing…' : p.state }}</span>
+                @if (p.isOwner) { <em class="tag">{{ t('admin.call.host') }}</em> }
+                <span class="pstate">{{ participantState(p.state) }}</span>
               </li>
             }
           </ul>
           <div class="add">
-            <input class="search" type="search" placeholder="Add someone…" [(ngModel)]="query"
-                   (focus)="loadDirectory()" (ngModelChange)="query = $event" aria-label="Search people to add" />
+            <input class="search" type="search" [placeholder]="t('admin.call.addSomeone')" [(ngModel)]="query"
+                   (focus)="loadDirectory()" (ngModelChange)="query = $event" [attr.aria-label]="t('admin.call.searchPeople')" />
             @if (matches().length) {
               <ul class="results">
                 @for (u of matches(); track u.id) {
                   <li><button type="button" (click)="add(u)">
                     <span class="dot" [class.on]="u.presence === 'online'" aria-hidden="true"></span>{{ u.displayName }}
-                    <span class="sr-only">— add to call</span></button></li>
+                    <span class="sr-only">— {{ t('admin.call.addToCall') }}</span></button></li>
                 }
               </ul>
             }
@@ -72,11 +74,11 @@ import { PeerView } from '../../core/models/call.models';
                   <video [appSrcObject]="peer.video" autoplay playsinline muted></video>
                 } @else {
                   <div class="camoff"><span class="avatar big" aria-hidden="true">{{ nameInitials(peer.displayName) }}</span>
-                    <small>{{ peer.connected ? 'Camera off' : 'Connecting…' }}</small></div>
+                    <small>{{ t(peer.connected ? 'admin.call.cameraOff' : 'admin.call.connecting') }}</small></div>
                 }
                 <span class="label">{{ peer.displayName }}
-                  @if (peer.stats && !peer.stats.receiving) { <em class="warn" title="No audio arriving">⚠</em> }
-                  @if (peer.stats?.transport === 'relayed') { <em title="Relayed through TURN">🛰️</em> }
+                  @if (peer.stats && !peer.stats.receiving) { <em class="warn" [title]="t('admin.call.noAudioArriving')">⚠</em> }
+                  @if (peer.stats?.transport === 'relayed') { <em [title]="t('admin.call.relayed')">🛰️</em> }
                 </span>
               </div>
             }
@@ -84,9 +86,9 @@ import { PeerView } from '../../core/models/call.models';
               @if (call.localPreview() && call.cameraOn()) {
                 <video [appSrcObject]="call.localPreview()" autoplay playsinline muted></video>
               } @else {
-                <div class="camoff"><small>Your camera is off</small></div>
+                <div class="camoff"><small>{{ t('admin.call.yourCameraOff') }}</small></div>
               }
-              <span class="label">You</span>
+              <span class="label">{{ t('admin.common.you') }}</span>
             </div>
           </div>
         }
@@ -95,58 +97,58 @@ import { PeerView } from '../../core/models/call.models';
           <!-- Level meters make the usual culprits obvious: no mic bar = we're sending silence, no
                "them" bar = nothing is arriving, bar but no sound = wrong output device. -->
           <div class="meters">
-            <span class="meter" title="Your microphone level"><span aria-hidden="true">🎙️</span>
-              <i class="bar" role="meter" aria-label="Your microphone level" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="micPercent()"><b [style.width.%]="micPercent()"></b></i>
+            <span class="meter" [title]="t('admin.call.micLevel')"><span aria-hidden="true">🎙️</span>
+              <i class="bar" role="meter" [attr.aria-label]="t('admin.call.micLevel')" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="micPercent()"><b [style.width.%]="micPercent()"></b></i>
             </span>
-            <span class="meter" title="Loudest incoming audio"><span aria-hidden="true">🔊</span>
-              <i class="bar" role="meter" aria-label="Incoming audio level" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="loudestPeerPercent()"><b [style.width.%]="loudestPeerPercent()"></b></i>
+            <span class="meter" [title]="t('admin.call.loudestIncoming')"><span aria-hidden="true">🔊</span>
+              <i class="bar" role="meter" [attr.aria-label]="t('admin.call.incomingLevel')" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="loudestPeerPercent()"><b [style.width.%]="loudestPeerPercent()"></b></i>
             </span>
             @if (silentPeers().length) {
               <span class="flags"><span class="bad" [title]="silentPeers().join(', ')">
-                no audio from {{ silentPeers().length }}</span></span>
+                {{ t('admin.call.noAudioFrom', { count: fmt.number(silentPeers().length) }) }}</span></span>
             }
           </div>
 
           @if (call.needsSoundUnlock()) {
-            <button class="unlock" type="button" (click)="call.unlockSound()">🔈 Tap to enable sound</button>
+            <button class="unlock" type="button" (click)="call.unlockSound()">🔈 {{ t('admin.call.enableSound') }}</button>
           }
 
           <div class="vol">
-            <button class="cbtn icon" type="button" (click)="call.volumeDown()" aria-label="Volume down">−</button>
+            <button class="cbtn icon" type="button" (click)="call.volumeDown()" [attr.aria-label]="t('admin.call.volumeDown')">−</button>
             <input class="slider" type="range" min="0" max="100" step="5" [value]="volumePercent()"
-                   (input)="onVolume($event)" aria-label="Call volume" />
-            <button class="cbtn icon" type="button" (click)="call.volumeUp()" aria-label="Volume up">+</button>
-            <span class="vol-val">{{ volumePercent() }}%</span>
+                   (input)="onVolume($event)" [attr.aria-label]="t('admin.call.volume')" />
+            <button class="cbtn icon" type="button" (click)="call.volumeUp()" [attr.aria-label]="t('admin.call.volumeUp')">+</button>
+            <span class="vol-val">{{ fmt.percent(volumePercent() / 100) }}</span>
           </div>
 
           @if (call.canSelectSpeaker() || call.microphones().length > 1 || call.cameras().length > 1) {
             <div class="devices">
               @if (call.cameras().length > 1) {
-                <label><span aria-hidden="true">📷</span><span class="sr-only">Camera</span>
+                <label><span aria-hidden="true">📷</span><span class="sr-only">{{ t('admin.call.camera') }}</span>
                   <select [value]="call.cameraId()" (change)="onCamera($event)">
-                    <option value="">Default camera</option>
+                    <option value="">{{ t('admin.call.defaultCamera') }}</option>
                     @for (d of call.cameras(); track d.deviceId) {
-                      <option [value]="d.deviceId">{{ d.label || 'Camera' }}</option>
+                      <option [value]="d.deviceId">{{ d.label || t('admin.call.camera') }}</option>
                     }
                   </select>
                 </label>
               }
               @if (call.canSelectSpeaker()) {
-                <label><span aria-hidden="true">🔊</span><span class="sr-only">Audio output</span>
+                <label><span aria-hidden="true">🔊</span><span class="sr-only">{{ t('admin.call.audioOutput') }}</span>
                   <select [value]="call.speakerId()" (change)="onSpeaker($event)">
-                    <option value="">Default output</option>
+                    <option value="">{{ t('admin.call.defaultOutput') }}</option>
                     @for (d of call.speakers(); track d.deviceId) {
-                      <option [value]="d.deviceId">{{ d.label || 'Output device' }}</option>
+                      <option [value]="d.deviceId">{{ d.label || t('admin.call.outputDevice') }}</option>
                     }
                   </select>
                 </label>
               }
               @if (call.microphones().length > 1) {
-                <label><span aria-hidden="true">🎙️</span><span class="sr-only">Microphone</span>
+                <label><span aria-hidden="true">🎙️</span><span class="sr-only">{{ t('admin.call.microphone') }}</span>
                   <select [value]="call.micId()" (change)="onMic($event)">
-                    <option value="">Default microphone</option>
+                    <option value="">{{ t('admin.call.defaultMicrophone') }}</option>
                     @for (d of call.microphones(); track d.deviceId) {
-                      <option [value]="d.deviceId">{{ d.label || 'Microphone' }}</option>
+                      <option [value]="d.deviceId">{{ d.label || t('admin.call.microphone') }}</option>
                     }
                   </select>
                 </label>
@@ -158,33 +160,33 @@ import { PeerView } from '../../core/models/call.models';
         <div class="actions">
           @switch (call.phase()) {
             @case ('incoming') {
-              <button class="cbtn accept" type="button" (click)="call.accept()" title="Answer">
-                {{ call.isVideo() ? '📹' : '📞' }} Answer</button>
-              <button class="cbtn end" type="button" (click)="call.decline()" title="Decline">Decline</button>
+              <button class="cbtn accept" type="button" (click)="call.accept()" [title]="t('admin.call.answer')">
+                {{ call.isVideo() ? '📹' : '📞' }} {{ t('admin.call.answer') }}</button>
+              <button class="cbtn end" type="button" (click)="call.decline()" [title]="t('admin.call.decline')">{{ t('admin.call.decline') }}</button>
             }
             @case ('ended') {
-              <button class="cbtn plain" type="button" (click)="call.dismiss()">Dismiss</button>
+              <button class="cbtn plain" type="button" (click)="call.dismiss()">{{ t('admin.call.dismiss') }}</button>
             }
             @default {
               @if (call.onCall()) {
                 <button class="cbtn plain" type="button" [class.on]="call.muted()" (click)="call.toggleMute()"
-                        [attr.aria-pressed]="call.muted()" aria-label="Mute microphone"
-                        [title]="call.muted() ? 'Unmute' : 'Mute'">{{ call.muted() ? '🔇' : '🎙️' }}</button>
+                        [attr.aria-pressed]="call.muted()" [attr.aria-label]="t('admin.call.muteMic')"
+                        [title]="t(call.muted() ? 'admin.call.unmute' : 'admin.call.mute')">{{ call.muted() ? '🔇' : '🎙️' }}</button>
                 <button class="cbtn plain" type="button" [class.on]="call.cameraOn()" (click)="call.toggleCamera()"
-                        [attr.aria-pressed]="call.cameraOn()" aria-label="Camera"
-                        [title]="call.cameraOn() ? 'Turn camera off' : 'Turn camera on'">📹</button>
+                        [attr.aria-pressed]="call.cameraOn()" [attr.aria-label]="t('admin.call.camera')"
+                        [title]="t(call.cameraOn() ? 'admin.call.cameraTurnOff' : 'admin.call.cameraTurnOn')">📹</button>
                 @if (call.cameraOn() && call.cameras().length > 1) {
                   <button class="cbtn plain" type="button" (click)="call.flipCamera()"
-                          title="Switch camera" aria-label="Switch camera">🔄</button>
+                          [title]="t('admin.call.switchCamera')" [attr.aria-label]="t('admin.call.switchCamera')">🔄</button>
                 }
                 @if (showVideo()) {
                   <button class="cbtn plain" type="button" (click)="call.toggleLayout()"
-                          [attr.aria-label]="call.layout() === 'pip' ? 'Switch to gallery view' : 'Switch to spotlight view'"
-                          [title]="call.layout() === 'pip' ? 'Gallery view' : 'Spotlight view'">
+                          [attr.aria-label]="t(call.layout() === 'pip' ? 'admin.call.switchGallery' : 'admin.call.switchSpotlight')"
+                          [title]="t(call.layout() === 'pip' ? 'admin.call.galleryView' : 'admin.call.spotlightView')">
                     {{ call.layout() === 'pip' ? '▦' : '◲' }}</button>
                 }
               }
-              <button class="cbtn end" type="button" (click)="call.hangUp()" title="Leave the call">✕ Leave</button>
+              <button class="cbtn end" type="button" (click)="call.hangUp()" [title]="t('admin.call.leaveTitle')">✕ {{ t('admin.call.leave') }}</button>
             }
           }
         </div>
@@ -284,6 +286,10 @@ import { PeerView } from '../../core/models/call.models';
 export class CallOverlayComponent {
   readonly call = inject(CallService);
   private chat = inject(ChatService);
+  private readonly i18n = inject(I18nService);
+  /** Template shorthand; a method call (not a pure pipe) so a language switch re-renders in place. */
+  protected readonly t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
+  protected readonly fmt = new LocaleFormat(this.i18n);
 
   readonly rosterOpen = signal(false);
   readonly directory = signal<DirectoryUser[]>([]);
@@ -302,25 +308,27 @@ export class CallOverlayComponent {
   readonly initials = computed(() => this.nameInitials(this.call.title()));
 
   readonly status = computed(() => {
-    const kind = this.call.isVideo() ? 'video' : 'audio';
+    const video = this.call.isVideo();
     const ringing = this.call.ringingCount();
     switch (this.call.phase()) {
-      case 'incoming': return `Incoming ${kind} call…`;
-      case 'outgoing': return ringing > 1 ? `Ringing ${ringing} people…` : 'Calling…';
-      case 'connecting': return 'Connecting…';
+      case 'incoming': return this.t(video ? 'admin.call.ringingVideo' : 'admin.call.ringingAudio');
+      case 'outgoing': return ringing > 1 ? this.t('admin.call.ringingPeople', { count: this.fmt.number(ringing) }) : this.t('admin.call.calling');
+      case 'connecting': return this.t('admin.call.connecting');
       case 'active': {
         const people = this.call.joinedCount();
-        const extra = ringing ? ` · ${ringing} ringing` : '';
-        return `${formatDuration(this.call.elapsed())} · ${people} on call${extra}`;
+        const extra = ringing ? ` · ${this.t('admin.call.ringingCount', { count: this.fmt.number(ringing) })}` : '';
+        return `${formatDuration(this.call.elapsed())} · ${this.t('admin.call.onCall', { count: this.fmt.number(people) })}${extra}`;
       }
-      case 'ended': return this.call.message() ?? 'Call ended';
+      case 'ended': return this.call.message() ?? this.t('admin.call.ended');
       default: return '';
     }
   });
 
   /** What a screen reader hears: the phase, not the running clock. */
   readonly announcement = computed(() =>
-    this.call.phase() === 'active' ? `Connected, ${this.call.joinedCount()} on call` : this.status());
+    this.call.phase() === 'active'
+      ? this.t('admin.call.connectedOnCall', { count: this.fmt.number(this.call.joinedCount()) })
+      : this.status());
 
   readonly volumePercent = computed(() => Math.round(this.call.volume() * 100));
   readonly micPercent = computed(() => levelToPercent(this.call.micLevel()));
@@ -339,6 +347,10 @@ export class CallOverlayComponent {
       .filter(u => !inCall.has(u.id) && u.displayName.toLowerCase().includes(q))
       .slice(0, 6);
   });
+
+  participantState(state: string): string {
+    return ['invited', 'joined', 'left', 'declined'].includes(state) ? this.t('admin.call.pstate.' + state) : state;
+  }
 
   loadDirectory(): void {
     if (this.directory().length) return;

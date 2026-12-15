@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
 import { AvatarComponent } from '../../shared/avatar.component';
+import { I18nService } from '../../core/services/i18n.service';
 
 /**
  * The self-service account area: one page instead of three separate nav entries (Profile info,
@@ -25,18 +26,18 @@ import { AvatarComponent } from '../../shared/avatar.component';
         } @else {
           <span class="skeleton avatar-ph" aria-hidden="true"></span>
           <div class="who">
-            <h1>Profile</h1>
+            <h1>{{ i18n.t('admin.nav.profile') }}</h1>
           </div>
         }
       </header>
 
       <!-- Route-backed tabs: real links (so each section has a URL and survives reload), marked with
            aria-current rather than a tablist, because activating one navigates. -->
-      <nav class="tabs" aria-label="Profile sections">
+      <nav class="tabs" [attr.aria-label]="i18n.t('admin.profile.sections')">
         <div class="segmented">
-          <a routerLink="info" routerLinkActive="on" ariaCurrentWhenActive="page"><span aria-hidden="true">🙂</span> Profile info</a>
-          <a routerLink="security" routerLinkActive="on" ariaCurrentWhenActive="page"><span aria-hidden="true">🔐</span> Security &amp; 2FA</a>
-          <a routerLink="sessions" routerLinkActive="on" ariaCurrentWhenActive="page"><span aria-hidden="true">▣</span> Active sessions</a>
+          <a routerLink="info" routerLinkActive="on" ariaCurrentWhenActive="page"><span aria-hidden="true">🙂</span> {{ i18n.t('admin.profile.tab.info') }}</a>
+          <a routerLink="security" routerLinkActive="on" ariaCurrentWhenActive="page"><span aria-hidden="true">🔐</span> {{ i18n.t('admin.profile.tab.security') }}</a>
+          <a routerLink="sessions" routerLinkActive="on" ariaCurrentWhenActive="page"><span aria-hidden="true">▣</span> {{ i18n.t('admin.profile.tab.sessions') }}</a>
         </div>
       </nav>
 
@@ -59,4 +60,5 @@ import { AvatarComponent } from '../../shared/avatar.component';
 })
 export class ProfileComponent {
   protected readonly auth = inject(AuthService);
+  protected readonly i18n = inject(I18nService);
 }

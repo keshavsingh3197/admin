@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FocusReturn, focusById } from '../../shared/focus-return';
 import { DbConsoleService } from '../../core/services/db-console.service';
+import { I18nService } from '../../core/services/i18n.service';
 import {
   DbConsoleCapabilities, MongoCollectionSummary, MongoConsolePage,
 } from '../../core/models/db-console.models';
@@ -31,120 +32,120 @@ const MAX_COLUMNS = 12;
     <div class="page">
       <header class="page-head">
         <div>
-          <h1 class="page-title">Database</h1>
+          <h1 class="page-title">{{ t('admin.nav.database') }}</h1>
           <p class="subtitle">
-            Query and edit <strong>{{ caps()?.database || 'the app database' }}</strong> directly.
-            @if (caps() && !caps()!.canWrite) { <span class="badge neutral">read-only</span> }
+            {{ t('admin.db.subtitle', { db: caps()?.database || t('admin.db.appDatabase') }) }}
+            @if (caps() && !caps()!.canWrite) { <span class="badge neutral">{{ t('admin.db.readOnly') }}</span> }
           </p>
         </div>
         <div class="ops">
           @if (caps()?.canWrite && collection()) {
-            <button class="btn-primary btn-sm" type="button" (click)="openInsert()">+ Insert document</button>
+            <button class="btn-primary btn-sm" type="button" (click)="openInsert()">+ {{ t('admin.db.insertDocument') }}</button>
           }
-          <button class="btn-secondary btn-sm" [class.btn-spin]="listing()" type="button" (click)="loadCollections()" [disabled]="busy() || listing()">Refresh</button>
+          <button class="btn-secondary btn-sm" [class.btn-spin]="listing()" type="button" (click)="loadCollections()" [disabled]="busy() || listing()">{{ t('common.actions.refresh') }}</button>
         </div>
       </header>
 
       <div class="grid">
-        <nav class="col list" aria-label="Collections">
+        <nav class="col list" [attr.aria-label]="t('admin.db.collections')">
           <div class="list-head">
-            <label class="sr-only" for="db-coll-filter">Filter collections</label>
-            <input id="db-coll-filter" class="input" type="search" placeholder="Filter collections…" autocomplete="off"
+            <label class="sr-only" for="db-coll-filter">{{ t('admin.db.filterCollections') }}</label>
+            <input id="db-coll-filter" class="input" type="search" [placeholder]="t('admin.db.filterCollections') + '…'" autocomplete="off"
                    [ngModel]="collectionQuery()" (ngModelChange)="collectionQuery.set($event)" />
           </div>
           <div class="list-body" [attr.aria-busy]="listing()">
             @for (c of visibleCollections(); track c.name) {
               <button class="row" type="button" [class.on]="c.name === collection()" [attr.aria-current]="c.name === collection() ? 'true' : null" (click)="select(c.name)">
                 <span class="name">{{ c.name }}</span>
-                <span class="count" [attr.aria-label]="'about ' + c.estimatedCount + ' documents'">{{ c.estimatedCount | number }}</span>
+                <span class="count" [attr.aria-label]="t('admin.db.aboutDocuments', { n: fmtNum(c.estimatedCount) })">{{ fmtNum(c.estimatedCount) }}</span>
               </button>
             }
             @if (listing() && !collections().length) {
-              <p class="muted pad" role="status">Loading collections…</p>
+              <p class="muted pad" role="status">{{ t('admin.db.loadingCollections') }}</p>
             } @else if (listError()) {
               <div class="pad">
-                <p class="muted">Collections could not be listed.</p>
-                <button class="btn-secondary btn-sm" type="button" (click)="loadCollections()">Try again</button>
+                <p class="muted">{{ t('admin.db.listFailed') }}</p>
+                <button class="btn-secondary btn-sm" type="button" (click)="loadCollections()">{{ t('common.actions.retry') }}</button>
               </div>
             } @else if (!visibleCollections().length) {
-              <p class="muted pad">{{ collections().length ? 'No collections match.' : 'No collections.' }}</p>
+              <p class="muted pad">{{ collections().length ? t('admin.db.noCollectionsMatch') : t('admin.db.noCollections') }}</p>
             }
           </div>
         </nav>
 
-        <section class="col editor" aria-label="Query editor">
+        <section class="col editor" [attr.aria-label]="t('admin.db.queryEditor')">
           @if (collection(); as name) {
             <div class="tabs">
               <h2 class="coll-name">{{ name }}</h2>
-              <div class="segmented" role="group" aria-label="Operation">
+              <div class="segmented" role="group" [attr.aria-label]="t('admin.db.operation')">
                 @for (op of operations; track op) {
-                  <button class="tab" type="button" [class.on]="operation() === op" [attr.aria-pressed]="operation() === op" (click)="setOperation(op)">{{ op }}</button>
+                  <button class="tab" type="button" [class.on]="operation() === op" [attr.aria-pressed]="operation() === op" (click)="setOperation(op)">{{ t('admin.db.op.' + op) }}</button>
                 }
               </div>
               <span class="spacer"></span>
-              <button class="btn-ghost btn-sm" type="button" [disabled]="busy()" (click)="showIndexes()">Indexes</button>
+              <button class="btn-ghost btn-sm" type="button" [disabled]="busy()" (click)="showIndexes()">{{ t('admin.db.indexes') }}</button>
             </div>
 
             <form (submit)="$event.preventDefault(); run()">
               @if (operation() === 'find') {
                 <div class="field">
-                  <label class="field-label" for="db-filter">Filter (JSON) — <code>&#123;&#125;</code> matches everything</label>
+                  <label class="field-label" for="db-filter">{{ t('admin.db.filterJson') }} — <code>&#123;&#125;</code> {{ t('admin.db.matchesEverything') }}</label>
                   <textarea id="db-filter" name="filter" class="input mono" rows="3" [(ngModel)]="filter" spellcheck="false"
                             placeholder='{ "status": "new" }' (keydown.control.enter)="run()" (keydown.meta.enter)="run()"></textarea>
                 </div>
                 <div class="grid-2">
                   <div class="field">
-                    <label class="field-label" for="db-sort">Sort</label>
+                    <label class="field-label" for="db-sort">{{ t('admin.db.sort') }}</label>
                     <input id="db-sort" name="sort" class="input mono" [(ngModel)]="sort" spellcheck="false" placeholder='{ "createdAt": -1 }'>
                   </div>
                   <div class="field">
-                    <label class="field-label" for="db-proj">Projection</label>
+                    <label class="field-label" for="db-proj">{{ t('admin.db.projection') }}</label>
                     <input id="db-proj" name="projection" class="input mono" [(ngModel)]="projection" spellcheck="false" placeholder='{ "name": 1 }'>
                   </div>
                 </div>
                 <div class="grid-2">
                   <div class="field">
-                    <label class="field-label" for="db-skip">Skip</label>
+                    <label class="field-label" for="db-skip">{{ t('admin.db.skip') }}</label>
                     <input id="db-skip" name="skip" class="input" type="number" min="0" [(ngModel)]="skip">
                   </div>
                   <div class="field">
-                    <label class="field-label" for="db-limit">Limit (max {{ caps()?.maxLimit ?? 200 }})</label>
+                    <label class="field-label" for="db-limit">{{ t('admin.db.limitMax', { max: caps()?.maxLimit ?? 200 }) }}</label>
                     <input id="db-limit" name="limit" class="input" type="number" min="1" [max]="caps()?.maxLimit ?? 200" [(ngModel)]="limit">
                   </div>
                 </div>
                 <div class="run">
-                  <button class="btn-primary" [class.btn-spin]="busy()" type="submit" [disabled]="busy()">{{ busy() ? 'Running…' : 'Run' }}</button>
-                  <button class="btn-secondary" type="button" (click)="runCount()" [disabled]="busy()">Count</button>
-                  <span class="hint kbd-hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> runs the query</span>
+                  <button class="btn-primary" [class.btn-spin]="busy()" type="submit" [disabled]="busy()">{{ busy() ? t('admin.db.running') : t('admin.db.run') }}</button>
+                  <button class="btn-secondary" type="button" (click)="runCount()" [disabled]="busy()">{{ t('admin.db.count') }}</button>
+                  <span class="hint kbd-hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> {{ t('admin.db.runsQuery') }}</span>
                 </div>
               }
 
               @if (operation() === 'aggregate') {
                 <div class="field">
-                  <label class="field-label" for="db-pipeline">Pipeline (JSON array) — read-only stages only</label>
+                  <label class="field-label" for="db-pipeline">{{ t('admin.db.pipeline') }}</label>
                   <textarea id="db-pipeline" name="pipeline" class="input mono" rows="8" [(ngModel)]="pipeline" spellcheck="false"
                             placeholder='[ { "$match": {} }, { "$group": { "_id": "$status", "n": { "$sum": 1 } } } ]'
                             (keydown.control.enter)="run()" (keydown.meta.enter)="run()"></textarea>
                 </div>
                 <div class="field narrow">
-                  <label class="field-label" for="db-agg-limit">Limit</label>
+                  <label class="field-label" for="db-agg-limit">{{ t('admin.db.limit') }}</label>
                   <input id="db-agg-limit" name="aggLimit" class="input" type="number" min="1" [(ngModel)]="limit">
                 </div>
-                <div class="run"><button class="btn-primary" [class.btn-spin]="busy()" type="submit" [disabled]="busy()">{{ busy() ? 'Running…' : 'Run' }}</button></div>
+                <div class="run"><button class="btn-primary" [class.btn-spin]="busy()" type="submit" [disabled]="busy()">{{ busy() ? t('admin.db.running') : t('admin.db.run') }}</button></div>
               }
 
               @if (operation() === 'distinct') {
                 <div class="grid-2">
                   <div class="field">
-                    <label class="field-label" for="db-field">Field <span class="req" aria-hidden="true">*</span></label>
+                    <label class="field-label" for="db-field">{{ t('admin.db.field') }} <span class="req" aria-hidden="true">*</span></label>
                     <input id="db-field" name="field" class="input mono" [(ngModel)]="field" spellcheck="false" placeholder="status" required>
                   </div>
                   <div class="field">
-                    <label class="field-label" for="db-dfilter">Filter</label>
+                    <label class="field-label" for="db-dfilter">{{ t('admin.db.filter') }}</label>
                     <input id="db-dfilter" name="dfilter" class="input mono" [(ngModel)]="filter" spellcheck="false" placeholder='{ }'>
                   </div>
                 </div>
-                <div class="run"><button class="btn-primary" [class.btn-spin]="busy()" type="submit" [disabled]="busy() || !field.trim()">{{ busy() ? 'Running…' : 'Run' }}</button></div>
+                <div class="run"><button class="btn-primary" [class.btn-spin]="busy()" type="submit" [disabled]="busy() || !field.trim()">{{ busy() ? t('admin.db.running') : t('admin.db.run') }}</button></div>
               }
             </form>
 
@@ -154,25 +155,25 @@ const MAX_COLUMNS = 12;
 
             @if (page(); as p) {
               <div class="result-head">
-                <span class="muted">{{ p.returned }} document(s) in {{ p.elapsedMilliseconds }} ms
-                  @if (p.hasMore) { · more available, raise the limit or skip }
-                  @if (p.redacted) { · <strong>secret fields redacted</strong> }
+                <span class="muted">{{ t('admin.db.resultSummary', { n: fmtNum(p.returned), ms: fmtNum(p.elapsedMilliseconds) }) }}
+                  @if (p.hasMore) { · {{ t('admin.db.moreAvailable') }} }
+                  @if (p.redacted) { · <strong>{{ t('admin.db.redacted') }}</strong> }
                 </span>
-                <span class="segmented" role="group" aria-label="Result view">
+                <span class="segmented" role="group" [attr.aria-label]="t('admin.db.resultView')">
                   @for (v of views; track v) {
-                    <button class="tab xs" type="button" [class.on]="view() === v" [attr.aria-pressed]="view() === v" (click)="view.set(v)">{{ v }}</button>
+                    <button class="tab xs" type="button" [class.on]="view() === v" [attr.aria-pressed]="view() === v" (click)="view.set(v)">{{ t('admin.db.view.' + v) }}</button>
                   }
                 </span>
               </div>
 
               @if (!rows().length) {
-                <p class="empty">No documents matched.</p>
+                <p class="empty">{{ t('admin.db.noDocuments') }}</p>
               } @else if (view() === 'table') {
-                <div class="table-scroll" tabindex="0" aria-label="Query results">
+                <div class="table-scroll" tabindex="0" [attr.aria-label]="t('admin.db.results')">
                   <table class="results">
                     <thead><tr>
                       @for (c of columns(); track c) { <th scope="col">{{ c }}</th> }
-                      @if (caps()?.canWrite) { <th scope="col" class="actions-head">Actions</th> }
+                      @if (caps()?.canWrite) { <th scope="col" class="actions-head">{{ t('common.label.actions') }}</th> }
                     </tr></thead>
                     <tbody>
                       @for (row of rows(); track $index) {
@@ -180,8 +181,8 @@ const MAX_COLUMNS = 12;
                           @for (c of columns(); track c) { <td [title]="cell(row, c)" [class.num]="isNumber(row, c)">{{ cell(row, c) }}</td> }
                           @if (caps()?.canWrite) {
                             <td class="actions">
-                              <button class="btn-ghost btn-sm" type="button" [attr.aria-label]="'Edit document ' + (rowId(row) || $index + 1)" (click)="openEdit($index)">Edit</button>
-                              <button class="btn-ghost btn-sm danger" type="button" [disabled]="busy()" [attr.aria-label]="'Delete document ' + (rowId(row) || $index + 1)" (click)="remove($index)">Delete</button>
+                              <button class="btn-ghost btn-sm" type="button" [attr.aria-label]="t('admin.db.editDocAria', { id: rowId(row) || $index + 1 })" (click)="openEdit($index)">{{ t('common.actions.edit') }}</button>
+                              <button class="btn-ghost btn-sm danger" type="button" [disabled]="busy()" [attr.aria-label]="t('admin.db.deleteDocAria', { id: rowId(row) || $index + 1 })" (click)="remove($index)">{{ t('common.actions.delete') }}</button>
                             </td>
                           }
                         </tr>
@@ -190,17 +191,17 @@ const MAX_COLUMNS = 12;
                   </table>
                 </div>
               } @else {
-                <pre class="json" tabindex="0" aria-label="Query results as JSON">{{ prettyDocuments() }}</pre>
+                <pre class="json" tabindex="0" [attr.aria-label]="t('admin.db.resultsJson')">{{ prettyDocuments() }}</pre>
               }
             }
 
             @if (values().length) {
-              <pre class="json" tabindex="0" aria-label="Values">{{ values().join('\n') }}</pre>
+              <pre class="json" tabindex="0" [attr.aria-label]="t('admin.db.values')">{{ values().join('\n') }}</pre>
             }
           } @else {
             <div class="empty pick">
-              <strong>Pick a collection to query it.</strong>
-              <span class="muted">Choose one from the list{{ collections().length ? ' (' + collections().length + ' available)' : '' }}.</span>
+              <strong>{{ t('admin.db.pickCollection') }}</strong>
+              <span class="muted">{{ collections().length ? t('admin.db.chooseFromListCount', { n: collections().length }) : t('admin.db.chooseFromList') }}</span>
             </div>
           }
         </section>
@@ -211,26 +212,25 @@ const MAX_COLUMNS = 12;
           <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="db-dialog-title" aria-describedby="db-dialog-desc"
                (click)="$event.stopPropagation()" (keydown.escape)="closeEditor()">
             <div class="dialog-head">
-              <h2 id="db-dialog-title">{{ editing() === -1 ? 'Insert document' : 'Edit document' }}</h2>
-              <button class="icon-btn" type="button" aria-label="Close" (click)="closeEditor()">✕</button>
+              <h2 id="db-dialog-title">{{ editing() === -1 ? t('admin.db.insertDocument') : t('admin.db.editDocument') }}</h2>
+              <button class="icon-btn" type="button" [attr.aria-label]="t('common.actions.close')" (click)="closeEditor()">✕</button>
             </div>
             <p id="db-dialog-desc" class="muted small">
               @if (editing() === -1) {
-                A new document in <strong>{{ collection() }}</strong>. Leave out <code>_id</code> to have one generated.
+                {{ t('admin.db.insertHint', { collection: collection() ?? '' }) }}
               } @else {
-                Saved as a <code>$set</code> of the fields you changed, plus <code>$unset</code> for any you
-                removed. <code>_id</code> cannot be changed. Redacted values are not written back.
+                {{ t('admin.db.editHint') }}
               }
             </p>
-            <label class="sr-only" for="db-draft">Document JSON</label>
+            <label class="sr-only" for="db-draft">{{ t('admin.db.documentJson') }}</label>
             <textarea id="db-draft" class="input mono" rows="16" [(ngModel)]="draft" spellcheck="false"
                       [attr.aria-invalid]="!!dialogError()" aria-describedby="db-dialog-err"></textarea>
             <div aria-live="assertive">
               @if (dialogError()) { <p id="db-dialog-err" class="message error">{{ dialogError() }}</p> }
             </div>
             <div class="form-actions">
-              <button class="btn-primary" [class.btn-spin]="busy()" type="button" (click)="save()" [disabled]="busy()">{{ busy() ? 'Saving…' : 'Save' }}</button>
-              <button class="btn-secondary" type="button" (click)="closeEditor()">Cancel</button>
+              <button class="btn-primary" [class.btn-spin]="busy()" type="button" (click)="save()" [disabled]="busy()">{{ busy() ? t('common.state.saving') : t('common.actions.save') }}</button>
+              <button class="btn-secondary" type="button" (click)="closeEditor()">{{ t('common.actions.cancel') }}</button>
             </div>
           </div>
         </div>
@@ -239,7 +239,7 @@ const MAX_COLUMNS = 12;
       @if (error()) {
         <div class="toast" role="alert">
           <span class="grow">{{ error() }}</span>
-          <button class="btn-link dismiss" type="button" aria-label="Dismiss error" (click)="error.set(null)">✕</button>
+          <button class="btn-link dismiss" type="button" [attr.aria-label]="t('common.actions.dismissMessage')" (click)="error.set(null)">✕</button>
         </div>
       }
     </div>
@@ -313,6 +313,7 @@ const MAX_COLUMNS = 12;
 })
 export class DbConsoleComponent implements OnInit {
   private api = inject(DbConsoleService);
+  readonly i18n = inject(I18nService);
 
   readonly operations: Operation[] = ['find', 'aggregate', 'distinct'];
   readonly views: ResultView[] = ['table', 'json'];
@@ -337,6 +338,10 @@ export class DbConsoleComponent implements OnInit {
     return q ? this.collections().filter(c => c.name.toLowerCase().includes(q)) : this.collections();
   });
   private readonly focus = new FocusReturn();
+
+  t(key: string, params?: Record<string, string | number>): string { return this.i18n.t(key, params); }
+
+  fmtNum(n: number): string { return new Intl.NumberFormat(this.i18n.locale() === 'hi' ? 'hi-IN' : 'en-IN').format(n); }
 
   /** -1 means "insert"; 0+ is the index of the row being edited; null means the dialog is closed. */
   editing = signal<number | null>(null);
@@ -374,7 +379,7 @@ export class DbConsoleComponent implements OnInit {
   ngOnInit(): void {
     this.api.capabilities().subscribe({
       next: c => { this.caps.set(c); this.limit = c.defaultLimit; },
-      error: () => this.error.set('Could not read the console settings.'),
+      error: () => this.error.set(this.t('admin.db.capsFailed')),
     });
     this.loadCollections();
   }
@@ -384,7 +389,7 @@ export class DbConsoleComponent implements OnInit {
     this.listError.set(false);
     this.api.collections().subscribe({
       next: list => { this.collections.set(list); this.listing.set(false); },
-      error: () => { this.listing.set(false); this.listError.set(true); this.error.set('Could not list the collections.'); },
+      error: () => { this.listing.set(false); this.listError.set(true); this.error.set(this.t('admin.db.listFailedShort')); },
     });
   }
 
@@ -430,7 +435,7 @@ export class DbConsoleComponent implements OnInit {
       next: v => {
         this.busy.set(false);
         this.values.set(v);
-        this.message.set(`${v.length} distinct value(s).`);
+        this.message.set(this.t('admin.db.distinctCount', { n: this.fmtNum(v.length) }));
       },
       error: (e: HttpErrorResponse) => this.failed(e),
     });
@@ -441,7 +446,7 @@ export class DbConsoleComponent implements OnInit {
     if (!name) return;
     this.busy.set(true);
     this.api.count(name, this.filter || null).subscribe({
-      next: n => { this.busy.set(false); this.message.set(`${n} document(s) match.`); },
+      next: n => { this.busy.set(false); this.message.set(this.t('admin.db.matchCount', { n: this.fmtNum(n) })); },
       error: (e: HttpErrorResponse) => this.failed(e),
     });
   }
@@ -452,7 +457,7 @@ export class DbConsoleComponent implements OnInit {
     this.clearResults();
     this.busy.set(true);
     this.api.indexes(name).subscribe({
-      next: v => { this.busy.set(false); this.values.set(v); this.message.set(`${v.length} index(es) on ${name}.`); },
+      next: v => { this.busy.set(false); this.values.set(v); this.message.set(this.t('admin.db.indexCount', { n: this.fmtNum(v.length), collection: name })); },
       error: (e: HttpErrorResponse) => this.failed(e),
     });
   }
@@ -509,14 +514,14 @@ export class DbConsoleComponent implements OnInit {
     try {
       edited = JSON.parse(this.draft);
     } catch {
-      this.dialogError.set('That is not valid JSON.');
+      this.dialogError.set(this.t('admin.db.invalidJson'));
       return;
     }
 
     this.busy.set(true);
     if (index === -1) {
       this.api.insertOne(name, JSON.stringify(edited)).subscribe({
-        next: r => { this.busy.set(false); this.closeEditor(); this.message.set(`Inserted ${r.insertedId ?? 'document'}.`); this.run(); },
+        next: r => { this.busy.set(false); this.closeEditor(); this.message.set(r.insertedId ? this.t('admin.db.insertedId', { id: r.insertedId }) : this.t('admin.db.inserted')); this.run(); },
         error: (e: HttpErrorResponse) => { this.busy.set(false); this.dialogError.set(this.reason(e)); },
       });
       return;
@@ -526,14 +531,14 @@ export class DbConsoleComponent implements OnInit {
     const id = this.idOf(original);
     if (!id) {
       this.busy.set(false);
-      this.dialogError.set('That document has no _id, so it cannot be edited here.');
+      this.dialogError.set(this.t('admin.db.noId'));
       return;
     }
 
     const update = this.buildUpdate(original, edited);
     if (!update) {
       this.busy.set(false);
-      this.dialogError.set('Nothing changed.');
+      this.dialogError.set(this.t('admin.db.nothingChanged'));
       return;
     }
 
@@ -541,7 +546,7 @@ export class DbConsoleComponent implements OnInit {
       next: r => {
         this.busy.set(false);
         this.closeEditor();
-        this.message.set(`Updated ${r.modified} document(s).`);
+        this.message.set(this.t('admin.db.updatedCount', { n: this.fmtNum(r.modified) }));
         this.run();
       },
       error: (e: HttpErrorResponse) => { this.busy.set(false); this.dialogError.set(this.reason(e)); },
@@ -552,11 +557,11 @@ export class DbConsoleComponent implements OnInit {
     const name = this.collection();
     const id = this.idOf(this.rows()[index]);
     if (!name || !id) return;
-    if (!confirm(`Delete document ${id} from ${name}? This cannot be undone.`)) return;
+    if (!confirm(this.t('admin.db.confirmDelete', { id, collection: name }))) return;
 
     this.busy.set(true);
     this.api.deleteOne(name, id).subscribe({
-      next: r => { this.busy.set(false); this.message.set(`Deleted ${r.deleted} document(s).`); this.run(); },
+      next: r => { this.busy.set(false); this.message.set(this.t('admin.db.deletedCount', { n: this.fmtNum(r.deleted) })); this.run(); },
       error: (e: HttpErrorResponse) => this.failed(e),
     });
   }
@@ -607,6 +612,6 @@ export class DbConsoleComponent implements OnInit {
 
   /** The API explains rejected queries in words meant for whoever typed them; show that. */
   private reason(e: HttpErrorResponse): string {
-    return e.error?.error ?? 'That request could not be completed.';
+    return e.error?.error ?? this.t('admin.db.requestFailed');
   }
 }

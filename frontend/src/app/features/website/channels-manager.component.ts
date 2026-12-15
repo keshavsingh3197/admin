@@ -1,14 +1,15 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { SettingsService } from '../../core/services/settings.service';
 import { ConfigService } from '../../core/services/config.service';
+import { I18nService } from '../../core/services/i18n.service';
 import {
   CreatorChannelView,
   UpsertCreatorChannelRequest,
 } from '../../core/models/settings.models';
 import { LoadingStateComponent } from '../../shared/loading-state.component';
+import { UiMessage, msgFromError, msgKey } from '../localization/locale-format';
 
 /**
  * Admin-only management UI for central ecosystem Creator Channels & Social Profiles.
@@ -19,38 +20,38 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
   selector: 'app-channels-manager',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, FormsModule, LoadingStateComponent],
+  imports: [FormsModule, LoadingStateComponent],
   template: `
     <div class="cm-shell">
-      <section class="cm-sidebar" aria-label="Creator channels">
+      <section class="cm-sidebar" [attr.aria-label]="i18n.t('admin.channels.list')">
         <div class="cm-sidebar-top">
-          <label class="sr-only" for="cm-search">Filter channels</label>
+          <label class="sr-only" for="cm-search">{{ i18n.t('admin.channels.filter') }}</label>
           <input id="cm-search" type="search" [ngModel]="query()" (ngModelChange)="query.set($event)"
-                 placeholder="Filter channels, handles, platforms…" />
+                 [placeholder]="i18n.t('admin.channels.filterPlaceholder')" />
           <div class="cm-top-row">
-            <span class="hint" aria-live="polite">{{ filteredChannels().length }} of {{ channels().length }} channels</span>
-            <button type="button" class="btn-primary btn-sm" (click)="newChannel()">+ Add channel</button>
+            <span class="hint" aria-live="polite">{{ i18n.t('admin.channels.count', { shown: filteredChannels().length, total: channels().length }) }}</span>
+            <button type="button" class="btn-primary btn-sm" (click)="newChannel()">+ {{ i18n.t('admin.channels.add') }}</button>
           </div>
         </div>
 
         @if (loading()) {
           <div class="cm-pad">
-            <app-loading-state mode="list" [count]="5" [compact]="true" title="Loading channels…" />
+            <app-loading-state mode="list" [count]="5" [compact]="true" [title]="i18n.t('admin.channels.loading')" />
           </div>
         } @else if (loadFailed()) {
           <div class="cm-empty" role="alert">
-            <span>Could not load creator channels.</span>
-            <button type="button" class="btn-secondary btn-sm" (click)="reload()">Try again</button>
+            <span>{{ i18n.t('admin.channels.loadFailed') }}</span>
+            <button type="button" class="btn-secondary btn-sm" (click)="reload()">{{ i18n.t('common.actions.retry') }}</button>
           </div>
         } @else if (!channels().length) {
           <div class="cm-empty">
-            <strong>No creator channels yet</strong>
-            <span>Add your first channel to sync it across the ecosystem.</span>
+            <strong>{{ i18n.t('admin.channels.empty') }}</strong>
+            <span>{{ i18n.t('admin.channels.emptyHint') }}</span>
           </div>
         } @else if (!filteredChannels().length) {
           <div class="cm-empty">
-            <span>No channels match "{{ query() }}".</span>
-            <button type="button" class="btn-link" (click)="query.set('')">Clear filter</button>
+            <span>{{ i18n.t('admin.channels.noMatch', { query: query() }) }}</span>
+            <button type="button" class="btn-link" (click)="query.set('')">{{ i18n.t('admin.common.clearFilter') }}</button>
           </div>
         } @else {
           <ul class="cm-list">
@@ -61,21 +62,21 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
                         [attr.aria-current]="selected()?.id === ch.id ? 'true' : null"
                         (click)="selectChannel(ch)">
                   <span class="cm-item-head">
-                    <span class="badge info">{{ ch.platform }}</span>
+                    <span class="badge info">{{ platformName(ch.platform) }}</span>
                     <strong class="truncate">{{ ch.name }}</strong>
-                    @if (ch.isPrimary) { <span class="badge ok">Primary</span> }
+                    @if (ch.isPrimary) { <span class="badge ok">{{ i18n.t('admin.channels.primary') }}</span> }
                   </span>
                   <span class="cm-item-sub">
                     <span class="truncate">{{ ch.handle || ch.key }}</span>
                     <span class="status" [class.ok]="ch.isEnabled" [class.neutral]="!ch.isEnabled">
-                      {{ ch.isEnabled ? 'Enabled' : 'Disabled' }}
+                      {{ i18n.t(ch.isEnabled ? 'admin.common.enabled' : 'admin.common.disabled') }}
                     </span>
                   </span>
                   <span class="cm-targets">
-                    @if (ch.showInAnalytics) { <span>Analytics</span> }
-                    @if (ch.showInPanchang) { <span>Panchang</span> }
-                    @if (ch.showInStudio) { <span>Studio</span> }
-                    @if (ch.showInFooter) { <span>Footer</span> }
+                    @if (ch.showInAnalytics) { <span>{{ i18n.t('admin.nav.analytics') }}</span> }
+                    @if (ch.showInPanchang) { <span>{{ i18n.t('admin.channels.target.panchang') }}</span> }
+                    @if (ch.showInStudio) { <span>{{ i18n.t('admin.channels.target.studio') }}</span> }
+                    @if (ch.showInFooter) { <span>{{ i18n.t('admin.channels.target.footer') }}</span> }
                   </span>
                 </button>
               </li>
@@ -87,56 +88,53 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
       <form class="cm-editor" (ngSubmit)="save()" novalidate [attr.aria-busy]="busy()">
         <div class="cm-editor-head">
           <div>
-            <h2>{{ selected() ? 'Edit channel: ' + selected()!.name : 'New creator channel' }}</h2>
-            <p class="hint">
-              Changes published here propagate immediately to Studio AI, Social Analytics, Hindu Panchang,
-              and ecosystem footers via <code>/api/config</code>.
-            </p>
+            <h2>{{ selected() ? i18n.t('admin.channels.editTitle', { name: selected()!.name }) : i18n.t('admin.channels.newTitle') }}</h2>
+            <p class="hint">{{ i18n.t('admin.channels.propagate.before') }} <code>/api/config</code>{{ i18n.t('admin.channels.propagate.after') }}</p>
           </div>
           @if (selected()?.url) {
             <a class="btn-secondary btn-sm" [href]="selected()!.url" target="_blank" rel="noopener noreferrer">
-              Open channel <span aria-hidden="true">↗</span><span class="sr-only">(opens in a new tab)</span>
+              {{ i18n.t('admin.channels.open') }} <span aria-hidden="true">↗</span><span class="sr-only">{{ i18n.t('common.label.opensNewTab') }}</span>
             </a>
           }
         </div>
 
-        @if (error()) { <div class="banner cm-msg" role="alert">{{ error() }}</div> }
-        @if (message()) { <div class="banner ok cm-msg" role="status">{{ message() }}</div> }
+        @if (error(); as err) { <div class="banner cm-msg" role="alert">{{ say(err) }}</div> }
+        @if (message(); as msg) { <div class="banner ok cm-msg" role="status">{{ say(msg) }}</div> }
 
         <div class="cm-resolve-box">
-          <label class="field-label" for="cm-resolve">Auto-resolve YouTube channel (no API key needed)</label>
+          <label class="field-label" for="cm-resolve">{{ i18n.t('admin.channels.resolveLabel') }}</label>
           <div class="cm-resolve-row">
             <input id="cm-resolve" type="text" [(ngModel)]="resolveInput" name="resolveInput"
                    (keydown.enter)="$event.preventDefault(); resolveYouTube()"
-                   placeholder="@keshavsinghworld or https://www.youtube.com/@..." />
+                   [placeholder]="i18n.t('admin.channels.resolvePlaceholder')" />
             <button type="button" class="btn-secondary" [class.btn-spin]="resolving()" (click)="resolveYouTube()" [disabled]="resolving()">
-              {{ resolving() ? 'Resolving…' : 'Fetch live details' }}
+              {{ i18n.t(resolving() ? 'admin.channels.resolving' : 'admin.channels.fetchLive') }}
             </button>
           </div>
         </div>
 
         <fieldset class="cm-grid">
-          <legend class="sr-only">Channel details</legend>
+          <legend class="sr-only">{{ i18n.t('admin.channels.details') }}</legend>
           <label class="field">
-            <span>Key (slug) <abbr class="req" title="required">*</abbr></span>
+            <span>{{ i18n.t('admin.channels.key') }} <abbr class="req" [title]="i18n.t('common.label.required')">*</abbr></span>
             <input type="text" class="mono" [(ngModel)]="draft.key" name="key" required aria-required="true"
                    [attr.aria-invalid]="showErr('key')" [attr.aria-describedby]="showErr('key') ? 'cm-key-err' : null"
                    placeholder="keshavsinghworld" />
-            @if (showErr('key')) { <small id="cm-key-err" class="err">Key is required.</small> }
+            @if (showErr('key')) { <small id="cm-key-err" class="err">{{ i18n.t('admin.common.keyRequired') }}</small> }
           </label>
           <label class="field">
-            <span>Display name <abbr class="req" title="required">*</abbr></span>
+            <span>{{ i18n.t('admin.channels.displayName') }} <abbr class="req" [title]="i18n.t('common.label.required')">*</abbr></span>
             <input type="text" [(ngModel)]="draft.name" name="name" required aria-required="true"
                    [attr.aria-invalid]="showErr('name')" [attr.aria-describedby]="showErr('name') ? 'cm-name-err' : null"
                    placeholder="Keshav Singh World" />
-            @if (showErr('name')) { <small id="cm-name-err" class="err">Display name is required.</small> }
+            @if (showErr('name')) { <small id="cm-name-err" class="err">{{ i18n.t('admin.channels.displayNameRequired') }}</small> }
           </label>
           <label class="field">
-            <span>Handle</span>
+            <span>{{ i18n.t('admin.channels.handle') }}</span>
             <input type="text" class="mono" [(ngModel)]="draft.handle" name="handle" placeholder="@keshavsinghworld" />
           </label>
           <label class="field">
-            <span>Platform</span>
+            <span>{{ i18n.t('admin.channels.platform') }}</span>
             <select [(ngModel)]="draft.platform" name="platform">
               <option value="YouTube">YouTube</option>
               <option value="Instagram">Instagram</option>
@@ -144,82 +142,82 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
               <option value="GitHub">GitHub</option>
               <option value="LinkedIn">LinkedIn</option>
               <option value="X">X</option>
-              <option value="Website">Website</option>
+              <option value="Website">{{ platformName('Website') }}</option>
             </select>
           </label>
           <label class="field span-2">
-            <span>Channel / profile URL <abbr class="req" title="required">*</abbr></span>
+            <span>{{ i18n.t('admin.channels.url') }} <abbr class="req" [title]="i18n.t('common.label.required')">*</abbr></span>
             <input type="url" class="mono" [(ngModel)]="draft.url" name="url" required aria-required="true"
                    [attr.aria-invalid]="showErr('url')" [attr.aria-describedby]="showErr('url') ? 'cm-url-err' : null"
                    placeholder="https://www.youtube.com/@keshavsinghworld" />
-            @if (showErr('url')) { <small id="cm-url-err" class="err">URL is required.</small> }
+            @if (showErr('url')) { <small id="cm-url-err" class="err">{{ i18n.t('admin.common.urlRequired') }}</small> }
           </label>
           <label class="field">
-            <span>YouTube channel ID (UC…)</span>
+            <span>{{ i18n.t('admin.channels.channelId') }}</span>
             <input type="text" class="mono" [(ngModel)]="draft.channelId" name="channelId" placeholder="UC..." />
           </label>
           <label class="field">
-            <span>Sort order</span>
+            <span>{{ i18n.t('admin.common.sortOrder') }}</span>
             <input type="number" [(ngModel)]="draft.sortOrder" name="sortOrder" />
           </label>
           <label class="field">
-            <span>Category / niche</span>
-            <input type="text" [(ngModel)]="draft.niche" name="niche" placeholder="Devotional 3D Animations & Sanatan Culture" />
+            <span>{{ i18n.t('admin.channels.niche') }}</span>
+            <input type="text" [(ngModel)]="draft.niche" name="niche" [placeholder]="i18n.t('admin.channels.nichePlaceholder')" />
           </label>
           <label class="field">
-            <span>Tagline</span>
-            <input type="text" [(ngModel)]="draft.tagline" name="tagline" placeholder="Short subtitle for studio/cards" />
+            <span>{{ i18n.t('admin.channels.tagline') }}</span>
+            <input type="text" [(ngModel)]="draft.tagline" name="tagline" [placeholder]="i18n.t('admin.channels.taglinePlaceholder')" />
           </label>
           <label class="field span-2">
-            <span>Description</span>
+            <span>{{ i18n.t('admin.website.description') }}</span>
             <textarea rows="3" [(ngModel)]="draft.description" name="description"
-                      placeholder="Shown in channel directories and studio credits."></textarea>
+                      [placeholder]="i18n.t('admin.channels.descriptionPlaceholder')"></textarea>
           </label>
           <label class="field">
-            <span>Studio engine name (credit)</span>
+            <span>{{ i18n.t('admin.channels.engineName') }}</span>
             <input type="text" [(ngModel)]="draft.engineName" name="engineName" placeholder="AnimStudio" />
           </label>
           <label class="field">
-            <span>Visuals credit line</span>
+            <span>{{ i18n.t('admin.channels.visualsCredit') }}</span>
             <input type="text" [(ngModel)]="draft.visualsCredit" name="visualsCredit" placeholder="Omkar Shiv Bhakti 3D Devotional Animations" />
           </label>
           <label class="field">
-            <span>Default hashtags <small class="faint">(comma-separated)</small></span>
+            <span>{{ i18n.t('admin.channels.hashtags') }} <small class="faint">{{ i18n.t('admin.channels.commaSeparated') }}</small></span>
             <input type="text" class="mono" [(ngModel)]="hashtagsText" name="hashtags" placeholder="OmkarShivBhakti, AnimStudio, KeshavSingh" />
           </label>
           <label class="field">
-            <span>Search tags <small class="faint">(comma-separated)</small></span>
+            <span>{{ i18n.t('admin.channels.tags') }} <small class="faint">{{ i18n.t('admin.channels.commaSeparated') }}</small></span>
             <input type="text" class="mono" [(ngModel)]="tagsText" name="tags" placeholder="omkar shiv bhakti, bhakti, keshav singh" />
           </label>
           <label class="field">
-            <span>Retired handles <small class="faint">(flagged on SEO checkup)</small></span>
+            <span>{{ i18n.t('admin.channels.retiredHandles') }} <small class="faint">{{ i18n.t('admin.channels.seoFlagged') }}</small></span>
             <input type="text" class="mono" [(ngModel)]="retiredHandlesText" name="retiredHandles" placeholder="OMKR" />
           </label>
           <label class="field">
-            <span>Retired URLs <small class="faint">(flagged on SEO checkup)</small></span>
+            <span>{{ i18n.t('admin.channels.retiredUrls') }} <small class="faint">{{ i18n.t('admin.channels.seoFlagged') }}</small></span>
             <input type="text" class="mono" [(ngModel)]="retiredUrlsText" name="retiredUrls" placeholder="youtube.com/@omkr-shiv" />
           </label>
         </fieldset>
 
         <fieldset class="cm-toggles">
-          <legend>Visibility &amp; sync</legend>
-          <label class="chk"><input type="checkbox" [(ngModel)]="draft.isEnabled" name="isEnabled" /> Enabled</label>
-          <label class="chk"><input type="checkbox" [(ngModel)]="draft.isPrimary" name="isPrimary" /> Primary creator channel</label>
-          <label class="chk"><input type="checkbox" [(ngModel)]="draft.showInAnalytics" name="showInAnalytics" /> Sync to Social Analytics</label>
-          <label class="chk"><input type="checkbox" [(ngModel)]="draft.showInPanchang" name="showInPanchang" /> Sync to Hindu Panchang</label>
-          <label class="chk"><input type="checkbox" [(ngModel)]="draft.showInStudio" name="showInStudio" /> Sync to Studio AI</label>
-          <label class="chk"><input type="checkbox" [(ngModel)]="draft.showInFooter" name="showInFooter" /> Show in global footers</label>
+          <legend>{{ i18n.t('admin.channels.visibilitySync') }}</legend>
+          <label class="chk"><input type="checkbox" [(ngModel)]="draft.isEnabled" name="isEnabled" /> {{ i18n.t('admin.common.enabled') }}</label>
+          <label class="chk"><input type="checkbox" [(ngModel)]="draft.isPrimary" name="isPrimary" /> {{ i18n.t('admin.channels.isPrimary') }}</label>
+          <label class="chk"><input type="checkbox" [(ngModel)]="draft.showInAnalytics" name="showInAnalytics" /> {{ i18n.t('admin.channels.syncAnalytics') }}</label>
+          <label class="chk"><input type="checkbox" [(ngModel)]="draft.showInPanchang" name="showInPanchang" /> {{ i18n.t('admin.channels.syncPanchang') }}</label>
+          <label class="chk"><input type="checkbox" [(ngModel)]="draft.showInStudio" name="showInStudio" /> {{ i18n.t('admin.channels.syncStudio') }}</label>
+          <label class="chk"><input type="checkbox" [(ngModel)]="draft.showInFooter" name="showInFooter" /> {{ i18n.t('admin.channels.showInFooter') }}</label>
         </fieldset>
 
         <div class="cm-actions">
           <button type="submit" class="btn-primary" [class.btn-spin]="busy()" [disabled]="busy()">
-            {{ busy() ? 'Saving…' : (selected() ? 'Update channel' : 'Create channel') }}
+            {{ i18n.t(busy() ? 'admin.common.saving' : (selected() ? 'admin.channels.update' : 'admin.channels.create')) }}
           </button>
-          <button type="button" class="btn-secondary" (click)="newChannel()" [disabled]="busy()">Reset / new</button>
+          <button type="button" class="btn-secondary" (click)="newChannel()" [disabled]="busy()">{{ i18n.t('admin.channels.resetNew') }}</button>
           <span class="grow"></span>
           @if (selected()) {
             <button type="button" class="btn-secondary cm-danger" (click)="remove()" [disabled]="busy()"
-                    [attr.aria-label]="'Delete channel ' + selected()!.name">Delete</button>
+                    [attr.aria-label]="i18n.t('admin.channels.deleteAria', { name: selected()!.name })">{{ i18n.t('common.actions.delete') }}</button>
           }
         </div>
       </form>
@@ -270,14 +268,15 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
 export class ChannelsManagerComponent implements OnInit {
   private readonly settings = inject(SettingsService);
   private readonly config = inject(ConfigService);
+  protected readonly i18n = inject(I18nService);
 
   readonly channels = signal<CreatorChannelView[]>([]);
   readonly selected = signal<CreatorChannelView | null>(null);
   readonly loading = signal(false);
   readonly busy = signal(false);
   readonly resolving = signal(false);
-  readonly message = signal<string | null>(null);
-  readonly error = signal<string | null>(null);
+  readonly message = signal<UiMessage | null>(null);
+  readonly error = signal<UiMessage | null>(null);
   /** Set when the list request fails, so the sidebar can offer a retry instead of an empty list. */
   readonly loadFailed = signal(false);
   /** Set by a save attempt; required-field messages stay hidden until then so a blank form isn't red. */
@@ -306,6 +305,17 @@ export class ChannelsManagerComponent implements OnInit {
 
   ngOnInit(): void {
     this.reload();
+  }
+
+  /** A message in the active language: a translation key, or the API's own text as sent. */
+  say(m: UiMessage | null): string {
+    if (!m) return '';
+    return m.text ?? this.i18n.t(m.key ?? '', m.params);
+  }
+
+  /** Platform names are brands and stay as-is, except the generic "Website". */
+  platformName(platform: string): string {
+    return platform === 'Website' ? this.i18n.t('admin.analytics.website') : platform;
   }
 
   reload(): void {
@@ -381,7 +391,7 @@ export class ChannelsManagerComponent implements OnInit {
   resolveYouTube(): void {
     const input = (this.resolveInput || this.draft.handle || this.draft.url).trim();
     if (!input) {
-      this.error.set('Enter a YouTube @handle, channel ID, or URL to fetch live channel details.');
+      this.error.set(msgKey('admin.channels.err.resolveInput'));
       return;
     }
     this.resolving.set(true);
@@ -404,11 +414,11 @@ export class ChannelsManagerComponent implements OnInit {
             .toLowerCase()
             .replace(/[^a-z0-9_-]/g, '');
         }
-        this.message.set(`Resolved live YouTube ID ${res.channelId} (${res.title}). Click Update/Create to save.`);
+        this.message.set(msgKey('admin.channels.msg.resolved', { id: res.channelId, title: res.title }));
       },
       error: (err: HttpErrorResponse) => {
         this.resolving.set(false);
-        this.error.set(err.error?.error ?? 'Could not resolve YouTube channel details.');
+        this.error.set(msgFromError(err.error?.error, 'admin.channels.err.resolve'));
       },
     });
   }
@@ -418,7 +428,7 @@ export class ChannelsManagerComponent implements OnInit {
     this.message.set(null);
     this.submitted.set(true);
     if (!this.draft.key.trim() || !this.draft.name.trim() || !this.draft.url.trim()) {
-      this.error.set('Key, Display Name, and URL are required.');
+      this.error.set(msgKey('admin.channels.err.required'));
       return;
     }
     const payload: UpsertCreatorChannelRequest = {
@@ -453,18 +463,18 @@ export class ChannelsManagerComponent implements OnInit {
         );
         this.selectChannel(saved);
         this.config.refresh();
-        this.message.set(`Saved creator channel "${saved.name}". Ecosystem config refreshed.`);
+        this.message.set(msgKey('admin.channels.msg.saved', { name: saved.name }));
       },
       error: (err: HttpErrorResponse) => {
         this.busy.set(false);
-        this.error.set(err.error?.error ?? 'Could not save creator channel.');
+        this.error.set(msgFromError(err.error?.error, 'admin.channels.err.save'));
       },
     });
   }
 
   remove(): void {
     const cur = this.selected();
-    if (!cur || !confirm(`Delete creator channel "${cur.name}" from the central ecosystem?`)) return;
+    if (!cur || !confirm(this.i18n.t('admin.channels.confirm.delete', { name: cur.name }))) return;
     this.busy.set(true);
     this.settings.deleteChannel(cur.id).subscribe({
       next: () => {
@@ -472,11 +482,11 @@ export class ChannelsManagerComponent implements OnInit {
         this.channels.update(list => list.filter(x => x.id !== cur.id));
         this.config.refresh();
         this.newChannel();
-        this.message.set(`Deleted creator channel "${cur.name}".`);
+        this.message.set(msgKey('admin.channels.msg.deleted', { name: cur.name }));
       },
       error: () => {
         this.busy.set(false);
-        this.error.set('Could not delete creator channel.');
+        this.error.set(msgKey('admin.channels.err.delete'));
       },
     });
   }

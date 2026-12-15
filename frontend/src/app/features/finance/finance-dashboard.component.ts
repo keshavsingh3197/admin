@@ -1,81 +1,82 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { FinanceService } from '../../core/services/finance.service';
 import {
-  Advisory, AdvisorySeverity, AppliedSuggestion, FinanceOverview, HouseholdMetrics,
+  Advisory, AdvisorySeverity, AppliedSuggestion, FinanceOverview, HouseholdMetrics, MonthlyTotal,
   StatementAnalysis, StatementSuggestion,
 } from '../../core/models/finance.models';
 import { LoadingStateComponent } from '../../shared/loading-state.component';
+import { I18nService } from '../../core/services/i18n.service';
+import { LocaleFormat } from '../inbox/locale-format';
 
 @Component({
   selector: 'app-finance-dashboard',
-  imports: [RouterLink, DatePipe, LoadingStateComponent],
+  imports: [RouterLink, LoadingStateComponent],
   template: `
     <div class="finance">
       <div class="fin-head">
         <div>
-          <h1 class="page-title">Finance</h1>
-          <p class="subtitle">Your household's money at a glance, with suggestions to improve it.</p>
+          <h1 class="page-title">{{ t('admin.nav.finance') }}</h1>
+          <p class="subtitle">{{ t('admin.finance.subtitle') }}</p>
         </div>
-        <a class="btn-primary" routerLink="/finance/manage">Manage data</a>
+        <a class="btn-primary" routerLink="/finance/manage">{{ t('admin.finance.manageData') }}</a>
       </div>
 
       @if (loading()) {
-        <app-loading-state mode="cards" [count]="6" title="Loading financial overview…" />
+        <app-loading-state mode="cards" [count]="6" [title]="t('admin.finance.loadingOverview')" />
       } @else if (errorMessage()) {
         <div class="banner" role="alert">
           <span class="grow">⚠️ {{ errorMessage() }}</span>
-          <button type="button" class="btn-secondary btn-sm" (click)="loadOverview()">Retry</button>
+          <button type="button" class="btn-secondary btn-sm" (click)="loadOverview()">{{ t('common.actions.retry') }}</button>
         </div>
       } @else if (metrics(); as m) {
         @if (!hasData()) {
           <div class="empty-card">
             <div class="empty-icon" aria-hidden="true">💰</div>
-            <h2>No finances yet</h2>
-            <p>Add income, expenses, investments, debts and goals to see your net worth and tailored suggestions.</p>
-            <a class="btn-primary" routerLink="/finance/manage">Add your data</a>
+            <h2>{{ t('admin.finance.empty') }}</h2>
+            <p>{{ t('admin.finance.emptyHint') }}</p>
+            <a class="btn-primary" routerLink="/finance/manage">{{ t('admin.finance.addData') }}</a>
           </div>
         } @else {
-          <h2 class="sr-only">Key figures</h2>
+          <h2 class="sr-only">{{ t('admin.finance.keyFigures') }}</h2>
           <div class="kpi-grid">
             <div class="kpi">
-              <span class="kpi-label">Net worth</span>
+              <span class="kpi-label">{{ t('admin.finance.kpi.netWorth') }}</span>
               <span class="kpi-value">{{ money(m.netWorth) }}</span>
-              <span class="kpi-sub">{{ money(m.totalAssets) }} assets − {{ money(m.totalLiabilities) }} debt</span>
+              <span class="kpi-sub">{{ t('admin.finance.kpi.netWorthSub', { assets: money(m.totalAssets), debt: money(m.totalLiabilities) }) }}</span>
             </div>
             <div class="kpi">
-              <span class="kpi-label">Monthly surplus</span>
+              <span class="kpi-label">{{ t('admin.finance.kpi.surplus') }}</span>
               <span class="kpi-value" [class.pos]="m.monthlySurplus >= 0" [class.neg]="m.monthlySurplus < 0">{{ money(m.monthlySurplus) }}</span>
-              <span class="kpi-sub">{{ m.savingsRatePct }}% savings rate</span>
+              <span class="kpi-sub">{{ t('admin.finance.kpi.savingsRate', { pct: fmt.number(m.savingsRatePct, 1) }) }}</span>
             </div>
             <div class="kpi">
-              <span class="kpi-label">Emergency fund</span>
-              <span class="kpi-value">{{ m.emergencyFundMonths }} mo</span>
-              <span class="kpi-sub">of essentials covered</span>
+              <span class="kpi-label">{{ t('admin.finance.kpi.emergency') }}</span>
+              <span class="kpi-value">{{ t('admin.finance.monthsShort', { count: fmt.number(m.emergencyFundMonths, 1) }) }}</span>
+              <span class="kpi-sub">{{ t('admin.finance.kpi.emergencySub') }}</span>
             </div>
             <div class="kpi">
-              <span class="kpi-label">Monthly income</span>
+              <span class="kpi-label">{{ t('admin.finance.kpi.income') }}</span>
               <span class="kpi-value">{{ money(m.monthlyIncome) }}</span>
-              <span class="kpi-sub">outflow {{ money(m.monthlyOutflow) }}</span>
+              <span class="kpi-sub">{{ t('admin.finance.kpi.outflow', { amount: money(m.monthlyOutflow) }) }}</span>
             </div>
             <div class="kpi">
-              <span class="kpi-label">Debt-to-income</span>
-              <span class="kpi-value">{{ m.debtToIncomePct }}%</span>
-              <span class="kpi-sub">of income to repayments</span>
+              <span class="kpi-label">{{ t('admin.finance.kpi.dti') }}</span>
+              <span class="kpi-value">{{ fmt.number(m.debtToIncomePct, 1) }}%</span>
+              <span class="kpi-sub">{{ t('admin.finance.kpi.dtiSub') }}</span>
             </div>
             <div class="kpi">
-              <span class="kpi-label">Monthly SIP</span>
+              <span class="kpi-label">{{ t('admin.finance.kpi.sip') }}</span>
               <span class="kpi-value">{{ money(m.totalSipMonthly) }}</span>
-              <span class="kpi-sub">invested automatically</span>
+              <span class="kpi-sub">{{ t('admin.finance.kpi.sipSub') }}</span>
             </div>
           </div>
 
           <div class="fin-cols">
             <section class="card">
-              <div class="card-head"><h2>Suggestions</h2><span class="badge neutral">{{ advisories().length }} total</span></div>
+              <div class="card-head"><h2>{{ t('admin.finance.suggestions') }}</h2><span class="badge neutral">{{ t('admin.finance.totalCount', { count: fmt.number(advisories().length) }) }}</span></div>
               @if (advisories().length === 0) {
-                <p class="muted">✅ Nothing needs attention — nicely balanced.</p>
+                <p class="muted">✅ {{ t('admin.finance.noAdvice') }}</p>
               } @else {
                 @for (a of advisories(); track a.category + $index) {
                   <div class="advis" [class]="'sev-' + a.severity.toLowerCase()">
@@ -83,7 +84,7 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
                     <div class="advis-body">
                       <div class="advis-top">
                         <strong>{{ a.title }}</strong>
-                        <span class="sev-tag" [class]="'sev-' + a.severity.toLowerCase()">{{ a.severity }}</span>
+                        <span class="sev-tag" [class]="'sev-' + a.severity.toLowerCase()">{{ enumLabel('admin.finance.severity.', a.severity) }}</span>
                       </div>
                       <p class="advis-msg">{{ a.message }}</p>
                       @if (a.recommendedAction) { <p class="advis-action">→ {{ a.recommendedAction }}</p> }
@@ -95,12 +96,12 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
 
             <div class="fin-side">
               <section class="card">
-                <div class="card-head"><h2>Asset allocation</h2></div>
+                <div class="card-head"><h2>{{ t('admin.finance.allocation') }}</h2></div>
                 @if (m.allocation.length === 0) {
-                  <p class="muted">No investments recorded.</p>
+                  <p class="muted">{{ t('admin.finance.noInvestments') }}</p>
                 } @else {
                   <div class="alloc">
-                    <svg viewBox="0 0 42 42" class="donut" role="img" aria-label="Asset allocation by class">
+                    <svg viewBox="0 0 42 42" class="donut" role="img" [attr.aria-label]="t('admin.finance.allocationAria')">
                       <circle class="donut-track" cx="21" cy="21" r="15.915" fill="none" stroke-width="5"></circle>
                       <g transform="rotate(-90 21 21)">
                         @for (seg of donut(); track seg.cls) {
@@ -109,14 +110,14 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
                         }
                       </g>
                       <text x="21" y="20.5" class="donut-center">{{ money(m.totalAssets) }}</text>
-                      <text x="21" y="25" class="donut-sub">assets</text>
+                      <text x="21" y="25" class="donut-sub">{{ t('admin.finance.assetsLower') }}</text>
                     </svg>
                     <ul class="legend">
                       @for (s of m.allocation; track s.assetClass) {
                         <li>
                           <span class="dot" [class]="s.assetClass.toLowerCase()" aria-hidden="true"></span>
-                          <span class="legend-name">{{ s.assetClass }}</span>
-                          <span class="muted">{{ s.pct }}% · {{ money(s.value) }}</span>
+                          <span class="legend-name">{{ enumLabel('admin.finance.assetClass.', s.assetClass) }}</span>
+                          <span class="muted">{{ fmt.number(s.pct, 1) }}% · {{ money(s.value) }}</span>
                         </li>
                       }
                     </ul>
@@ -126,13 +127,13 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
 
               @if (m.goals.length) {
                 <section class="card">
-                  <div class="card-head"><h2>Goals</h2></div>
+                  <div class="card-head"><h2>{{ t('admin.finance.goals') }}</h2></div>
                   @for (g of m.goals; track g.goalId) {
                     <div class="meter-row">
-                      <div class="meter-top"><span>{{ g.name }}</span><span class="muted">{{ g.progressPct }}% · {{ g.monthsRemaining }} mo left</span></div>
-                      <div class="meter" role="progressbar" [attr.aria-label]="g.name + ' progress'" aria-valuemin="0" aria-valuemax="100"
+                      <div class="meter-top"><span>{{ g.name }}</span><span class="muted">{{ fmt.number(g.progressPct, 1) }}% · {{ t('admin.finance.monthsLeft', { count: fmt.number(g.monthsRemaining) }) }}</span></div>
+                      <div class="meter" role="progressbar" [attr.aria-label]="t('admin.finance.progressOf', { name: g.name })" aria-valuemin="0" aria-valuemax="100"
                            [attr.aria-valuenow]="clamp(g.progressPct)"><span class="meter-fill goal" [style.width.%]="clamp(g.progressPct)"></span></div>
-                      @if (g.progressPct < 100) { <span class="meter-note muted">Needs {{ money(g.requiredMonthly) }}/mo to stay on track</span> }
+                      @if (g.progressPct < 100) { <span class="meter-note muted">{{ t('admin.finance.needsMonthly', { amount: money(g.requiredMonthly) }) }}</span> }
                     </div>
                   }
                 </section>
@@ -140,10 +141,10 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
 
               @if (m.memberIncomes.length > 1) {
                 <section class="card">
-                  <div class="card-head"><h2>Income by member</h2></div>
+                  <div class="card-head"><h2>{{ t('admin.finance.incomeByMember') }}</h2></div>
                   @for (mi of m.memberIncomes; track mi.memberId) {
                     <div class="meter-row">
-                      <div class="meter-top"><span>{{ mi.name }}</span><span class="muted">{{ mi.pct }}% · {{ money(mi.monthlyIncome) }}</span></div>
+                      <div class="meter-top"><span>{{ mi.name }}</span><span class="muted">{{ fmt.number(mi.pct, 1) }}% · {{ money(mi.monthlyIncome) }}</span></div>
                       <div class="meter"><span class="meter-fill member" [style.width.%]="mi.pct"></span></div>
                     </div>
                   }
@@ -157,58 +158,57 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
       <!-- Statement analysis: what the imported ledger says, and the records it implies. -->
       <section class="card statement">
         <div class="card-head wrap">
-          <h2>From your bank statement</h2>
+          <h2>{{ t('admin.finance.fromStatement') }}</h2>
           <span class="head-tools">
-            <select class="mini-select" [value]="months()" (change)="onMonths($event)" aria-label="Statement period"
+            <select class="mini-select" [value]="months()" (change)="onMonths($event)" [attr.aria-label]="t('admin.finance.statementPeriod')"
                     [disabled]="insightsLoading()">
-              <option [value]="3">Last 3 months</option>
-              <option [value]="6">Last 6 months</option>
-              <option [value]="12">Last 12 months</option>
+              <option [value]="3">{{ t('admin.finance.lastMonths', { count: fmt.number(3) }) }}</option>
+              <option [value]="6">{{ t('admin.finance.lastMonths', { count: fmt.number(6) }) }}</option>
+              <option [value]="12">{{ t('admin.finance.lastMonths', { count: fmt.number(12) }) }}</option>
             </select>
-            <a class="btn-secondary sm" routerLink="/finance/manage">Import statement</a>
+            <a class="btn-secondary sm" routerLink="/finance/manage">{{ t('admin.finance.importStatement') }}</a>
           </span>
         </div>
 
-        @if (insightsLoading()) { <app-loading-state mode="inline" [compact]="true" title="Analysing your statement…" /> }
+        @if (insightsLoading()) { <app-loading-state mode="inline" [compact]="true" [title]="t('admin.finance.analysing')" /> }
         @else if (insights(); as a) {
           @if (!a.transactionCount) {
-            <p class="muted">No transactions in this period. Import a statement (CSV or .xlsx) and this fills in
-              — average income and spend, what recurs, and the salary/EMI records it implies.</p>
+            <p class="muted">{{ t('admin.finance.noTransactions') }}</p>
           } @else {
             <div class="stat-row">
-              <span class="stat"><small>Money in / month</small><strong class="pos">{{ money(a.averageMonthlyIn) }}</strong></span>
-              <span class="stat"><small>Money out / month</small><strong class="neg">{{ money(a.averageMonthlyOut) }}</strong></span>
-              <span class="stat"><small>Transactions</small><strong>{{ a.transactionCount }}</strong></span>
-              <span class="stat"><small>Period</small><strong>{{ a.from | date:'MMM y' }} – {{ a.to | date:'MMM y' }}</strong></span>
+              <span class="stat"><small>{{ t('admin.finance.moneyInMonth') }}</small><strong class="pos">{{ money(a.averageMonthlyIn) }}</strong></span>
+              <span class="stat"><small>{{ t('admin.finance.moneyOutMonth') }}</small><strong class="neg">{{ money(a.averageMonthlyOut) }}</strong></span>
+              <span class="stat"><small>{{ t('admin.finance.transactions') }}</small><strong>{{ fmt.number(a.transactionCount) }}</strong></span>
+              <span class="stat"><small>{{ t('admin.finance.period') }}</small><strong>{{ fmt.date(a.from, 'monthYear') }} – {{ fmt.date(a.to, 'monthYear') }}</strong></span>
             </div>
 
             @if (a.months.length) {
-              <div class="bar-legend" aria-hidden="true"><span><i class="sw in"></i>Money in</span><span><i class="sw out"></i>Money out</span></div>
+              <div class="bar-legend" aria-hidden="true"><span><i class="sw in"></i>{{ t('admin.finance.moneyIn') }}</span><span><i class="sw out"></i>{{ t('admin.finance.moneyOut') }}</span></div>
               <div class="bars" aria-hidden="true">
                 @for (mo of a.months; track mo.label) {
-                  <span class="bar-col" [title]="mo.label + ': in ' + money(mo.moneyIn) + ', out ' + money(mo.moneyOut)">
+                  <span class="bar-col" [title]="t('admin.finance.barTitle', { month: monthLabel(mo), in: money(mo.moneyIn), out: money(mo.moneyOut) })">
                     <span class="bar-pair">
                       <i class="bar in" [style.height.%]="barHeight(mo.moneyIn)"></i>
                       <i class="bar out" [style.height.%]="barHeight(mo.moneyOut)"></i>
                     </span>
-                    <small>{{ mo.label.split(' ')[0] }}</small>
+                    <small>{{ monthLabel(mo, true) }}</small>
                   </span>
                 }
               </div>
               <!-- The bars above are visual only; this is the same data for screen readers. -->
               <table class="sr-only">
-                <caption>Money in and out per month</caption>
-                <thead><tr><th scope="col">Month</th><th scope="col">In</th><th scope="col">Out</th></tr></thead>
+                <caption>{{ t('admin.finance.inOutCaption') }}</caption>
+                <thead><tr><th scope="col">{{ t('admin.finance.month') }}</th><th scope="col">{{ t('admin.finance.in') }}</th><th scope="col">{{ t('admin.finance.out') }}</th></tr></thead>
                 <tbody>
                   @for (mo of a.months; track mo.label) {
-                    <tr><th scope="row">{{ mo.label }}</th><td>{{ money(mo.moneyIn) }}</td><td>{{ money(mo.moneyOut) }}</td></tr>
+                    <tr><th scope="row">{{ monthLabel(mo) }}</th><td>{{ money(mo.moneyIn) }}</td><td>{{ money(mo.moneyOut) }}</td></tr>
                   }
                 </tbody>
               </table>
             }
 
             @if (a.categories.length) {
-              <h3 class="sub">Where it went</h3>
+              <h3 class="sub">{{ t('admin.finance.whereItWent') }}</h3>
               <ul class="cat-list">
                 @for (c of a.categories.slice(0, 8); track c.kind) {
                   <li><span class="cat-name">{{ prettyKind(c.kind) }}</span>
@@ -219,8 +219,8 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
             }
 
             @if (a.suggestions.length) {
-              <h3 class="sub">Fill in from the statement</h3>
-              <p class="muted small">These are guesses from bank narrations — check each one before adding it.</p>
+              <h3 class="sub">{{ t('admin.finance.fillFromStatement') }}</h3>
+              <p class="muted small">{{ t('admin.finance.guessesHint') }}</p>
               <ul class="sugg-list">
                 @for (s of a.suggestions; track s.label + s.kind) {
                   <li class="sugg" [class.on]="isPicked(s)">
@@ -228,28 +228,27 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
                       <input type="checkbox" [checked]="isPicked(s)" (change)="togglePick(s)" />
                       <span>
                         <strong>{{ s.label }}</strong>
-                        <span class="badge">{{ s.kind === 'liability' ? 'EMI' : s.kind }}</span>
+                        <span class="badge">{{ enumLabel('admin.finance.suggKind.', s.kind) }}</span>
                         <small class="muted">{{ s.reason }}</small>
                       </span>
                     </label>
-                    <span class="sugg-amt">{{ money(s.monthlyAmount) }}/mo</span>
+                    <span class="sugg-amt">{{ t('admin.finance.perMonth', { amount: money(s.monthlyAmount) }) }}</span>
                   </li>
                 }
               </ul>
               <div class="sugg-ops">
                 <button type="button" class="btn-primary btn-sm" [class.btn-spin]="applying()" [disabled]="!picked().length || applying()" (click)="apply()">
-                  Add {{ picked().length || '' }} selected</button>
+                  {{ t('admin.finance.addSelected', { count: picked().length ? fmt.number(picked().length) : '' }) }}</button>
                 <span class="muted" role="status">{{ applyMsg() }}</span>
               </div>
             } @else {
-              <p class="muted small">Nothing recurring detected yet — a few months of statement data makes this
-                much better at spotting salary and EMIs.</p>
+              <p class="muted small">{{ t('admin.finance.nothingRecurring') }}</p>
             }
           }
         } @else if (insightsError()) {
           <div class="banner" role="alert">
             <span class="grow">{{ insightsError() }}</span>
-            <button type="button" class="btn-secondary btn-sm" (click)="loadInsights()">Retry</button>
+            <button type="button" class="btn-secondary btn-sm" (click)="loadInsights()">{{ t('common.actions.retry') }}</button>
           </div>
         }
       </section>
@@ -381,6 +380,23 @@ import { LoadingStateComponent } from '../../shared/loading-state.component';
 })
 export class FinanceDashboardComponent implements OnInit {
   private api = inject(FinanceService);
+  private readonly i18n = inject(I18nService);
+  /** Template shorthand; a method call (not a pure pipe) so a language switch re-renders in place. */
+  protected readonly t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
+  protected readonly fmt = new LocaleFormat(this.i18n);
+
+  /** Translates a server enum value via `prefix + value`; an unknown value is shown as-is. */
+  enumLabel(prefix: string, value: string | null | undefined): string {
+    if (!value) return '';
+    const key = prefix + value;
+    const text = this.t(key);
+    return text === key ? value : text;
+  }
+
+  /** Month label from the numeric year/month, in the active language (the API's own label is English). */
+  monthLabel(mo: MonthlyTotal, short = false): string {
+    return this.fmt.date(new Date(mo.year, mo.month - 1, 1), short ? 'month' : 'monthYear');
+  }
 
   loading = signal(true);
   errorMessage = signal<string | null>(null);
@@ -425,7 +441,7 @@ export class FinanceDashboardComponent implements OnInit {
     this.errorMessage.set(null);
     this.api.getOverview().subscribe({
       next: o => { this.overview.set(o); this.loading.set(false); },
-      error: () => { this.errorMessage.set('Failed to load your finances.'); this.loading.set(false); },
+      error: () => { this.errorMessage.set(this.t('admin.finance.err.load')); this.loading.set(false); },
     });
   }
 
@@ -441,7 +457,7 @@ export class FinanceDashboardComponent implements OnInit {
       error: () => {
         this.insightsLoading.set(false);
         this.insights.set(null);
-        this.insightsError.set('Could not analyse your transactions.');
+        this.insightsError.set(this.t('admin.finance.err.insights'));
       },
     });
   }
@@ -464,7 +480,9 @@ export class FinanceDashboardComponent implements OnInit {
 
   /** "LoanEmi" → "Loan EMI", "SelfTransfer" → "Self transfer". */
   prettyKind(kind: string): string {
-    if (kind === 'LoanEmi') return 'Loan EMI';
+    const key = 'admin.finance.stmtKind.' + kind;
+    const text = this.t(key);
+    if (text !== key) return text;
     const spaced = kind.replace(/([a-z])([A-Z])/g, '$1 $2');
     return spaced.charAt(0) + spaced.slice(1).toLowerCase();
   }
@@ -498,23 +516,23 @@ export class FinanceDashboardComponent implements OnInit {
         this.applying.set(false);
         this.picked.set([]);
         this.applyMsg.set(r.created > 0
-          ? `Added ${r.created} record${r.created === 1 ? '' : 's'} — reloading your totals…`
-          : 'Those records already exist.');
+          ? this.t(r.created === 1 ? 'admin.finance.addedOne' : 'admin.finance.addedMany', { count: this.fmt.number(r.created) })
+          : this.t('admin.finance.alreadyExist'));
         // The metrics change as soon as records land, so pull the overview again.
         if (r.created > 0) {
           this.api.getOverview().subscribe({ next: o => this.overview.set(o), error: () => {} });
         }
       },
-      error: () => { this.applying.set(false); this.applyMsg.set('Could not add those records.'); },
+      error: () => { this.applying.set(false); this.applyMsg.set(this.t('admin.finance.err.apply')); },
     });
   }
 
   money(v: number): string {
     const currency = this.metrics()?.currency || 'INR';
     try {
-      return new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 0 }).format(v);
+      return this.fmt.currency(v, currency, 0);
     } catch {
-      return `${currency} ${Math.round(v).toLocaleString()}`;
+      return `${currency} ${this.fmt.number(Math.round(v))}`;
     }
   }
 

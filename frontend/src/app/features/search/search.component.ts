@@ -7,14 +7,18 @@ import { Subject, of } from 'rxjs';
 import { catchError, debounceTime, distinctUntilChanged, map, switchMap } from 'rxjs/operators';
 import { RbacService } from '../../core/services/rbac.service';
 import { SearchResult } from '../../core/models/rbac.models';
+import { I18nService } from '../../core/services/i18n.service';
+import { searchTypeLabel } from '../../core/i18n/search-types';
 
 /** Minimum query length the API is asked about — shorter queries match too much to be useful. */
 const MIN_QUERY = 2;
 
-const FAILED = 'The search service did not respond. Check your connection and try again.';
+/** Shown when the API gives no message of its own. A key, so it follows the active language. */
+const FAILED_KEY = 'admin.search.failedBody';
 
 /** What a single search round trip produced: results, or a message explaining why there are none. */
-type SearchOutcome = { query: string; results: SearchResult[]; error: string | null };
+type SearchError = { key?: string; text?: string };
+type SearchOutcome = { query: string; results: SearchResult[]; error: SearchError | null };
 
 /**
  * Global search across notes, users, websites, roles and groups, with click-to-visit navigation.
@@ -30,19 +34,19 @@ type SearchOutcome = { query: string; results: SearchResult[]; error: string | n
     <div class="wrap">
       <header class="page-header">
         <div>
-          <h1>Search</h1>
-          <p class="page-desc">Find notes, users, websites, roles and groups you have access to.</p>
+          <h1>{{ i18n.t('admin.search.title') }}</h1>
+          <p class="page-desc">{{ i18n.t('admin.search.subtitle') }}</p>
         </div>
       </header>
 
       <form class="search-box" role="search" (submit)="$event.preventDefault(); runNow()">
-        <label for="global-search" class="sr-only">Search notes, users, websites, roles, groups</label>
+        <label for="global-search" class="sr-only">{{ i18n.t('admin.search.label') }}</label>
         <span class="search-ico" aria-hidden="true">🔍</span>
         <input
           id="global-search"
           class="input"
           type="search"
-          placeholder="Search notes, users, websites, roles, groups…"
+          [placeholder]="i18n.t('admin.search.placeholder')"
           autocomplete="off"
           spellcheck="false"
           [(ngModel)]="query"
@@ -58,12 +62,12 @@ type SearchOutcome = { query: string; results: SearchResult[]; error: string | n
            visible layout having to change shape. -->
       <p id="search-status" class="status-line" role="status" aria-live="polite">{{ statusText() }}</p>
 
-      @if (error(); as message) {
+      @if (errorText(); as message) {
         <div class="error-state" role="alert">
           <span class="state-icon" aria-hidden="true">⚠️</span>
-          <p class="state-title">Search failed</p>
+          <p class="state-title">{{ i18n.t('admin.search.failed') }}</p>
           <p>{{ message }}</p>
-          <button type="button" class="btn-secondary" (click)="runNow()">Try again</button>
+          <button type="button" class="btn-secondary" (click)="runNow()">{{ i18n.t('common.actions.retry') }}</button>
         </div>
       } @else if (loading() && !results().length) {
         <ul class="results" aria-hidden="true">
@@ -72,20 +76,20 @@ type SearchOutcome = { query: string; results: SearchResult[]; error: string | n
       } @else if (trimmed().length >= minQuery && !results().length) {
         <div class="empty-state">
           <span class="state-icon" aria-hidden="true">🔎</span>
-          <p class="state-title">No results for “{{ trimmed() }}”</p>
-          <p>Check the spelling, try a shorter word, or search by email or username.</p>
+          <p class="state-title">{{ i18n.t('admin.search.noResults', { query: trimmed() }) }}</p>
+          <p>{{ i18n.t('admin.search.noResultsHint') }}</p>
         </div>
       } @else if (!trimmed().length) {
         <div class="empty-state">
           <span class="state-icon" aria-hidden="true">⌨️</span>
-          <p class="state-title">Start typing to search</p>
-          <p>Tip: press <kbd>Ctrl</kbd> <kbd>K</kbd> anywhere to jump to a page or a record.</p>
+          <p class="state-title">{{ i18n.t('admin.search.startTyping') }}</p>
+          <p>{{ i18n.t('admin.search.tipPrefix') }} <kbd>Ctrl</kbd> <kbd>K</kbd> {{ i18n.t('admin.search.tipSuffix') }}</p>
         </div>
       } @else {
         @for (group of grouped(); track group.type; let g = $index) {
           <section class="group" [attr.aria-labelledby]="'search-grp-' + g">
             <h2 class="group-title" [id]="'search-grp-' + g">
-              {{ group.type }} <span class="count-pill">{{ group.items.length }}</span>
+              {{ typeLabel(group.type) }} <span class="count-pill">{{ i18n.formatNumber(group.items.length) }}</span>
             </h2>
             <ul class="results">
               @for (r of group.items; track r.type + r.id) {
@@ -150,6 +154,7 @@ export class SearchComponent {
   private router = inject(Router);
   private route = inject(ActivatedRoute);
   private destroyRef = inject(DestroyRef);
+  protected readonly i18n = inject(I18nService);
   private query$ = new Subject<string>();
 
   readonly minQuery = MIN_QUERY;
@@ -164,7 +169,13 @@ export class SearchComponent {
 
   readonly results = signal<SearchResult[]>([]);
   readonly loading = signal(false);
-  readonly error = signal<string | null>(null);
+  readonly error = signal<SearchError | null>(null);
+  /** The current error in the active language. */
+  readonly errorText = computed(() => {
+    const e = this.error();
+    if (!e) return null;
+    return e.key ? this.i18n.t(e.key) : (e.text ?? null);
+  });
 
   /** Results bucketed by type, in the order the API first returned each type. */
   readonly grouped = computed(() => {
@@ -180,11 +191,11 @@ export class SearchComponent {
   readonly statusText = computed(() => {
     const q = this.trimmed();
     if (!q) return '';
-    if (q.length < MIN_QUERY) return `Keep typing… (at least ${MIN_QUERY} characters)`;
-    if (this.loading()) return 'Searching…';
+    if (q.length < MIN_QUERY) return this.i18n.t('admin.search.keepTyping', { count: this.i18n.formatNumber(MIN_QUERY) });
+    if (this.loading()) return this.i18n.t('admin.palette.searching');
     if (this.error()) return '';
     const n = this.results().length;
-    return n === 1 ? '1 result' : `${n} results`;
+    return this.i18n.t(n === 1 ? 'admin.search.count.one' : 'admin.search.count.other', { count: this.i18n.formatNumber(n) });
   });
 
   constructor() {
@@ -252,8 +263,12 @@ export class SearchComponent {
     return qs ? Object.fromEntries(new URLSearchParams(qs)) : null;
   }
 
-  private messageFrom(err: HttpErrorResponse): string {
-    return typeof err?.error?.error === 'string' ? err.error.error : FAILED;
+  typeLabel(type: string): string {
+    return searchTypeLabel(type, key => this.i18n.t(key));
+  }
+
+  private messageFrom(err: HttpErrorResponse): SearchError {
+    return typeof err?.error?.error === 'string' ? { text: err.error.error } : { key: FAILED_KEY };
   }
 
   /** Keep `?q=` in step with the box without adding a history entry per keystroke. */

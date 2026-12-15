@@ -4,6 +4,7 @@ import { RouterLink, ActivatedRoute } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { BrandDataTableComponent, BrandModalComponent, BrandTableColumn } from '@keshavsingh3197/web-ui';
 import { RbacService } from '../../core/services/rbac.service';
+import { I18nService } from '../../core/services/i18n.service';
 import { UsersService } from '../../core/services/users.service';
 import { scopedRoleKeys } from '../../core/services/rbac-scope.util';
 import {
@@ -29,16 +30,16 @@ import { FocusReturn, focusById } from '../../shared/focus-return';
     <div class="page">
       <header class="page-head">
         <div>
-          <h1 class="page-title">Groups</h1>
-          <p class="subtitle">A group gives every member the access carried by its roles — an alternative to assigning roles one user at a time.</p>
+          <h1 class="page-title">{{ t('admin.groups.title') }}</h1>
+          <p class="subtitle">{{ t('admin.groups.subtitle') }}</p>
         </div>
-        <button class="btn-primary" type="button" (click)="startCreate()">+ New group</button>
+        <button class="btn-primary" type="button" (click)="startCreate()">+ {{ t('admin.groups.new') }}</button>
       </header>
 
       @if (appFilter(); as app) {
         <div class="scope-chip">
-          <span>Scoped to website: <strong>{{ app }}</strong></span>
-          <a routerLink="/groups" aria-label="Clear website scope">Clear</a>
+          <span>{{ t('admin.rbac.scopedTo') }} <strong>{{ app }}</strong></span>
+          <a routerLink="/groups" [attr.aria-label]="t('admin.rbac.clearScope')">{{ t('common.actions.clear') }}</a>
         </div>
       }
 
@@ -46,59 +47,59 @@ import { FocusReturn, focusById } from '../../shared/focus-return';
         @if (message()) {
           <div class="banner" [class.ok]="ok()">
             <span class="grow">{{ message() }}</span>
-            <button class="btn-link dismiss" type="button" aria-label="Dismiss message" (click)="message.set(null)">✕</button>
+            <button class="btn-link dismiss" type="button" [attr.aria-label]="t('common.actions.dismissMessage')" (click)="message.set(null)">✕</button>
           </div>
         }
       </div>
 
-      <brand-modal [open]="showForm()" [heading]="editId() ? 'Edit group' : 'New group'" (closed)="cancel()">
+      <brand-modal [open]="showForm()" [heading]="editId() ? t('admin.groups.edit') : t('admin.groups.new')" (closed)="cancel()">
         <form (ngSubmit)="save()" novalidate>
           <div class="grid">
             <div class="field">
-              <label class="field-label" for="g-name">Name <span class="req" aria-hidden="true">*</span></label>
+              <label class="field-label" for="g-name">{{ t('common.label.name') }} <span class="req" aria-hidden="true">*</span></label>
               <input id="g-name" class="input" type="text" name="fName" [(ngModel)]="fName" #fNameCtl="ngModel" required
                      [attr.aria-invalid]="fNameCtl.touched && !fName.trim()" aria-describedby="g-name-err" />
-              @if (fNameCtl.touched && !fName.trim()) { <span id="g-name-err" class="field-error">Name is required.</span> }
+              @if (fNameCtl.touched && !fName.trim()) { <span id="g-name-err" class="field-error">{{ t('common.validation.nameRequired') }}</span> }
             </div>
             <div class="field wide">
-              <label class="field-label" for="g-desc">Description <span class="opt">(optional)</span></label>
+              <label class="field-label" for="g-desc">{{ t('common.label.description') }} <span class="opt">({{ t('common.label.optional') }})</span></label>
               <input id="g-desc" class="input" type="text" name="fDesc" [(ngModel)]="fDesc" />
             </div>
           </div>
           <fieldset class="chips section">
-            <legend>Roles granted to members</legend>
+            <legend>{{ t('admin.groups.rolesGranted') }}</legend>
             @for (r of roles(); track r.id) {
               <label class="chk"><input type="checkbox" [checked]="fRoleKeys.has(r.key)" (change)="toggleRole(r.key)" /> {{ r.name }}</label>
             }
-            @if (!roles().length) { <span class="muted">No roles available yet.</span> }
+            @if (!roles().length) { <span class="muted">{{ t('admin.groups.noRoles') }}</span> }
           </fieldset>
           <div class="section family">
             <label class="chk">
-              <input type="checkbox" name="fFamilyCircle" [(ngModel)]="fFamilyCircle" aria-describedby="g-family-hint" /> Family circle
+              <input type="checkbox" name="fFamilyCircle" [(ngModel)]="fFamilyCircle" aria-describedby="g-family-hint" /> {{ t('admin.groups.familyCircle') }}
             </label>
-            <p id="g-family-hint" class="hint">Members can find each other in chat even when set to “Family only” visibility.</p>
+            <p id="g-family-hint" class="hint">{{ t('admin.groups.familyHint') }}</p>
           </div>
           @if (message() && !ok()) { <div class="banner" role="alert">{{ message() }}</div> }
           <div class="form-actions">
             <button class="btn-primary" [class.btn-spin]="busy()" type="submit" [disabled]="busy() || !fName.trim()">
-              {{ busy() ? 'Saving…' : (editId() ? 'Save group' : 'Create group') }}
+              {{ busy() ? t('common.state.saving') : (editId() ? t('admin.groups.save') : t('admin.groups.create')) }}
             </button>
-            <button class="btn-secondary" type="button" (click)="cancel()">Cancel</button>
+            <button class="btn-secondary" type="button" (click)="cancel()">{{ t('common.actions.cancel') }}</button>
           </div>
         </form>
       </brand-modal>
 
       @if (loading()) {
-        <app-loading-state mode="table" [count]="4" title="Loading groups…" />
+        <app-loading-state mode="table" [count]="4" [title]="t('admin.groups.loading')" />
       } @else if (loadError()) {
         <div class="card state" role="alert">
-          <strong>Groups could not be loaded.</strong>
+          <strong>{{ t('admin.groups.loadFailed') }}</strong>
           <span class="muted">{{ loadError() }}</span>
-          <button class="btn-secondary" type="button" (click)="reload()">Try again</button>
+          <button class="btn-secondary" type="button" (click)="reload()">{{ t('common.actions.retry') }}</button>
         </div>
       } @else {
-        <brand-data-table [columns]="columns" [rows]="visibleGroups()" [trackBy]="trackById"
-                           searchPlaceholder="Search groups…">
+        <brand-data-table [columns]="columns()" [rows]="visibleGroups()" [trackBy]="trackById"
+                           [searchPlaceholder]="t('admin.groups.search')">
           <ng-template let-g>
             <tr [class.open]="accessId() === g.id || membersId() === g.id">
               <td>
@@ -112,32 +113,32 @@ import { FocusReturn, focusById } from '../../shared/focus-return';
                 </span>
               </td>
               <td class="num">{{ g.memberUserIds.length }}</td>
-              <td>@if (g.isFamilyCircle) { <span class="status info">Family circle</span> } @else { <span class="faint">—</span> }</td>
+              <td>@if (g.isFamilyCircle) { <span class="status info">{{ t('admin.groups.familyCircle') }}</span> } @else { <span class="faint">—</span> }</td>
               <td class="row-actions">
                 <button class="btn-link" type="button" [attr.aria-expanded]="accessId() === g.id" [attr.aria-controls]="'group-access-' + g.id"
-                        [attr.aria-label]="(accessId() === g.id ? 'Hide access for ' : 'View access for ') + g.name" (click)="toggleAccess(g)">{{ accessId() === g.id ? 'Hide access' : 'Access' }}</button>
+                        [attr.aria-label]="t(accessId() === g.id ? 'admin.rbac.hideAccessAria' : 'admin.rbac.viewAccessAria', { name: g.name })" (click)="toggleAccess(g)">{{ accessId() === g.id ? t('admin.groups.hideAccess') : t('admin.groups.access') }}</button>
                 <button class="btn-link" type="button" [attr.aria-expanded]="membersId() === g.id" [attr.aria-controls]="'group-members-' + g.id"
-                        [attr.aria-label]="'Members of ' + g.name" (click)="toggleMembers(g)">Members</button>
-                <button class="btn-link" type="button" [attr.aria-label]="'Edit group ' + g.name" (click)="startEdit(g)">Edit</button>
-                <button class="btn-link danger" type="button" [disabled]="busy()" [attr.aria-label]="'Delete group ' + g.name" (click)="remove(g)">Delete</button>
+                        [attr.aria-label]="t('admin.groups.membersOf', { name: g.name })" (click)="toggleMembers(g)">{{ t('admin.groups.members') }}</button>
+                <button class="btn-link" type="button" [attr.aria-label]="t('admin.groups.editAria', { name: g.name })" (click)="startEdit(g)">{{ t('common.actions.edit') }}</button>
+                <button class="btn-link danger" type="button" [disabled]="busy()" [attr.aria-label]="t('admin.groups.deleteAria', { name: g.name })" (click)="remove(g)">{{ t('common.actions.delete') }}</button>
               </td>
             </tr>
             @if (accessId() === g.id) {
               <tr class="view-row" [id]="'group-access-' + g.id"><td colspan="5">
                 <div class="view-panel" aria-live="polite">
                   @if (previewLoading()) {
-                    <app-loading-state mode="inline" [compact]="true" title="Loading access…" />
+                    <app-loading-state mode="inline" [compact]="true" [title]="t('admin.groups.loadingAccess')" />
                   } @else if (previewError()) {
                     <div class="row">
-                      <span class="muted">Effective access could not be loaded.</span>
-                      <button class="btn-secondary btn-sm" type="button" (click)="loadPreview(g)">Try again</button>
+                      <span class="muted">{{ t('admin.groups.accessFailed') }}</span>
+                      <button class="btn-secondary btn-sm" type="button" (click)="loadPreview(g)">{{ t('common.actions.retry') }}</button>
                     </div>
                   } @else if (preview(); as pv) {
                     <div class="grant-card">
-                      <strong>Admin (this app)</strong>
+                      <strong>{{ t('admin.rbac.adminThisApp') }}</strong>
                       <div class="grant-perms">
                         @for (p of pv.adminPermissions; track p) { <span class="badge">{{ permissionLabel(p) }}</span> }
-                        @if (!pv.adminPermissions.length) { <span class="muted">No admin app access.</span> }
+                        @if (!pv.adminPermissions.length) { <span class="muted">{{ t('admin.groups.noAdminAccess') }}</span> }
                       </div>
                     </div>
                     @for (s of pv.siteAccess; track s.websiteKey) {
@@ -148,7 +149,7 @@ import { FocusReturn, focusById } from '../../shared/focus-return';
                         </div>
                       </div>
                     }
-                    @if (!pv.siteAccess.length) { <span class="muted">No other website access.</span> }
+                    @if (!pv.siteAccess.length) { <span class="muted">{{ t('admin.groups.noOtherAccess') }}</span> }
                   }
                 </div>
               </td></tr>
@@ -156,31 +157,31 @@ import { FocusReturn, focusById } from '../../shared/focus-return';
             @if (membersId() === g.id) {
               <tr class="edit-row" [id]="'group-members-' + g.id"><td colspan="5">
                 <div class="edit-panel">
-                  <ul class="chips members" [attr.aria-label]="'Members of ' + g.name">
+                  <ul class="chips members" [attr.aria-label]="t('admin.groups.membersOf', { name: g.name })">
                     @for (uid of g.memberUserIds; track uid) {
                       <li class="member">
                         {{ userName(uid) }}
-                        <button class="rm" type="button" [disabled]="busy()" [attr.aria-label]="'Remove ' + userName(uid) + ' from ' + g.name" (click)="removeMember(g, uid)">✕</button>
+                        <button class="rm" type="button" [disabled]="busy()" [attr.aria-label]="t('admin.groups.removeMemberAria', { user: userName(uid), group: g.name })" (click)="removeMember(g, uid)">✕</button>
                       </li>
                     }
-                    @if (!g.memberUserIds.length) { <li class="muted">No members yet.</li> }
+                    @if (!g.memberUserIds.length) { <li class="muted">{{ t('admin.groups.noMembers') }}</li> }
                   </ul>
                   <div class="add-member">
-                    <label class="sr-only" [attr.for]="'add-user-' + g.id">Add a user to {{ g.name }}</label>
+                    <label class="sr-only" [attr.for]="'add-user-' + g.id">{{ t('admin.groups.addUserTo', { group: g.name }) }}</label>
                     <select class="input sm" [id]="'add-user-' + g.id" [(ngModel)]="addUserId" name="addUser">
-                      <option value="">Add a user…</option>
+                      <option value="">{{ t('admin.groups.addUser') }}</option>
                       @for (u of availableUsers(g); track u.id) {
                         <option [value]="u.id">{{ u.displayName }} ({{ u.email }})</option>
                       }
                     </select>
-                    <button class="btn-secondary" [class.btn-spin]="busy()" type="button" [disabled]="!addUserId || busy()" (click)="addMember(g)">Add</button>
+                    <button class="btn-secondary" [class.btn-spin]="busy()" type="button" [disabled]="!addUserId || busy()" (click)="addMember(g)">{{ t('common.actions.add') }}</button>
                   </div>
                 </div>
               </td></tr>
             }
           </ng-template>
           <span table-empty>
-            @if (groups().length) { No groups match these filters. } @else { No groups yet — create one with “New group”. }
+            @if (groups().length) { {{ t('admin.groups.emptyFiltered') }} } @else { {{ t('admin.groups.empty') }} }
           </span>
         </brand-data-table>
       }
@@ -229,6 +230,7 @@ import { FocusReturn, focusById } from '../../shared/focus-return';
 })
 export class GroupsComponent implements OnInit {
   private api = inject(RbacService);
+  readonly i18n = inject(I18nService);
   private usersApi = inject(UsersService);
   private route = inject(ActivatedRoute);
   private readonly focus = new FocusReturn();
@@ -264,13 +266,16 @@ export class GroupsComponent implements OnInit {
   fName = ''; fDesc = ''; fFamilyCircle = false;
   readonly fRoleKeys = new Set<string>();
 
-  readonly columns: BrandTableColumn<GroupView>[] = [
-    { key: 'name', label: 'Name', value: g => g.name, sortable: true },
-    { key: 'roles', label: 'Roles', value: g => g.roleKeys.map(k => this.roleName(k)).join(', '), filterable: true },
-    { key: 'members', label: 'Members', value: g => g.memberUserIds.length, sortable: true, align: 'right' },
-    { key: 'family', label: 'Family', value: g => g.isFamilyCircle ? 'Family circle' : '', filterable: true },
-    { key: 'actions', label: 'Actions', align: 'right' },
-  ];
+  /** A computed so the headers (and the filter values) follow a language switch without a reload. */
+  readonly columns = computed<BrandTableColumn<GroupView>[]>(() => [
+    { key: 'name', label: this.t('common.label.name'), value: g => g.name, sortable: true },
+    { key: 'roles', label: this.t('admin.users.col.roles'), value: g => g.roleKeys.map(k => this.roleName(k)).join(', '), filterable: true },
+    { key: 'members', label: this.t('admin.groups.members'), value: g => g.memberUserIds.length, sortable: true, align: 'right' },
+    { key: 'family', label: this.t('admin.groups.col.family'), value: g => g.isFamilyCircle ? this.t('admin.groups.familyCircle') : '', filterable: true },
+    { key: 'actions', label: this.t('common.label.actions'), align: 'right' },
+  ]);
+
+  t(key: string, params?: Record<string, string | number>): string { return this.i18n.t(key, params); }
 
   trackById = (g: GroupView) => g.id;
 
@@ -293,8 +298,8 @@ export class GroupsComponent implements OnInit {
       next: g => { this.groups.set(g); this.loading.set(false); },
       error: (err: HttpErrorResponse) => {
         this.loading.set(false);
-        if (!this.groups().length) this.loadError.set(this.reason(err, 'Check your connection and try again.'));
-        else this.fail(err, 'Could not load groups.');
+        if (!this.groups().length) this.loadError.set(this.reason(err, this.t('common.error.checkConnection')));
+        else this.fail(err, this.t('admin.groups.loadFailedShort'));
       },
     });
   }
@@ -309,6 +314,8 @@ export class GroupsComponent implements OnInit {
   }
 
   siteName(key: string): string {
+    if (key === 'admin') return this.t('admin.rbac.adminThisApp');
+    if (key === '*') return this.t('admin.rbac.allOtherWebsites');
     return this.websites().find(w => w.key === key)?.name ?? key;
   }
 
@@ -378,17 +385,17 @@ export class GroupsComponent implements OnInit {
     const editing = !!this.editId();
     const obs = editing ? this.api.updateGroup(this.editId()!, req) : this.api.createGroup(req);
     obs.subscribe({
-      next: () => { this.busy.set(false); this.cancel(); this.succeed(editing ? `Group “${req.name}” updated.` : `Group “${req.name}” created.`); this.reload(); },
-      error: (err: HttpErrorResponse) => { this.busy.set(false); this.fail(err, 'Could not save group.'); },
+      next: () => { this.busy.set(false); this.cancel(); this.succeed(this.t(editing ? 'admin.groups.updated' : 'admin.groups.created', { name: req.name })); this.reload(); },
+      error: (err: HttpErrorResponse) => { this.busy.set(false); this.fail(err, this.t('admin.groups.saveFailed')); },
     });
   }
 
   remove(g: GroupView): void {
-    if (!confirm(`Delete the group “${g.name}”? Its ${g.memberUserIds.length} member(s) lose the access it grants.`)) return;
+    if (!confirm(this.t('admin.groups.confirmDelete', { name: g.name, n: g.memberUserIds.length }))) return;
     this.busy.set(true);
     this.api.deleteGroup(g.id).subscribe({
-      next: () => { this.busy.set(false); this.succeed(`Group “${g.name}” deleted.`); this.reload(); },
-      error: (err: HttpErrorResponse) => { this.busy.set(false); this.fail(err, 'Could not delete group.'); },
+      next: () => { this.busy.set(false); this.succeed(this.t('admin.groups.deleted', { name: g.name })); this.reload(); },
+      error: (err: HttpErrorResponse) => { this.busy.set(false); this.fail(err, this.t('admin.groups.deleteFailed')); },
     });
   }
 
@@ -401,16 +408,16 @@ export class GroupsComponent implements OnInit {
     if (!this.addUserId) return;
     this.busy.set(true);
     this.api.addMember(g.id, this.addUserId).subscribe({
-      next: () => { this.busy.set(false); this.succeed(`${this.userName(this.addUserId)} added to ${g.name}.`); this.addUserId = ''; this.reload(); },
-      error: (err: HttpErrorResponse) => { this.busy.set(false); this.fail(err, 'Could not add member.'); },
+      next: () => { this.busy.set(false); this.succeed(this.t('admin.groups.memberAdded', { user: this.userName(this.addUserId), group: g.name })); this.addUserId = ''; this.reload(); },
+      error: (err: HttpErrorResponse) => { this.busy.set(false); this.fail(err, this.t('admin.groups.addFailed')); },
     });
   }
 
   removeMember(g: GroupView, userId: string): void {
     this.busy.set(true);
     this.api.removeMember(g.id, userId).subscribe({
-      next: () => { this.busy.set(false); this.succeed(`${this.userName(userId)} removed from ${g.name}.`); this.reload(); },
-      error: (err: HttpErrorResponse) => { this.busy.set(false); this.fail(err, 'Could not remove member.'); },
+      next: () => { this.busy.set(false); this.succeed(this.t('admin.groups.memberRemoved', { user: this.userName(userId), group: g.name })); this.reload(); },
+      error: (err: HttpErrorResponse) => { this.busy.set(false); this.fail(err, this.t('admin.groups.removeFailed')); },
     });
   }
 

@@ -1,9 +1,10 @@
 import { Component, ElementRef, effect, inject, signal, viewChild } from '@angular/core';
-import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { AccountRequestsService } from '../../core/services/account-requests.service';
+import { I18nService } from '../../core/services/i18n.service';
+import { LanguagePickerComponent } from '../../shared/language-picker.component';
 
 /**
  * The public "request an account" form.
@@ -17,47 +18,47 @@ import { AccountRequestsService } from '../../core/services/account-requests.ser
  */
 @Component({
   selector: 'app-request-account',
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, LanguagePickerComponent],
   template: `
     <div class="request-wrap">
       <div class="request-card">
-        <h1 class="request-title">Request an account</h1>
-        <p class="request-sub">
-          Accounts here are approved by hand. Tell us who you are, and you will be able to sign in
-          once someone has said yes.
-        </p>
+        <div class="request-top">
+          <h1 class="request-title">{{ i18n.t('admin.requestAccount.title') }}</h1>
+          <app-language-picker [compact]="true" />
+        </div>
+        <p class="request-sub">{{ i18n.t('admin.requestAccount.subtitle') }}</p>
 
         @if (sent()) {
           <div class="banner ok sent" role="status" #sentBanner tabindex="-1">
             <span class="sent-icon" aria-hidden="true">✓</span>
             <div>
-              <p><strong>Request sent.</strong></p>
-              <p>{{ sentMessage() }}</p>
+              <p><strong>{{ i18n.t('admin.requestAccount.sent') }}</strong></p>
+              <p>{{ i18n.t('admin.requestAccount.sentBody') }}</p>
             </div>
           </div>
-          <a class="back" routerLink="/login">← Back to sign in</a>
+          <a class="back" routerLink="/login">← {{ i18n.t('admin.requestAccount.backToSignIn') }}</a>
         } @else {
 
           <div class="error-slot" role="alert">
             @if (errorMessage()) {
-              <div class="banner"><span aria-hidden="true">⚠</span> {{ errorMessage() }}</div>
+              <div class="banner"><span aria-hidden="true">⚠</span> {{ i18n.t(errorMessage()!) }}</div>
             }
           </div>
 
           <form #f="ngForm" (ngSubmit)="submit()" novalidate [attr.aria-busy]="loading()">
             <div class="field">
-              <label class="field-label" for="ra-name">Your name <span class="req" aria-hidden="true">*</span></label>
+              <label class="field-label" for="ra-name">{{ i18n.t('admin.requestAccount.name') }} <span class="req" aria-hidden="true">*</span></label>
               <input id="ra-name" type="text" name="displayName" autocomplete="name" maxlength="120" required
                      #nameCtl="ngModel" [(ngModel)]="displayName" [disabled]="loading()"
                      [attr.aria-invalid]="showError(nameCtl.touched, !displayName.trim())"
                      [attr.aria-describedby]="showError(nameCtl.touched, !displayName.trim()) ? 'ra-name-err' : null" />
               @if (showError(nameCtl.touched, !displayName.trim())) {
-                <span class="field-error" id="ra-name-err">Please enter your name.</span>
+                <span class="field-error" id="ra-name-err">{{ i18n.t('admin.requestAccount.nameRequired') }}</span>
               }
             </div>
 
             <div class="field">
-              <label class="field-label" for="ra-email">Email <span class="req" aria-hidden="true">*</span></label>
+              <label class="field-label" for="ra-email">{{ i18n.t('common.label.email') }} <span class="req" aria-hidden="true">*</span></label>
               <input id="ra-email" type="email" name="email" autocomplete="email" maxlength="256" required
                      inputmode="email" autocapitalize="off" spellcheck="false"
                      #emailCtl="ngModel" [(ngModel)]="email" [disabled]="loading()"
@@ -65,13 +66,13 @@ import { AccountRequestsService } from '../../core/services/account-requests.ser
                      [attr.aria-describedby]="showError(emailCtl.touched, !emailValid()) ? 'ra-email-err' : null" />
               @if (showError(emailCtl.touched, !emailValid())) {
                 <span class="field-error" id="ra-email-err">
-                  {{ email.trim() ? 'That doesn’t look like an email address.' : 'Please enter your email.' }}
+                  {{ i18n.t(email.trim() ? 'admin.requestAccount.emailInvalid' : 'admin.requestAccount.emailRequired') }}
                 </span>
               }
             </div>
 
             <div class="field">
-              <label class="field-label" for="ra-password">Choose a password <span class="req" aria-hidden="true">*</span></label>
+              <label class="field-label" for="ra-password">{{ i18n.t('admin.requestAccount.password') }} <span class="req" aria-hidden="true">*</span></label>
               <span class="input-affix">
                 <input id="ra-password" [type]="showPassword() ? 'text' : 'password'" name="password"
                        autocomplete="new-password" minlength="12" maxlength="256" required
@@ -80,32 +81,32 @@ import { AccountRequestsService } from '../../core/services/account-requests.ser
                        aria-describedby="ra-password-hint" />
                 <button type="button" class="affix-btn" (click)="showPassword.set(!showPassword())"
                         [attr.aria-pressed]="showPassword()" aria-controls="ra-password"
-                        [attr.aria-label]="showPassword() ? 'Hide password' : 'Show password'">
-                  {{ showPassword() ? 'Hide' : 'Show' }}
+                        [attr.aria-label]="i18n.t(showPassword() ? 'admin.login.hidePassword' : 'admin.login.showPassword')">
+                  {{ i18n.t(showPassword() ? 'admin.login.hide' : 'admin.login.show') }}
                 </button>
               </span>
               <span class="field-hint pw-hint" id="ra-password-hint"
                     [class.met]="password.length >= minPassword"
                     [class.bad]="showError(pwCtl.touched, password.length < minPassword)">
                 <span aria-hidden="true">{{ password.length >= minPassword ? '✓' : '•' }}</span>
-                At least {{ minPassword }} characters ({{ password.length }}/{{ minPassword }}). You will use this to sign in once approved.
+                {{ i18n.t('admin.requestAccount.passwordHint', { min: i18n.formatNumber(minPassword), length: i18n.formatNumber(password.length) }) }}
               </span>
             </div>
 
             <div class="field">
-              <label class="field-label" for="ra-reason">Why do you want an account? <span class="optional">(optional)</span></label>
+              <label class="field-label" for="ra-reason">{{ i18n.t('admin.requestAccount.reason') }} <span class="optional">({{ i18n.t('common.label.optional') }})</span></label>
               <textarea id="ra-reason" name="reason" rows="3" maxlength="1000" aria-describedby="ra-reason-count"
                         [(ngModel)]="reason" [disabled]="loading()"></textarea>
-              <span class="field-hint counter" id="ra-reason-count">{{ reason.length }}/1000</span>
+              <span class="field-hint counter" id="ra-reason-count">{{ i18n.formatNumber(reason.length) }}/{{ i18n.formatNumber(1000) }}</span>
             </div>
 
             <button class="btn-primary btn-block submit" [class.btn-spin]="loading()" type="submit"
                     [disabled]="loading()" [attr.aria-busy]="loading()">
-              {{ loading() ? 'Sending…' : 'Send request' }}
+              {{ i18n.t(loading() ? 'admin.requestAccount.sending' : 'admin.requestAccount.submit') }}
             </button>
           </form>
 
-          <a class="back" routerLink="/login">← Back to sign in</a>
+          <a class="back" routerLink="/login">← {{ i18n.t('admin.requestAccount.backToSignIn') }}</a>
         }
       </div>
     </div>
@@ -117,6 +118,7 @@ import { AccountRequestsService } from '../../core/services/account-requests.ser
       width: 100%; max-width: 440px; background: var(--surface); color: var(--text);
       border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-6); box-shadow: var(--shadow-md);
     }
+    .request-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
     .request-title { margin: 0 0 var(--space-1); font-size: var(--text-xl); }
     .request-sub { margin: 0 0 var(--space-5); color: var(--muted); font-size: var(--text-base); line-height: 1.5; }
 
@@ -157,7 +159,7 @@ export class RequestAccountComponent {
 
   readonly loading = signal(false);
   readonly sent = signal(false);
-  readonly sentMessage = signal('');
+  /** A translation key, so a language switch re-renders the error. */
   readonly errorMessage = signal<string | null>(null);
   readonly showPassword = signal(false);
   /** Set by a submit attempt, so every field reports what is missing at once — not only touched ones. */
@@ -165,6 +167,7 @@ export class RequestAccountComponent {
   readonly minPassword = 12;
 
   private readonly requests = inject(AccountRequestsService);
+  protected readonly i18n = inject(I18nService);
   private readonly sentBanner = viewChild<ElementRef<HTMLElement>>('sentBanner');
 
   constructor() {
@@ -210,17 +213,18 @@ export class RequestAccountComponent {
       password: this.password,
       reason: this.reason.trim() || undefined,
     }).subscribe({
-      next: result => {
+      // The server's confirmation is deliberately the same for every outcome, so this page shows its
+      // own translated copy of it rather than the server's English text.
+      next: () => {
         // Clear the password from the component the moment it is no longer needed.
         this.password = '';
-        this.sentMessage.set(result.message);
         this.sent.set(true);
         this.loading.set(false);
       },
       error: (err: HttpErrorResponse) => {
         this.errorMessage.set(err.status === 429
-          ? 'Too many requests from here. Please try again in a little while.'
-          : 'Something went wrong sending that. Please try again.');
+          ? 'admin.requestAccount.tooMany'
+          : 'admin.requestAccount.failed');
         this.loading.set(false);
       },
     });
