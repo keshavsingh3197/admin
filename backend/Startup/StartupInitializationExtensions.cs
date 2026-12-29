@@ -42,6 +42,8 @@ public static class StartupInitializationExtensions
             .EnsureIndexesAsync();
         await services.GetRequiredService<WebsiteVisitService>()
             .EnsureIndexesAsync();
+        await services.GetRequiredService<GameArcadeService>()
+            .EnsureIndexesAsync();
         // Localisation first, and before the localised-content index: it supplies the default language that
         // index and its backfill need. Creates the indexes, applies both seed sources (additively — an
         // editor's change is never overwritten) and leaves the caches warm.

@@ -77,6 +77,7 @@ builder.Services.AddSingleton<WebsiteRegistryService>();
 builder.Services.AddSingleton<CreatorChannelService>();
 builder.Services.AddSingleton<ChannelVideoService>();
 builder.Services.AddSingleton<WebsiteVisitService>();
+builder.Services.AddSingleton<GameArcadeService>();
 builder.Services.AddSingleton<WebsiteContentService>();
 // ---- Localisation + runtime config registry (KeshavSingh.Localization) ----
 // Every user-facing string and every previously hard-coded value (URLs, icons, flags, limits) lives in

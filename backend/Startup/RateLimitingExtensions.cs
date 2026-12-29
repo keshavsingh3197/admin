@@ -90,6 +90,16 @@ public static class RateLimitingExtensions
                     Window = TimeSpan.FromMinutes(1),
                     QueueLimit = 0,
                 }));
+            // Public game arcade telemetry (games.keshavsingh.in): view, play, and star/unstar events.
+            // Same per-IP budget as analytics-visit; stars are additionally deduplicated atomically per visitor.
+            options.AddPolicy("game-arcade-event", context => RateLimitPartition.GetFixedWindowLimiter(
+                partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
+                factory: _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 60,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                }));
             // Public short-link redirects: generous, since a shared link can get a real burst of clicks — this
             // exists to blunt scripted abuse, not to pace normal traffic.
             options.AddPolicy("shortlink-redirect", context => RateLimitPartition.GetFixedWindowLimiter(
