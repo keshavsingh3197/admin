@@ -93,6 +93,33 @@ public sealed class WebsiteRegistryService
             },
             new()
             {
+                Key = "games",
+                Name = "Keshav Games",
+                Url = NormalizeUrl("https://games.keshavsingh.in", "gamesUrl"),
+                SortOrder = 12,
+                IsEnabled = true,
+                Icon = "🎮",
+                Description = "Free instant 3D WebGL browser games & global open-source arcade.",
+                ShowInEcosystemBar = true,
+            },
+            new()
+            {
+                Key = "katha",
+                Name = "3D Katha",
+                Url = NormalizeUrl("https://katha.keshavsingh.in", "kathaUrl"),
+                SortOrder = 18,
+                IsEnabled = true,
+                Icon = "🪔",
+                Description = "Interactive 3D Indian devotional stories & spiritual cinema.",
+                ShowInEcosystemBar = true,
+                DefaultLocale = "hi",
+                EnabledLocales = ["hi", "en"],
+                AllowVisitorLanguageSwitch = true,
+                ShowLanguagePicker = true,
+                ForceLocale = false,
+            },
+            new()
+            {
                 Key = "blog-admin",
                 Name = "Blog Admin",
                 Url = NormalizeUrl(blogAdminUrl, nameof(blogAdminUrl)),
@@ -495,6 +522,8 @@ public sealed class WebsiteRegistryService
     {
         "hub" => "🌐",
         "studio" => "🎬",
+        "games" => "🎮",
+        "katha" => "🪔",
         "social" or "social-analytics" => "📊",
         "panchang" or "hindu-panchang" => "🕉️",
         "ghar-ledger" => "🏠",
